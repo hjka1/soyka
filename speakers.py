@@ -30,6 +30,11 @@ CALIB = HERE / "calibration"
 TEMPLATE = HERE / "review_template.html"
 GENERIC = re.compile(r"^Спикер \d+$")
 DEFAULT_CONTOUR = {"k_hi": 8.0, "k_lo": 3.0, "end": 1.0}
+# названия этапов для progress.Progress (transcribe.py строит из них список этапов)
+STAGE_DIAR = "Роли: разметка голосов"
+STAGE_MERGE = "Роли: уточнение голосов"
+STAGE_PROSODY = "Интонация"
+STAGES = [STAGE_DIAR, STAGE_MERGE, STAGE_PROSODY]
 
 
 def ts(s: float) -> str:
@@ -103,7 +108,8 @@ def match_profiles(refs: dict[int, np.ndarray], profiles: dict[str, np.ndarray],
 
 # ---------------------------------------------------------------- диаризация
 def diarize(samples: np.ndarray, sr: int, threads: int = 8, clusters: int = -1, threshold: float = 0.9,
-            min_total: float = 15.0, sim: float = 0.8) -> list[dict]:
+            min_total: float = 15.0, sim: float = 0.8, progress=None) -> list[dict]:
+    """progress: объект progress.Progress или None; получает этапы разметки и уточнения голосов."""
     import sherpa_onnx
 
     cfg = sherpa_onnx.OfflineSpeakerDiarizationConfig(
@@ -116,10 +122,18 @@ def diarize(samples: np.ndarray, sr: int, threads: int = 8, clusters: int = -1, 
         min_duration_on=0.3,
         min_duration_off=0.5,
     )
-    res = sherpa_onnx.OfflineSpeakerDiarization(cfg).process(samples).sort_by_start_time()
+    sd = sherpa_onnx.OfflineSpeakerDiarization(cfg)
+    if progress:
+        progress.stage(STAGE_DIAR)
+        cb = lambda done, total: progress.update(done, total, f"фрагменты {done} / {total}")  # noqa: E731
+        res = sd.process(samples, callback=cb).sort_by_start_time()
+    else:
+        res = sd.process(samples).sort_by_start_time()
     segs = [{"start": float(s.start), "end": float(s.end), "spk": int(s.speaker)} for s in res]
     if clusters < 0:
-        segs = _merge_clusters(segs, samples, sr, threads, min_total, sim)
+        if progress:
+            progress.stage(STAGE_MERGE)
+        segs = _merge_clusters(segs, samples, sr, threads, min_total, sim, progress)
     return _renumber(segs)
 
 
@@ -147,7 +161,7 @@ def speaker_embeddings(ext, samples, sr, segs, keys=None) -> dict[int, np.ndarra
     return out
 
 
-def _merge_clusters(segs, samples, sr, threads, min_total, sim):
+def _merge_clusters(segs, samples, sr, threads, min_total, sim, progress=None):
     total: dict[int, float] = {}
     for s in segs:
         total[s["spk"]] = total.get(s["spk"], 0.0) + s["end"] - s["start"]
@@ -172,9 +186,10 @@ def _merge_clusters(segs, samples, sr, threads, min_total, sim):
 
     # призраки -> ближайший голос по эмбеддингу (совсем короткие: по времени)
     big_segs = [s for s in segs if s["spk"] in big]
-    for s in segs:
-        if s["spk"] in big:
-            continue
+    ghosts = [s for s in segs if s["spk"] not in big]
+    for i, s in enumerate(ghosts, 1):
+        if progress:
+            progress.update(i, len(ghosts), f"короткие реплики {i} / {len(ghosts)}")
         if s["end"] - s["start"] >= 0.2:
             e = embed(ext, sr, [samples[int(s["start"] * sr): int(s["end"] * sr)]])
             s["spk"] = max(big, key=lambda k: float(e @ ref[k]))
@@ -360,14 +375,16 @@ def review_html(data: dict) -> str:
 
 
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
-        threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None) -> dict:
+        threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
+        progress=None) -> dict:
     """Полный проход: wav 16 кГц моно + слова Whisper -> {"txt", "md", "html", "data", "n", "named"}.
-    Если --names не задан, имена берутся из voices/ по сходству голоса (>= voice_sim)."""
+    Если --names не задан, имена берутся из voices/ по сходству голоса (>= voice_sim).
+    progress: объект progress.Progress или None."""
     import time
 
     samples, sr = sf.read(str(wav), dtype="float32")
     t0 = time.time()
-    segs = diarize(samples, sr, threads, clusters, threshold)
+    segs = diarize(samples, sr, threads, clusters, threshold, progress=progress)
     t_diar = time.time() - t0
     n = len({s["spk"] for s in segs})
     named = {}
@@ -378,6 +395,8 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
         names = [named.get(k, f"Спикер {k + 1}") for k in range(n)]
     turns = to_turns(assign_words(words, segs))
     t1 = time.time()
+    if progress:
+        progress.stage(STAGE_PROSODY)
     base = prosody(samples, sr, turns, threads)
     p = {**(params or {}), "threshold": threshold, "clusters": clusters, "voice_sim": voice_sim, "threads": threads,
          "names_given": bool(params and params.get("names_given")), "audio_sec": round(len(samples) / sr, 1),

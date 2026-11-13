@@ -14,6 +14,9 @@
 исправить имена, говорящих, слова и контуры, сохранить .review.json и перетащить его на
 apply_review.bat). Число людей определяется само, --clusters N задаёт его жёстко. Имена берутся
 из voices/ по голосу (после первой правки оператором) или из --names по порядку появления.
+
+Прогресс виден в терминале и в файле .progress.txt рядом с записью (этап, доля, сколько
+осталось); его можно держать открытым в редакторе, он обновляется сам.
 """
 import argparse
 import json
@@ -86,52 +89,79 @@ def main() -> int:
     print(f"Загрузка модели {args.model}... (первый раз она скачивается)")
     model = WhisperModel(args.model, device="cpu", compute_type="int8", download_root=str(MODELS_DIR))
 
-    for src in todo:
-        print(f"\n=== {src.name}")
-        t0 = time.time()
-        with tempfile.TemporaryDirectory() as tmp:
-            wav = Path(tmp) / "audio.wav"
-            extract_audio(src, wav)
-            segments, info = model.transcribe(
-                str(wav),
-                language=args.lang,
-                beam_size=5,
-                vad_filter=True,
-                condition_on_previous_text=False,  # меньше «зацикливаний» на длинных записях
-                word_timestamps=args.speakers,
-            )
-            txt_lines, srt_blocks, words = [], [], []
-            for i, seg in enumerate(segments, 1):
-                text = seg.text.strip()
-                if not text:
-                    continue
-                txt_lines.append(f"[{ts(seg.start)}] {text}")
-                srt_blocks.append(f"{i}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{text}\n")
-                for w in seg.words or []:
-                    words.append({"start": w.start, "end": w.end, "word": w.word})
-                print(f"\r  {ts(seg.end)} / {ts(info.duration)}", end="", flush=True)
+    from progress import Progress
 
-            src.with_suffix(".txt").write_text("\n".join(txt_lines) + "\n", encoding="utf-8")
-            src.with_suffix(".srt").write_text("\n".join(srt_blocks), encoding="utf-8")
-            print(f"\n  Текст за {time.time() - t0:.0f} с -> {src.with_suffix('.txt')}")
-
-            if args.speakers and words:
-                import speakers
-                t1 = time.time()
-                names = [n.strip() for n in args.names.split(",") if n.strip()]
-                r = speakers.run(wav, words, names, src.stem, args.threads, args.clusters, args.threshold,
-                                 media=src.name, voice_sim=args.voice_sim,
-                                 params={"model": args.model, "names_given": bool(names), "text_sec": round(time.time() - t0)})
-                src.with_suffix(".speakers.txt").write_text(r["txt"], encoding="utf-8")
-                src.with_suffix(".prosody.md").write_text(r["md"], encoding="utf-8")
-                src.with_suffix(".review.html").write_text(r["html"], encoding="utf-8")
-                # нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
-                src.with_suffix(".auto.json").write_text(json.dumps(r["data"], ensure_ascii=False), encoding="utf-8")
-                by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
-                print(f"  Роли за {time.time() - t1:.0f} с, людей {r['n']}{by_voice} -> {src.with_suffix('.speakers.txt')}")
-                print(f"  Правки оператора: открой {src.with_suffix('.review.html').name}, сохрани .review.json, "
-                      f"перетащи его на apply_review.bat")
+    for n, src in enumerate(todo, 1):
+        print(f"\n=== {src.name}" + (f"  (файл {n} из {len(todo)})" if len(todo) > 1 else ""))
+        prog = Progress(src, stages(args.speakers, args.clusters))
+        try:
+            transcribe_one(model, src, args, prog)
+        except BaseException as e:
+            prog.fail(e)
+            raise
+        prog.finish()
     return 0
+
+
+STAGE_AUDIO = "Подготовка аудио"
+STAGE_TEXT = "Текст"
+
+
+def stages(with_speakers: bool, clusters: int = -1) -> list[str]:
+    if not with_speakers:
+        return [STAGE_AUDIO, STAGE_TEXT]
+    import speakers
+    roles = [s for s in speakers.STAGES if clusters < 0 or s != speakers.STAGE_MERGE]
+    return [STAGE_AUDIO, STAGE_TEXT, *roles]
+
+
+def transcribe_one(model, src: Path, args, prog) -> None:
+    t0 = time.time()
+    with tempfile.TemporaryDirectory() as tmp:
+        wav = Path(tmp) / "audio.wav"
+        prog.stage(STAGE_AUDIO)
+        extract_audio(src, wav)
+        prog.stage(STAGE_TEXT)
+        segments, info = model.transcribe(
+            str(wav),
+            language=args.lang,
+            beam_size=5,
+            vad_filter=True,
+            condition_on_previous_text=False,  # меньше «зацикливаний» на длинных записях
+            word_timestamps=args.speakers,
+        )
+        txt_lines, srt_blocks, words = [], [], []
+        for i, seg in enumerate(segments, 1):
+            text = seg.text.strip()
+            if not text:
+                continue
+            txt_lines.append(f"[{ts(seg.start)}] {text}")
+            srt_blocks.append(f"{i}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{text}\n")
+            for w in seg.words or []:
+                words.append({"start": w.start, "end": w.end, "word": w.word})
+            prog.update(seg.end, info.duration, f"{ts(seg.end)} / {ts(info.duration)}")
+
+        src.with_suffix(".txt").write_text("\n".join(txt_lines) + "\n", encoding="utf-8")
+        src.with_suffix(".srt").write_text("\n".join(srt_blocks), encoding="utf-8")
+        prog.note(f"  Текст за {time.time() - t0:.0f} с -> {src.with_suffix('.txt')}")
+
+        if args.speakers and words:
+            import speakers
+            t1 = time.time()
+            names = [n.strip() for n in args.names.split(",") if n.strip()]
+            r = speakers.run(wav, words, names, src.stem, args.threads, args.clusters, args.threshold,
+                             media=src.name, voice_sim=args.voice_sim,
+                             params={"model": args.model, "names_given": bool(names), "text_sec": round(time.time() - t0)},
+                             progress=prog)
+            src.with_suffix(".speakers.txt").write_text(r["txt"], encoding="utf-8")
+            src.with_suffix(".prosody.md").write_text(r["md"], encoding="utf-8")
+            src.with_suffix(".review.html").write_text(r["html"], encoding="utf-8")
+            # нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
+            src.with_suffix(".auto.json").write_text(json.dumps(r["data"], ensure_ascii=False), encoding="utf-8")
+            by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
+            prog.note(f"  Роли за {time.time() - t1:.0f} с, людей {r['n']}{by_voice} -> {src.with_suffix('.speakers.txt')}")
+            prog.note(f"  Правки оператора: открой {src.with_suffix('.review.html').name}, сохрани .review.json, "
+                      f"перетащи его на apply_review.bat")
 
 
 if __name__ == "__main__":
