@@ -62,6 +62,7 @@ Next to `meeting.mp4`:
 | `meeting.prosody.md` | one row per turn: contour (rise, fall, level), final slope, pitch height, loudness, pauses |
 | `meeting.review.html` | the review page for a human operator, opens with a double click |
 | `meeting.auto.json` | the untouched automatic result, used by the benchmark |
+| `meeting.progress.txt` | progress: stage, share done, time spent and a rough estimate of time left. Keep it open in an editor while the run goes, it refreshes itself; at the end it says "Готово" (done) with each stage's time, or shows the error |
 
 ## How it works
 

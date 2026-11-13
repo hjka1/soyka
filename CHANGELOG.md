@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Progress for every stage: audio, text, speaker segmentation, voice merge, intonation. The terminal shows the share done, time spent and a rough time left; when output goes to a log instead of a terminal, a plain line is printed once a minute so the log stays readable.
+- `<recording>.progress.txt` next to the recording mirrors the same status and refreshes every few seconds, so a long run started in the background can be followed from an editor. At the end it lists each stage's time, or names the stage where the run failed.
+
 ## 0.1.0 (2026-11-03)
 
 First public release. Everything was built and measured on one machine (Windows 11, Ryzen 7 5800H, 8 cores, no GPU) on Russian meeting recordings; reports from other machines and languages are the next step.
