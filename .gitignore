@@ -4,3 +4,19 @@ models/
 voices/
 calibration/
 *.wav
+
+# записи и расшифровки: в git не попадают никогда
+recordings/
+*.m4a
+*.mp3
+*.mp4
+*.mkv
+*.ogg
+*.flac
+*.progress.txt
+*.speakers.txt
+*.prosody.md
+*.review.html
+*.review.json
+*.auto.json
+*.srt
