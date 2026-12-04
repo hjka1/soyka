@@ -96,7 +96,7 @@ def main() -> int:
     if not todo:
         return 0
 
-    model = asr.create(args.asr, device=args.device, models_dir=MODELS_DIR, model=args.model)
+    model = asr.create(args.asr, device=args.device, models_dir=MODELS_DIR, model=args.model, lang=args.lang)
 
     from progress import Progress
 

@@ -66,7 +66,7 @@ Next to `meeting.mp4`:
 
 ## How it works
 
-1. **Text.** faster-whisper (medium by default) with word timestamps.
+1. **Text.** faster-whisper (medium by default) with word timestamps, or GigaAM (`--asr gigaam-v4-rnnt`, `gigaam-v4-ctc`, `gigaam-ml-v2`): ONNX builds of Sber's GigaAM, Russian and English (Multilingual-v2: 21 languages), text with punctuation and digits. GigaAM hears at most 30 s at a time, so the recording is cut at pauses (Silero VAD) into pieces up to 25 s; word times come from the model's own frames, about 40 ms each. On a 2.5-minute test clip GigaAM took 20–25 s against 139 s for Whisper medium.
 2. **Who spoke.** sherpa-onnx: pyannote-segmentation-3.0 finds speech regions, TitaNet-small turns each region into a 192-number voice embedding, clustering groups them. The number of people is found automatically: cluster at a high threshold (0.9), merge clusters whose voices match at cosine 0.8 and above, give short "ghost" clusters (under 15 s in total) to the nearest voice. Each word gets the speaker with the largest time overlap; a lone word of another speaker between two words of the same person is treated as a boundary error.
 3. **How it was said.** SwiftF0 tracks pitch and loudness frame by frame. Pitch is converted to semitones from that person's own median, so a deep and a high voice are compared on the same scale. The slope of the last 300 ms gives the contour: rise, fall or level. Loudness is a z-score against the person's norm; pauses longer than 250 ms are counted.
 4. **The operator.** The review page shows all of it, lets a person fix it, and the fixes feed back: voice profiles by name, contour thresholds, a benchmark table.
@@ -172,7 +172,7 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    ```
    A couple of minutes later `cut.speakers.txt` and `cut.review.html` appear next to the file. Then the full recording with the default medium model.
 
-Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8`, `--force`, `--voice-sim 0.6`, `--asr whisper` (recognition model; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--device cpu` (or `cuda` with an NVIDIA card).
+Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8`, `--force`, `--voice-sim 0.6`, `--asr whisper` (recognition model: `whisper`, `gigaam-v4-rnnt`, `gigaam-v4-ctc`, `gigaam-ml-v2`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--device cpu` (or `cuda` with an NVIDIA card).
 
 ## If something does not work
 
@@ -197,11 +197,11 @@ Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, o
 
 ## Security
 
-Nothing is sent anywhere; the only network access is the model download. Voice profiles in `voices/` identify people by voice and are kept out of git; treat them, and the transcripts, as personal data. Details and reporting: [SECURITY.md](SECURITY.md).
+Nothing is sent anywhere; the only network access is the model download (Hugging Face for Whisper and GigaAM, GitHub releases of sherpa-onnx for the diarization and voice activity models). Voice profiles in `voices/` identify people by voice and are kept out of git; treat them, and the transcripts, as personal data. Details and reporting: [SECURITY.md](SECURITY.md).
 
 ## Licenses
 
-Code: MIT (`LICENSE`). Libraries and models belong to their authors: faster-whisper (MIT) and the Whisper weights (MIT, OpenAI); sherpa-onnx (Apache-2.0); pyannote-segmentation-3.0 (MIT, exported to ONNX by the sherpa-onnx team); TitaNet-small (NVIDIA NeMo, CC-BY-4.0); SwiftF0 under the terms in its own repository. Check the model cards before commercial use.
+Code: MIT (`LICENSE`). Libraries and models belong to their authors: faster-whisper (MIT) and the Whisper weights (MIT, OpenAI); GigaAM (MIT, Sber; ONNX builds by ai-babai, MIT, encoder parts Apache-2.0); Silero VAD (MIT); sherpa-onnx (Apache-2.0); pyannote-segmentation-3.0 (MIT, exported to ONNX by the sherpa-onnx team); TitaNet-small (NVIDIA NeMo, CC-BY-4.0); SwiftF0 under the terms in its own repository. Check the model cards before commercial use.
 
 ## Based on voice-roles
 

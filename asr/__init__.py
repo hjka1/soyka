@@ -13,6 +13,9 @@ from .base import Backend, Segment, Word
 # ключ --asr -> (модуль в asr/, класс)
 BACKENDS: dict[str, tuple[str, str]] = {
     "whisper": ("whisper", "WhisperBackend"),
+    "gigaam-v4-rnnt": ("gigaam", "RNNTBackend"),
+    "gigaam-v4-ctc": ("gigaam", "CTCBackend"),
+    "gigaam-ml-v2": ("gigaam", "MultilingualBackend"),
 }
 DEFAULT = "whisper"
 # модель, у которой результаты без суффикса: так они назывались до появления выбора моделей.
@@ -31,8 +34,12 @@ def backend_class(name: str) -> type[Backend]:
     return getattr(importlib.import_module(f".{module}", __name__), cls)
 
 
-def create(name: str, device: str = "cpu", models_dir: Path | None = None, model: str | None = None) -> Backend:
+def create(name: str, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
+           lang: str | None = None) -> Backend:
+    """Проверить устройство и язык (до скачивания и загрузки модели) и загрузить модель."""
     cls = backend_class(name)
+    if lang is not None:
+        cls.check_lang(lang)
     if device not in cls.devices:
         raise SystemExit(f"{cls.title} не работает на «{device}». Можно: {', '.join(cls.devices)}")
     return cls(device=device, models_dir=models_dir, model=model)

@@ -35,6 +35,14 @@ class Backend:
     name = ""
     title = ""
     devices: tuple[str, ...] = ("cpu",)
+    languages: tuple[str, ...] | None = None  # None: модель принимает любой код языка (Whisper)
+
+    @classmethod
+    def check_lang(cls, lang: str) -> str:
+        """Язык из --lang, приведённый к коду модели. Проверяется до загрузки модели."""
+        if cls.languages is not None and lang not in cls.languages:
+            raise SystemExit(f"{cls.title} не знает язык «{lang}». Есть: {', '.join(cls.languages)}")
+        return lang
 
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None):
         self.device = device
