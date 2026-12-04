@@ -19,7 +19,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/criocore/voice-roles/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/criocore/voice-roles/ci.yml?style=flat-square&label=CI"></a>
+  <a href="https://github.com/hjka1/sayso/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hjka1/sayso/ci.yml?style=flat-square&label=CI"></a>
   <img alt="release 0.1.0" src="https://img.shields.io/badge/release-v0.1.0-5cc8ff?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf9a?style=flat-square">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-%E2%89%A5%203.11-121a33?style=flat-square&logo=python&logoColor=white">
@@ -36,8 +36,8 @@
 <p align="center"><a href="docs/demo/demo.review.html">Открыть демо-страницу</a> (скачать файл и открыть в Chrome или Edge; встреча вымышленная, без звука)</p>
 
 ```
-git clone https://github.com/criocore/voice-roles.git
-cd voice-roles
+git clone https://github.com/hjka1/sayso.git
+cd sayso
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
 get_models.bat                                   # 45 МБ моделей для ролей
@@ -172,7 +172,7 @@ Whisper, модели ролей и трекер тона работают че�
    winget install Gyan.FFmpeg
    ```
    Закройте и откройте командную строку заново, `ffmpeg -version` должен напечатать версию. Без winget: скачайте сборку с gyan.dev, распакуйте, папку `bin` добавьте в PATH.
-3. **Инструмент.** Кнопка Code, Download ZIP на этой странице, распакуйте на диск, где есть 5 ГБ (библиотеки 2 ГБ, Whisper medium 1,5 ГБ), или `git clone https://github.com/criocore/voice-roles.git`. В командной строке внутри папки:
+3. **Инструмент.** Кнопка Code, Download ZIP на этой странице, распакуйте на диск, где есть 5 ГБ (библиотеки 2 ГБ, Whisper medium 1,5 ГБ), или `git clone https://github.com/hjka1/sayso.git`. В командной строке внутри папки:
    ```
    python -m venv venv
    venv\Scripts\pip install --upgrade pip
@@ -191,7 +191,7 @@ Whisper, модели ролей и трекер тона работают че�
 Раскладка папки после установки:
 
 ```
-voice-roles\
+sayso\
   transcribe.bat, transcribe.py, speakers.py, review_template.html
   apply_review.bat, apply_review.py
   bench_quality.bat, bench_quality.py
@@ -235,8 +235,10 @@ voice-roles\
 
 Код: MIT (`LICENSE`). Библиотеки и модели принадлежат авторам: faster-whisper (MIT) и веса Whisper (MIT, OpenAI); sherpa-onnx (Apache-2.0); pyannote-segmentation-3.0 (MIT, экспорт в ONNX от команды sherpa-onnx); TitaNet-small (NVIDIA NeMo, CC-BY-4.0); SwiftF0 на условиях его репозитория. Перед коммерческим использованием проверьте карточки моделей.
 
-## От автора
+## Основан на voice-roles
 
-voice-roles сделан одним человеком вместе с ИИ-агентом (Claude Code) за один длинный день, начиная с вопроса к собственным записям встреч, и выложен по-честному. Это не инструмент слежки и не оценка чьей-то речи: обрабатывайте записи, на которые у вас есть право, и говорите об этом людям на них. Если что-то здесь неверно или задевает чьи-то права, откройте issue, и это будет исправлено.
+Sayso основан на [voice-roles](https://github.com/criocore/voice-roles) автора criocore (лицензия MIT). Коммиты оригинала сохранены в истории под именем автора.
+
+Это не инструмент слежки и не оценка чьей-то речи: обрабатывайте записи, на которые у вас есть право, и говорите об этом людям на них. Если что-то здесь неверно или задевает чьи-то права, откройте issue, и это будет исправлено.
 
 <p align="center">Сделано с Claude Code · проверено на Windows · <a href="README.md">English version</a></p>

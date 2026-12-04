@@ -19,7 +19,7 @@ Speaker roles and intonation on top of Whisper, a review page for a human operat
 </p>
 
 <p align="center">
-  <a href="https://github.com/criocore/voice-roles/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/criocore/voice-roles/ci.yml?style=flat-square&label=CI"></a>
+  <a href="https://github.com/hjka1/sayso/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hjka1/sayso/ci.yml?style=flat-square&label=CI"></a>
   <img alt="release 0.1.0" src="https://img.shields.io/badge/release-v0.1.0-5cc8ff?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf9a?style=flat-square">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-%E2%89%A5%203.11-121a33?style=flat-square&logo=python&logoColor=white">
@@ -36,8 +36,8 @@ Speaker roles and intonation on top of Whisper, a review page for a human operat
 <p align="center"><a href="docs/demo/demo.review.html">Open the demo page</a> (download the file and open it in Chrome or Edge; a made-up meeting, no audio)</p>
 
 ```
-git clone https://github.com/criocore/voice-roles.git
-cd voice-roles
+git clone https://github.com/hjka1/sayso.git
+cd sayso
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
 get_models.bat                                   # 45 MB of diarization models
@@ -158,7 +158,7 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    winget install Gyan.FFmpeg
    ```
    Close and reopen the terminal, then `ffmpeg -version` must print a version. Without winget: download a build from gyan.dev, unpack, add its `bin` folder to PATH.
-3. **The tool.** Code → Download ZIP on this page, unpack to a disk with 5 GB free (libraries 2 GB, Whisper medium 1.5 GB), or `git clone https://github.com/criocore/voice-roles.git`. In the terminal, inside that folder:
+3. **The tool.** Code → Download ZIP on this page, unpack to a disk with 5 GB free (libraries 2 GB, Whisper medium 1.5 GB), or `git clone https://github.com/hjka1/sayso.git`. In the terminal, inside that folder:
    ```
    python -m venv venv
    venv\Scripts\pip install --upgrade pip
@@ -203,8 +203,10 @@ Nothing is sent anywhere; the only network access is the model download. Voice p
 
 Code: MIT (`LICENSE`). Libraries and models belong to their authors: faster-whisper (MIT) and the Whisper weights (MIT, OpenAI); sherpa-onnx (Apache-2.0); pyannote-segmentation-3.0 (MIT, exported to ONNX by the sherpa-onnx team); TitaNet-small (NVIDIA NeMo, CC-BY-4.0); SwiftF0 under the terms in its own repository. Check the model cards before commercial use.
 
-## A note from the author
+## Based on voice-roles
 
-voice-roles was built by one person together with an AI coding agent (Claude Code) in one long day, starting from a question about their own meeting recordings, and is shared in good faith. It is not a surveillance tool and not a judgement of anyone's speech; use it on recordings you are allowed to process, and tell the people in them. If something here is wrong or hurts someone's rights, open an issue and it will be fixed.
+Sayso is based on [voice-roles](https://github.com/criocore/voice-roles) by criocore (MIT License). The original commits are kept in the history under their author's name.
+
+It is not a surveillance tool and not a judgement of anyone's speech; use it on recordings you are allowed to process, and tell the people in them. If something here is wrong or hurts someone's rights, open an issue and it will be fixed.
 
 <p align="center">Built with Claude Code · checked on Windows · <a href="README.ru.md">Русская версия</a></p>
