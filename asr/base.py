@@ -1,0 +1,55 @@
+"""Общий формат распознавания: что любая модель отдаёт остальной программе.
+
+Остальной код (роли, интонация, файлы) видит только Segment и Word и не знает, какая модель
+их выдала. Время везде в секундах от начала записи.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Iterator
+
+
+@dataclass
+class Word:
+    start: float
+    end: float
+    text: str  # с пробелом впереди, как у Whisper: текст фразы = "".join(слов)
+
+
+@dataclass
+class Segment:
+    start: float
+    end: float
+    text: str
+    words: list[Word] = field(default_factory=list)
+
+
+class Backend:
+    """Модель распознавания готовой записи.
+
+    Наследник задаёт name (ключ --asr и суффикс файлов), title (для людей), devices
+    (на чём умеет считать) и реализует transcribe. Модель загружается в __init__.
+    """
+
+    name = ""
+    title = ""
+    devices: tuple[str, ...] = ("cpu",)
+
+    def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None):
+        self.device = device
+        self.models_dir = models_dir
+        self.model = model
+
+    @property
+    def label(self) -> str:
+        """Как подписать модель в логе и в params результата: «whisper medium»."""
+        return f"{self.name} {self.model}" if self.model else self.name
+
+    def transcribe(self, wav: Path, lang: str, words: bool) -> tuple[Iterator[Segment], float]:
+        """wav 16 кГц моно -> (фразы по мере готовности, длина записи в секундах).
+
+        Фразы отдаются генератором, чтобы прогресс шёл по ходу распознавания.
+        words=False разрешает не считать время слов, если без него быстрее.
+        """
+        raise NotImplementedError

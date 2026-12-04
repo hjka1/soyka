@@ -172,7 +172,7 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    ```
    A couple of minutes later `cut.speakers.txt` and `cut.review.html` appear next to the file. Then the full recording with the default medium model.
 
-Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8`, `--force`, `--voice-sim 0.6`.
+Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8`, `--force`, `--voice-sim 0.6`, `--asr whisper` (recognition model; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--device cpu` (or `cuda` with an NVIDIA card).
 
 ## If something does not work
 

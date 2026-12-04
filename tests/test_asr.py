@@ -1,0 +1,64 @@
+"""Tests for the recognition layer (asr/) and file naming: no models, no audio, no network."""
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import apply_review  # noqa: E402
+import asr  # noqa: E402
+import speakers as sp  # noqa: E402
+import transcribe  # noqa: E402
+from asr import whisper  # noqa: E402
+
+
+def test_whisper_keeps_plain_names_other_models_get_suffix():
+    src = Path("C:/rec/встреча.v2.m4a")
+    assert asr.out_stem(src, "whisper") == Path("C:/rec/встреча.v2")
+    assert asr.out_stem(src, "gigaam-v4-ctc") == Path("C:/rec/встреча.v2.gigaam-v4-ctc")
+    out = transcribe.outputs(src, "whisper")
+    assert out(".txt") == Path("C:/rec/встреча.v2.txt") == src.with_suffix(".txt")  # как было до asr/
+    assert transcribe.outputs(src, "x")(".speakers.txt").name == "встреча.v2.x.speakers.txt"
+
+
+def test_registry_and_device_check():
+    assert asr.DEFAULT in asr.names()
+    assert asr.backend_class("whisper") is whisper.WhisperBackend
+    with pytest.raises(SystemExit, match="Нет модели"):
+        asr.create("no-such-model")
+    with pytest.raises(SystemExit, match="не работает"):
+        asr.create("whisper", device="npu")  # проверка до загрузки модели
+
+
+def test_whisper_segment_converts_to_common_format():
+    seg = SimpleNamespace(start=1.0, end=2.5, text="  Привет всем ",
+                          words=[SimpleNamespace(start=1.0, end=1.4, word=" Привет"),
+                                 SimpleNamespace(start=1.5, end=2.5, word=" всем")])
+    s = whisper.convert(seg)
+    assert (s.start, s.end, s.text) == (1.0, 2.5, "Привет всем")
+    assert [(w.start, w.text) for w in s.words] == [(1.0, " Привет"), (1.5, " всем")]
+    assert whisper.convert(SimpleNamespace(start=0, end=1, text="a", words=None)).words == []
+
+
+def test_export_carries_stem_for_review_page():
+    data = sp.export([], {}, ["Анна"], "встреча.gigaam-v4-ctc", "встреча.m4a", stem="встреча.gigaam-v4-ctc")
+    assert data["stem"] == "встреча.gigaam-v4-ctc" and data["media"] == "встреча.m4a"
+    assert "stem" not in sp.export([], {}, ["Анна"], "x", "x.m4a")
+
+
+def test_apply_review_finds_json_of_any_model(tmp_path):
+    media = tmp_path / "встреча.m4a"
+    with pytest.raises(SystemExit, match="Нет файла правок"):
+        apply_review.find_json(media)
+    one = tmp_path / "встреча.gigaam-v4-ctc.review.json"
+    one.write_text("{}", encoding="utf-8")
+    assert apply_review.find_json(media) == one
+    (tmp_path / "встреча.whisper-x.review.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(SystemExit, match="несколько"):
+        apply_review.find_json(media)
+    plain = tmp_path / "встреча.review.json"
+    plain.write_text("{}", encoding="utf-8")
+    assert apply_review.find_json(media) == plain  # без суффикса (Whisper) в приоритете

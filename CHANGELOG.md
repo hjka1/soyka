@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Recognition is a separate layer, `asr/`: every model returns the same segments and timed words, and roles, intonation and files no longer depend on which model produced them. Whisper is the first model there, with unchanged settings and output. `--asr` picks the model, `--device` the device (`cpu`, or `cuda` for Whisper).
+- Results of models other than Whisper are named `<recording>.<model>.txt`, `.speakers.txt` and so on, so runs of different models sit side by side. The review page saves `.review.json` under the same name, and `apply_review` given a recording finds the corrections of any model.
 - Progress for every stage: audio, text, speaker segmentation, voice merge, intonation. The terminal shows the share done, time spent and a rough time left; when output goes to a log instead of a terminal, a plain line is printed once a minute so the log stays readable.
 - `<recording>.progress.txt` next to the recording mirrors the same status and refreshes every few seconds, so a long run started in the background can be followed from an editor. At the end it lists each stage's time, or names the stage where the run failed.
 

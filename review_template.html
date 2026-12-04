@@ -231,7 +231,7 @@ function speakersTxt(){
   data.turns.forEach(tr => lines.push(`[${ts(tr.start)}] ${data.speakers[tr.spk].name}: ${text(tr)}`));
   return lines.join("\n") + "\n";
 }
-function stem(){ return (data.media || data.title).replace(/\.[^.]+$/, ""); }
+function stem(){ return data.stem || (data.media || data.title).replace(/\.[^.]+$/, ""); }
 async function saveFile(name, body, mime){
   const blob = new Blob([body], {type: mime});
   if (window.showSaveFilePicker) {

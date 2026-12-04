@@ -1,13 +1,17 @@
 """Локальная расшифровка лекций: видео/аудио -> .txt (с метками времени) + .srt.
 
-Работает офлайн (faster-whisper на CPU), ничего никуда не отправляет.
+Работает офлайн, ничего никуда не отправляет. Модель распознавания выбирается ключом --asr
+(список в asr/__init__.py, по умолчанию Whisper), устройство ключом --device.
 Результат кладётся рядом с исходным файлом. Уже расшифрованные файлы пропускаются.
+У Whisper имена файлов прежние (lecture.txt), у других моделей с суффиксом модели
+(lecture.<модель>.txt), так что прогоны разных моделей не затирают друг друга.
 
 Примеры:
     transcribe.bat "C:\\path\\lecture.mp4"
     transcribe.bat "C:\\path\\папка_с_лекциями"
     transcribe.bat lecture.mp4 --model small --force
     transcribe.bat meeting.mp4 --speakers --names "Анна,Борис,Вера"
+    transcribe.bat meeting.mp4 --asr whisper --device cuda
 
 С --speakers рядом появляются ещё три файла: .speakers.txt (кто что сказал), .prosody.md
 (интонация по репликам) и .review.html (страница правок для оператора: открыть в браузере,
@@ -25,6 +29,8 @@ import sys
 import tempfile
 import time
 from pathlib import Path
+
+import asr
 
 MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
 MODELS_DIR = Path(__file__).resolve().parent / "models"
@@ -61,7 +67,11 @@ def collect(paths: list[str]) -> list[Path]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Локальная расшифровка лекций")
     ap.add_argument("paths", nargs="+", help="файлы или папки")
-    ap.add_argument("--model", default="medium", help="tiny/base/small/medium/large-v3 (по умолчанию medium)")
+    ap.add_argument("--asr", default=asr.DEFAULT, choices=asr.names(),
+                    help=f"модель распознавания (по умолчанию {asr.DEFAULT})")
+    ap.add_argument("--device", default="cpu", help="на чём считать распознавание: cpu или cuda (по умолчанию cpu)")
+    ap.add_argument("--model", default=None,
+                    help="размер Whisper: tiny/base/small/medium/large-v3 (по умолчанию medium)")
     ap.add_argument("--lang", default="ru")
     ap.add_argument("--force", action="store_true", help="перерасшифровать, даже если .txt уже есть")
     ap.add_argument("--speakers", action="store_true", help="роли (кто говорил) и интонация, файлы .speakers.txt и .prosody.md")
@@ -73,9 +83,10 @@ def main() -> int:
     args = ap.parse_args()
 
     def done(f: Path) -> bool:
-        if not f.with_suffix(".txt").exists():
+        out = outputs(f, args.asr)
+        if not out(".txt").exists():
             return False
-        return not args.speakers or f.with_suffix(".speakers.txt").exists()
+        return not args.speakers or out(".speakers.txt").exists()
 
     files = collect(args.paths)
     todo = [f for f in files if args.force or not done(f)]
@@ -85,9 +96,7 @@ def main() -> int:
     if not todo:
         return 0
 
-    from faster_whisper import WhisperModel
-    print(f"Загрузка модели {args.model}... (первый раз она скачивается)")
-    model = WhisperModel(args.model, device="cpu", compute_type="int8", download_root=str(MODELS_DIR))
+    model = asr.create(args.asr, device=args.device, models_dir=MODELS_DIR, model=args.model)
 
     from progress import Progress
 
@@ -115,52 +124,53 @@ def stages(with_speakers: bool, clusters: int = -1) -> list[str]:
     return [STAGE_AUDIO, STAGE_TEXT, *roles]
 
 
-def transcribe_one(model, src: Path, args, prog) -> None:
+def outputs(src: Path, asr_name: str):
+    """out(".txt") -> путь результата для этой записи и модели (см. asr.out_stem)."""
+    stem = asr.out_stem(src, asr_name)
+    return lambda ext: stem.with_name(stem.name + ext)
+
+
+def transcribe_one(model: asr.Backend, src: Path, args, prog) -> None:
     t0 = time.time()
+    out = outputs(src, model.name)
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "audio.wav"
         prog.stage(STAGE_AUDIO)
         extract_audio(src, wav)
         prog.stage(STAGE_TEXT)
-        segments, info = model.transcribe(
-            str(wav),
-            language=args.lang,
-            beam_size=5,
-            vad_filter=True,
-            condition_on_previous_text=False,  # меньше «зацикливаний» на длинных записях
-            word_timestamps=args.speakers,
-        )
+        segments, duration = model.transcribe(wav, args.lang, words=args.speakers)
         txt_lines, srt_blocks, words = [], [], []
         for i, seg in enumerate(segments, 1):
-            text = seg.text.strip()
-            if not text:
+            if not seg.text:
                 continue
-            txt_lines.append(f"[{ts(seg.start)}] {text}")
-            srt_blocks.append(f"{i}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{text}\n")
-            for w in seg.words or []:
-                words.append({"start": w.start, "end": w.end, "word": w.word})
-            prog.update(seg.end, info.duration, f"{ts(seg.end)} / {ts(info.duration)}")
+            txt_lines.append(f"[{ts(seg.start)}] {seg.text}")
+            srt_blocks.append(f"{i}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{seg.text}\n")
+            for w in seg.words:
+                words.append({"start": w.start, "end": w.end, "word": w.text})
+            prog.update(seg.end, duration, f"{ts(seg.end)} / {ts(duration)}")
 
-        src.with_suffix(".txt").write_text("\n".join(txt_lines) + "\n", encoding="utf-8")
-        src.with_suffix(".srt").write_text("\n".join(srt_blocks), encoding="utf-8")
-        prog.note(f"  Текст за {time.time() - t0:.0f} с -> {src.with_suffix('.txt')}")
+        out(".txt").write_text("\n".join(txt_lines) + "\n", encoding="utf-8")
+        out(".srt").write_text("\n".join(srt_blocks), encoding="utf-8")
+        prog.note(f"  Текст ({model.label}, {model.device}) за {time.time() - t0:.0f} с -> {out('.txt')}")
 
         if args.speakers and words:
             import speakers
             t1 = time.time()
             names = [n.strip() for n in args.names.split(",") if n.strip()]
-            r = speakers.run(wav, words, names, src.stem, args.threads, args.clusters, args.threshold,
+            stem = out("").name
+            r = speakers.run(wav, words, names, stem, args.threads, args.clusters, args.threshold,
                              media=src.name, voice_sim=args.voice_sim,
-                             params={"model": args.model, "names_given": bool(names), "text_sec": round(time.time() - t0)},
-                             progress=prog)
-            src.with_suffix(".speakers.txt").write_text(r["txt"], encoding="utf-8")
-            src.with_suffix(".prosody.md").write_text(r["md"], encoding="utf-8")
-            src.with_suffix(".review.html").write_text(r["html"], encoding="utf-8")
+                             params={"asr": model.name, "model": model.model, "device": model.device,
+                                     "names_given": bool(names), "text_sec": round(time.time() - t0)},
+                             progress=prog, stem=stem)
+            out(".speakers.txt").write_text(r["txt"], encoding="utf-8")
+            out(".prosody.md").write_text(r["md"], encoding="utf-8")
+            out(".review.html").write_text(r["html"], encoding="utf-8")
             # нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
-            src.with_suffix(".auto.json").write_text(json.dumps(r["data"], ensure_ascii=False), encoding="utf-8")
+            out(".auto.json").write_text(json.dumps(r["data"], ensure_ascii=False), encoding="utf-8")
             by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
-            prog.note(f"  Роли за {time.time() - t1:.0f} с, людей {r['n']}{by_voice} -> {src.with_suffix('.speakers.txt')}")
-            prog.note(f"  Правки оператора: открой {src.with_suffix('.review.html').name}, сохрани .review.json, "
+            prog.note(f"  Роли за {time.time() - t1:.0f} с, людей {r['n']}{by_voice} -> {out('.speakers.txt')}")
+            prog.note(f"  Правки оператора: открой {out('.review.html').name}, сохрани .review.json, "
                       f"перетащи его на apply_review.bat")
 
 

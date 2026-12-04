@@ -10,6 +10,7 @@
    подбирает пороги (calibration/contour_thresholds.json), которые лучше сходятся с оператором.
 """
 import argparse
+import glob
 import json
 import subprocess
 import sys
@@ -32,6 +33,12 @@ def find_json(arg: Path) -> Path:
     cand = arg.with_suffix(".review.json")
     if cand.exists():
         return cand
+    # правки к расшифровке другой модели: <запись>.<модель>.review.json
+    other = sorted(arg.parent.glob(f"{glob.escape(arg.stem)}.*.review.json"))
+    if len(other) == 1:
+        return other[0]
+    if other:
+        raise SystemExit("Рядом несколько файлов правок, укажите нужный:\n" + "\n".join(f"  {p}" for p in other))
     raise SystemExit(f"Нет файла правок рядом: {cand}")
 
 

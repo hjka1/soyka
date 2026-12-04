@@ -330,8 +330,10 @@ def render(turns: list[dict], base: dict, names: list[str], title: str) -> tuple
     return "\n".join(head + ["", *txt]) + "\n", "\n".join(md) + "\n"
 
 
-def export(turns: list[dict], base: dict, names: list[str], title: str, media: str, params: dict | None = None) -> dict:
-    """Данные для страницы правок, apply_review.py и bench_quality.py."""
+def export(turns: list[dict], base: dict, names: list[str], title: str, media: str, params: dict | None = None,
+           stem: str = "") -> dict:
+    """Данные для страницы правок, apply_review.py и bench_quality.py.
+    stem: основа имён файлов результата (встреча или встреча.<модель>), с ней страница сохраняет .review.json."""
     n = max([tr["spk"] for tr in turns] + [len(names) - 1]) + 1
     speakers = []
     for k in range(n):
@@ -349,8 +351,11 @@ def export(turns: list[dict], base: dict, names: list[str], title: str, media: s
             "words": [{"w": w["word"], "s": rnd(w["start"]), "e": rnd(w["end"]), "sure": bool(w.get("sure", True))}
                       for w in tr["words"]],
         })
-    return {"title": title, "media": media, "version": 1, "params": params or {}, "speakers": speakers,
+    data = {"title": title, "media": media, "version": 1, "params": params or {}, "speakers": speakers,
             "turns": out_turns}
+    if stem:
+        data["stem"] = stem
+    return data
 
 
 def import_turns(data: dict) -> tuple[list[dict], dict, list[str]]:
@@ -376,8 +381,8 @@ def review_html(data: dict) -> str:
 
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
         threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
-        progress=None) -> dict:
-    """Полный проход: wav 16 кГц моно + слова Whisper -> {"txt", "md", "html", "data", "n", "named"}.
+        progress=None, stem: str = "") -> dict:
+    """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "md", "html", "data", "n", "named"}.
     Если --names не задан, имена берутся из voices/ по сходству голоса (>= voice_sim).
     progress: объект progress.Progress или None."""
     import time
@@ -402,5 +407,5 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
          "names_given": bool(params and params.get("names_given")), "audio_sec": round(len(samples) / sr, 1),
          "diar_sec": round(t_diar, 1), "prosody_sec": round(time.time() - t1, 1)}
     txt, md = render(turns, base, names, title)
-    data = export(turns, base, names, title, media, p)
+    data = export(turns, base, names, title, media, p, stem)
     return {"txt": txt, "md": md, "html": review_html(data), "data": data, "n": n, "named": named}
