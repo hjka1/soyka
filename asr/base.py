@@ -44,6 +44,7 @@ class Backend:
     title = ""
     devices: tuple[str, ...] = ("cpu",)
     languages: tuple[str, ...] | None = None  # None: модель принимает любой код языка (Whisper)
+    cuda_runtime = "onnxruntime"  # через что модель работает с NVIDIA: onnxruntime или ctranslate2
 
     @classmethod
     def check_lang(cls, lang: str) -> str:

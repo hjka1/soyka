@@ -75,7 +75,59 @@ def fetch(source: tuple[str, str, str], files: list[str], models_dir: Path, titl
     return dst
 
 
-def session(path: Path, device: str, threads: int = THREADS):
+class OVInput:
+    """Описание входа модели как у onnxruntime: имя и тип строкой ("tensor(float16)")."""
+    TYPES = {"f16": "tensor(float16)", "f32": "tensor(float)", "i64": "tensor(int64)", "i32": "tensor(int32)"}
+
+    def __init__(self, port):
+        self.name = port.get_any_name()
+        self.type = self.TYPES.get(port.get_element_type().get_type_name(), "tensor(float)")
+
+
+def padded_length(t: int, bucket: int) -> int:
+    """Длина, до которой дополняется вход: кратная bucket, не меньше t."""
+    return bucket * max(1, -(-t // bucket))
+
+
+class OVSession:
+    """Модель на видеокарте Intel через OpenVINO с тем же run(), что у onnxruntime.
+
+    Первый вход (кадры по времени) дополняется нулями до кратного BUCKET: видеокарта готовит
+    модель под каждую новую длину входа заново, и на кусках разной длины энкодер считал 33 с
+    на 144 с записи, а на кусках одной длины 2 с. Настоящую длину модель получает отдельным
+    входом и дополнение не читает (нули и уровень тишины дают одинаковый выход), но сама длина
+    входа немного меняет результат; на записи встречи с эталоном это не хуже: на процессоре WER
+    17,8% с дополнением против 18,8% без. Подготовленная модель хранится в cache: первый запуск
+    ~16 с, следующие ~3 с. Качество на Iris Xe хуже процессора – см. devices.INTEL_NOTE."""
+    BUCKET = 2600  # кадров по 10 мс: кусок до 25 с плюс поля (asr/chunks.py)
+
+    def __init__(self, path: Path, cache: Path):
+        import openvino as ov
+
+        cache.mkdir(parents=True, exist_ok=True)
+        core = ov.Core()
+        core.set_property({"CACHE_DIR": str(cache)})
+        self.model = core.compile_model(str(path), "GPU", {"INFERENCE_PRECISION_HINT": "f16"})
+        self.request = self.model.create_infer_request()
+        self.inputs = [OVInput(i) for i in self.model.inputs]
+
+    def get_inputs(self) -> list[OVInput]:
+        return self.inputs
+
+    def run(self, _outputs, feed: dict) -> list[np.ndarray]:
+        feed = dict(feed)
+        x = feed[self.inputs[0].name]
+        t = x.shape[-1]
+        size = padded_length(t, self.BUCKET)
+        if size > t:
+            feed[self.inputs[0].name] = np.pad(x, [(0, 0)] * (x.ndim - 1) + [(0, size - t)])
+        self.request.infer(feed)
+        return [self.request.get_output_tensor(i).data.copy() for i in range(len(self.model.outputs))]
+
+
+def session(path: Path, device: str, threads: int = THREADS, cache: Path | None = None):
+    if device == "intel":
+        return OVSession(path, cache or MODELS / "openvino-cache")
     import onnxruntime as ort
 
     providers = {"cpu": ["CPUExecutionProvider"],
@@ -88,7 +140,7 @@ def session(path: Path, device: str, threads: int = THREADS):
 
 
 class GigaAMBackend(Backend):
-    devices = ("cpu",)
+    devices = ("cpu", "intel")  # на видеокарте – fp16-вариант модели той же сборки
     languages = ("ru", "en")
 
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
@@ -96,6 +148,7 @@ class GigaAMBackend(Backend):
         if model:
             raise SystemExit(f"Ключ --model только для Whisper, у {self.title} размер один")
         super().__init__(device, models_dir or MODELS, None, threads)
+        self.cache = self.models_dir / "openvino-cache"
         self.vad = chunks.vad_model(self.models_dir)
         print(f"Загрузка модели {self.title}...")
         self.load()
@@ -161,18 +214,23 @@ def ctc_words(labels: np.ndarray, blank: int, tokens: dict[int, str], shift: flo
 class CTCBackend(GigaAMBackend):
     name = "gigaam-v4-ctc"
     title = "GigaAM v4 CTC"
-    FILES = ["ctc-e2e/SHA256SUMS", "ctc-e2e/model.int8.onnx", "ctc-e2e/preprocessor.onnx", "ctc-e2e/tokens.txt",
-             "ctc-e2e/LICENSE"]
+    FILES = ["ctc-e2e/SHA256SUMS", "ctc-e2e/preprocessor.onnx", "ctc-e2e/tokens.txt", "ctc-e2e/LICENSE"]
+
+    def model_file(self) -> str:
+        return "model.int8.onnx" if self.device == "cpu" else "model.fp16.onnx"
 
     def load(self) -> None:
-        d = fetch(V4, self.FILES, self.models_dir, self.title) / "ctc-e2e"
-        self.front = session(d / "preprocessor.onnx", self.device, self.threads)
-        self.asr = session(d / "model.int8.onnx", self.device, self.threads)
-        self.blank = int(self.asr.get_modelmeta().custom_metadata_map["blank_id"])
-        self.tokens = {}
+        d = fetch(V4, self.FILES + [f"ctc-e2e/{self.model_file()}"], self.models_dir, self.title) / "ctc-e2e"
+        self.front = session(d / "preprocessor.onnx", "cpu", self.threads)  # спектр быстрый, всегда на процессоре
+        self.asr = session(d / self.model_file(), self.device, self.threads, self.cache)
+        self.tokens, self.blank = {}, None
         for line in (d / "tokens.txt").read_text(encoding="utf-8").splitlines():
             tok, idx = line.rsplit(" ", 1)
+            if tok == "<blk>":  # blank_id из метаданных модели, но у OpenVINO их не прочесть, а словарь общий
+                self.blank = int(idx)
             self.tokens[int(idx)] = tok.replace("▁", " ")
+        if self.blank is None:
+            raise SystemExit(f"{self.title}: в tokens.txt нет <blk>, нужна проверка asr/gigaam.py")
 
     def recognize(self, samples: np.ndarray, lang: str) -> list[Word]:
         feats, flen = self.front.run(None, {"waveforms": samples[None, :],
@@ -290,12 +348,24 @@ class RNNTBackend(GigaAMBackend):
     SUBDIR = "rnnt"
     PREFIX = "v4_rnnt"
     HEAD = "e2e"
+    FP16 = "rnnt/fp16"  # папка fp16-варианта в сборке, для видеокарты
+
+    @staticmethod
+    def _in(folder: str, name: str) -> str:
+        return f"{folder}/{name}" if folder else name
 
     def files(self) -> list[str]:
         p = self.PREFIX
-        names = ["manifest.json", f"{p}_encoder.int8.onnx", f"{p}_advance.onnx", f"{p}_mel.npz",
+        names = ["manifest.json", f"{p}_advance.onnx", f"{p}_mel.npz",
                  f"{p}_e2e_tokenizer.model", f"{p}_raw_tokenizer.model", "LICENSE"]
-        return [f"{self.SUBDIR}/{n}" if self.SUBDIR else n for n in names]
+        return [self._in(self.SUBDIR, n) for n in names] + self.encoder_files()
+
+    def encoder_files(self) -> list[str]:
+        """Энкодер для выбранного устройства: INT8 на процессоре, fp16 на видеокарте (INT8 там в 6 раз медленнее
+        процессора). Первым идёт список сумм своей папки, если она другая."""
+        if self.device == "cpu":
+            return [self._in(self.SUBDIR, f"{self.PREFIX}_encoder.int8.onnx")]
+        return [self._in(self.FP16, "SHA256SUMS"), self._in(self.FP16, f"{self.PREFIX}_encoder.onnx")]  # в fp16/manifest.json сумм нет
 
     def preprocessor(self, d: Path) -> dict:
         return json.loads((d / "manifest.json").read_text(encoding="utf-8"))["preprocessor"]
@@ -303,15 +373,15 @@ class RNNTBackend(GigaAMBackend):
     def load(self) -> None:
         import sentencepiece as spm
 
-        d = fetch(self.SOURCE, self.files(), self.models_dir, self.title)
-        d = d / self.SUBDIR if self.SUBDIR else d
+        root = fetch(self.SOURCE, self.files(), self.models_dir, self.title)
+        d = root / self.SUBDIR if self.SUBDIR else root
         p = self.PREFIX
         manifest = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
         self.heads = manifest["head_order"]
         self.pre = self.preprocessor(d)
         with np.load(d / f"{p}_mel.npz") as m:
             self.window, self.fbank = m["window"], m["filterbank"]
-        self.encoder = session(d / f"{p}_encoder.int8.onnx", self.device, self.threads)
+        self.encoder = session(root / self.encoder_files()[-1], self.device, self.threads, self.cache)
         self.enc_inputs = self.encoder.get_inputs()
         self.advance = session(d / f"{p}_advance.onnx", "cpu", self.threads)  # только для сверки на первом отрезке
         weights, blanks = advance_weights(d / f"{p}_advance.onnx", self.heads)
@@ -381,8 +451,16 @@ class MultilingualBackend(RNNTBackend):
     languages = ("auto", "ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka", "hy", "ro", "tk", "az", "tg",
                  "de", "it", "nl", "pl", "pt", "tt")
 
+    FP16 = "fp16"
+
     def files(self) -> list[str]:
         return super().files() + ["config.json"]
+
+    def encoder_files(self) -> list[str]:
+        files = super().encoder_files()
+        if self.device != "cpu":  # веса fp16-энкодера лежат отдельным файлом рядом с ним
+            files.insert(1, self._in(self.FP16, f"{self.PREFIX}_encoder.weights.bin"))
+        return files
 
     def preprocessor(self, d: Path) -> dict:
         cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))["cfg"]

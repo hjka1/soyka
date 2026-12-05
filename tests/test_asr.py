@@ -84,7 +84,7 @@ def test_default_model_and_whisper_size_flag():
 
 
 def test_default_falls_back_to_whisper_for_what_gigaam_cannot_do(capsys):
-    assert transcribe.pick_asr(None, None, "de", "cpu") == "whisper"
+    assert transcribe.pick_asr(None, None, "ja", "cpu") == "whisper"
     assert transcribe.pick_asr(None, None, "ru", "cuda") == "whisper"
     assert "Whisper" in capsys.readouterr().out
     assert transcribe.pick_asr(None, None, "en", "cpu") == asr.DEFAULT

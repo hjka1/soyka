@@ -23,6 +23,7 @@ class WhisperBackend(Backend):
     name = "whisper"
     title = "Whisper (faster-whisper)"
     devices = ("cpu", "cuda")
+    cuda_runtime = "ctranslate2"
 
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
                  threads: int = THREADS):

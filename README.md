@@ -166,13 +166,14 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    ```
    If the system disk is nearly full, set `set PIP_CACHE_DIR=D:\pip-cache` first.
 4. **Models.** Double-click `get_models.bat` (45 MB from the sherpa-onnx releases on GitHub). GigaAM (250 MB) downloads itself on the first run, Whisper the first time `--asr whisper` is chosen.
+   Intel integrated graphics (Iris Xe, Arc) run GigaAM twice as fast as the CPU, but experimentally: on Iris Xe with an old driver a test meeting had 3 points more word errors. To enable: `venv\Scripts\pip install -r requirements-intel.txt` (OpenVINO, 250 MB), then `--device intel` (the first run downloads the fp16 build of the model, 466 MB). What this machine can use and why: `transcribe.bat --list-devices`.
 5. **First run.** Cut two minutes of a recording, `ffmpeg -i meeting.mp4 -t 120 -c copy cut.mp4`, and run
    ```
    transcribe.bat cut.mp4 --speakers
    ```
    A couple of minutes later `cut.gigaam-v4-rnnt.speakers.txt` and `cut.gigaam-v4-rnnt.review.html` appear next to the file. Then the full recording.
 
-Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8`, `--force`, `--voice-sim 0.6`, `--asr gigaam-v4-rnnt` (recognition model: `gigaam-v4-rnnt` by default, `gigaam-v4-ctc`, `gigaam-ml-v2`, `whisper`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--model small` (Whisper size; without `--asr` it picks Whisper), `--device cpu` (or `cuda` with an NVIDIA card).
+Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8` (by default from the processor layout: the fast cores' threads on hybrid Intel CPUs, one per core on others; all threads are slower), `--force`, `--voice-sim 0.6`, `--asr gigaam-v4-rnnt` (recognition model: `gigaam-v4-rnnt` by default, `gigaam-v4-ctc`, `gigaam-ml-v2`, `whisper`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--model small` (Whisper size; without `--asr` it picks Whisper), `--device cpu` (`intel` for GigaAM on Intel integrated graphics, `cuda` for Whisper on NVIDIA; `--list-devices` shows what is there).
 
 ## If something does not work
 

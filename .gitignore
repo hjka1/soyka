@@ -20,3 +20,6 @@ recordings/
 *.review.json
 *.auto.json
 *.srt
+
+# служебный отчёт компилятора видеокарты Intel (OpenVINO пишет его в текущую папку)
+kernel.errors.txt

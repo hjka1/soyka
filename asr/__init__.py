@@ -42,6 +42,14 @@ def create(name: str, device: str = "cpu", models_dir: Path | None = None, model
         cls.check_lang(lang)
     if device not in cls.devices:
         raise SystemExit(f"{cls.title} не работает на «{device}». Можно: {', '.join(cls.devices)}")
+    if device != "cpu":  # есть ли оно на этой машине – до скачивания и загрузки модели
+        from . import devices
+
+        dev = devices.intel_gpu() if device == devices.INTEL else devices.nvidia_gpu(cls.cuda_runtime)
+        if not dev.ok:
+            raise SystemExit(f"{dev.title} недоступна: {dev.why}")
+        if dev.note:
+            print(f"{dev.title}: {dev.note}")
     return cls(device=device, models_dir=models_dir, model=model, threads=threads)
 
 

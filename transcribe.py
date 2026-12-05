@@ -67,10 +67,13 @@ def collect(paths: list[str]) -> list[Path]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description="Локальная расшифровка лекций")
-    ap.add_argument("paths", nargs="+", help="файлы или папки")
+    ap.add_argument("paths", nargs="*", help="файлы или папки")
     ap.add_argument("--asr", default=None, choices=asr.names(),
                     help=f"модель распознавания (по умолчанию {asr.DEFAULT}, а с --model – whisper)")
-    ap.add_argument("--device", default="cpu", help="на чём считать распознавание: cpu или cuda (по умолчанию cpu)")
+    ap.add_argument("--device", default="cpu",
+                    help="на чём считать распознавание: cpu, intel (встроенная видеокарта Intel) или cuda (NVIDIA); "
+                         "что есть на этой машине – --list-devices")
+    ap.add_argument("--list-devices", action="store_true", help="показать, на чём может работать каждая модель, и выйти")
     ap.add_argument("--model", default=None,
                     help="размер Whisper: tiny/base/small/medium/large-v3 (по умолчанию medium); "
                          "без --asr сам выбирает Whisper")
@@ -80,11 +83,21 @@ def main() -> int:
     ap.add_argument("--names", default="", help="имена по порядку первого появления: Анна,Борис,Вера")
     ap.add_argument("--clusters", type=int, default=-1, help="число людей, если известно (иначе определяется само)")
     ap.add_argument("--threshold", type=float, default=0.9, help="порог кластеризации голосов, выше = меньше людей")
-    ap.add_argument("--threads", type=int, default=asr.THREADS,
-                    help=f"потоков процессора для распознавания и ролей (по умолчанию {asr.THREADS}; больше – не быстрее)")
+    ap.add_argument("--threads", type=int, default=None,
+                    help="потоков процессора для распознавания и ролей (по умолчанию по устройству процессора: "
+                         "у гибридных – потоки быстрых ядер, у остальных – по одному на ядро; все потоки – не быстрее)")
     ap.add_argument("--voice-sim", type=float, default=0.6, help="порог сходства с голосами из voices/ для подписи по имени")
     args = ap.parse_args()
+    if args.list_devices:
+        list_devices()
+        return 0
+    if not args.paths:
+        ap.error("укажите файл или папку")
     args.asr = pick_asr(args.asr, args.model, args.lang, args.device)
+    if args.threads is None:
+        from asr.devices import cpu_threads
+
+        args.threads = cpu_threads()
 
     def done(f: Path) -> bool:
         out = outputs(f, args.asr)
@@ -121,18 +134,44 @@ STAGE_AUDIO = "Подготовка аудио"
 STAGE_TEXT = "Текст"
 
 
+def list_devices() -> None:
+    """Для каждой модели: доступные устройства и почему недоступны остальные."""
+    from asr import devices
+
+    seen = {}
+    for name in asr.names():
+        cls = asr.backend_class(name)
+        key = (cls.devices, cls.cuda_runtime)
+        if key not in seen:
+            seen[key] = devices.detect(cls.devices, cls.cuda_runtime)
+        print(f"{name}{' (по умолчанию)' if name == asr.DEFAULT else ''}:")
+        for d in seen[key]:
+            print(f"  {'да ' if d.ok else 'нет'}  --device {d.key:5}  {d.title}: {d.why}"
+                  + (f" ({d.note})" if d.note else ""))
+
+
+FALLBACK = ("gigaam-ml-v2", "whisper")  # если модель по умолчанию не умеет язык или устройство
+
+
 def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru", device: str = "cpu") -> str:
-    """Модель, если --asr не задан. Команды, которые работали, пока по умолчанию был Whisper, работают
-    и дальше: «--model small», язык или устройство, которых модель по умолчанию не умеет, выбирают Whisper."""
+    """Модель, если --asr не задан. «--model small» по-прежнему значит Whisper small. Если модель
+    по умолчанию не знает язык или не работает на устройстве, берётся первая из FALLBACK, которая
+    умеет и то и другое (--lang de --device intel -> Multilingual-v2, --device cuda -> Whisper)."""
     if name is None:
+        if whisper_size:
+            print("Модель распознавания: Whisper (задан --model; выбрать явно – ключ --asr)")
+            return "whisper"
+        fits = lambda c: (c.languages is None or lang in c.languages) and device in c.devices  # noqa: E731
         cls = asr.backend_class(asr.DEFAULT)
-        why = ("задан --model" if whisper_size else
-               f"{cls.title} не знает язык «{lang}»" if cls.languages is not None and lang not in cls.languages else
-               f"{cls.title} не работает на «{device}»" if device not in cls.devices else "")
-        if not why:
+        if fits(cls):
             return asr.DEFAULT
-        print(f"Модель распознавания: Whisper ({why}; выбрать явно – ключ --asr)")
-        return "whisper"
+        why = (f"{cls.title} не знает язык «{lang}»" if cls.languages is not None and lang not in cls.languages
+               else f"{cls.title} не работает на «{device}»")
+        for alt in FALLBACK:
+            if fits(asr.backend_class(alt)):
+                print(f"Модель распознавания: {asr.backend_class(alt).title} ({why}; выбрать явно – ключ --asr)")
+                return alt
+        return asr.DEFAULT  # не подходит ничего: asr.create объяснит, что именно
     if whisper_size and name != "whisper":
         raise SystemExit(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
                          f"Уберите --model или укажите --asr whisper")
@@ -161,6 +200,7 @@ def transcribe_one(model: asr.Backend, src: Path, args, prog) -> None:
         prog.stage(STAGE_AUDIO)
         extract_audio(src, wav)
         prog.stage(STAGE_TEXT)
+        t_text = time.time()  # без извлечения звука: в журнал идёт время самого распознавания
         segments, duration = model.transcribe(wav, args.lang, words=args.speakers)
         txt_lines, srt_blocks, words = [], [], []
         for i, seg in enumerate(segments, 1):
@@ -174,7 +214,9 @@ def transcribe_one(model: asr.Backend, src: Path, args, prog) -> None:
 
         out(".txt").write_text("\n".join(txt_lines) + "\n", encoding="utf-8")
         out(".srt").write_text("\n".join(srt_blocks), encoding="utf-8")
+        text_sec = time.time() - t_text
         prog.note(f"  Текст ({model.label}, {model.device}) за {time.time() - t0:.0f} с -> {out('.txt')}")
+        roles_sec = None
 
         if args.speakers and words:
             import speakers
@@ -192,9 +234,31 @@ def transcribe_one(model: asr.Backend, src: Path, args, prog) -> None:
             # нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
             out(".auto.json").write_text(json.dumps(r["data"], ensure_ascii=False), encoding="utf-8")
             by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
-            prog.note(f"  Роли за {time.time() - t1:.0f} с, людей {r['n']}{by_voice} -> {out('.speakers.txt')}")
+            roles_sec = time.time() - t1
+            prog.note(f"  Роли за {roles_sec:.0f} с, людей {r['n']}{by_voice} -> {out('.speakers.txt')}")
             prog.note(f"  Правки оператора: открой {out('.review.html').name}, сохрани .review.json, "
                       f"перетащи его на apply_review.bat")
+    log_run(model, args.threads, duration, text_sec, roles_sec)
+
+
+RUNS = Path(__file__).resolve().parent / "calibration" / "runs.jsonl"
+
+
+def log_run(model: asr.Backend, threads: int, audio_sec: float, text_sec: float, roles_sec: float | None,
+            path: Path = RUNS) -> None:
+    """Строка в журнал прогонов этой машины: по нему окно оценивает время следующего прогона,
+    и видно, помогает ли другое число потоков. Только числа, без имён записей."""
+    from datetime import datetime
+
+    rec = {"date": datetime.now().isoformat(timespec="seconds"), "asr": model.name, "model": model.model,
+           "device": model.device, "threads": threads, "audio_sec": round(audio_sec, 1),
+           "text_sec": round(text_sec, 1), "roles_sec": None if roles_sec is None else round(roles_sec, 1)}
+    try:
+        path.parent.mkdir(exist_ok=True)
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+    except OSError:
+        pass  # журнал – подсказка для оценки времени, без него расшифровка не должна падать
 
 
 if __name__ == "__main__":

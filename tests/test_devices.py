@@ -1,0 +1,106 @@
+"""Device choice without hardware: CPU thread count from core layout, model files per device, padding."""
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from asr import devices, gigaam  # noqa: E402
+
+
+def test_cpu_threads_hybrid_takes_fast_core_threads():
+    # i5-13500H: 4 P-cores with 2 threads (class 1) + 8 E-cores with 1 thread (class 0)
+    assert devices.cpu_threads([(1, 2)] * 4 + [(0, 1)] * 8) == 8
+
+
+def test_cpu_threads_plain_cpu_one_per_physical_core():
+    assert devices.cpu_threads([(0, 2)] * 8) == 8  # Ryzen 7 5800H: 8 cores, 16 threads
+    assert devices.cpu_threads([(0, 1)] * 4) == 4
+
+
+def test_cpu_threads_unknown_layout_falls_back(monkeypatch):
+    monkeypatch.setattr(devices, "_physical_cores", lambda: 6)
+    assert devices.cpu_threads([]) == 6
+    monkeypatch.setattr(devices, "_physical_cores", lambda: 0)  # nothing known: old fixed 8, but not above the CPU
+    monkeypatch.setattr(devices.os, "cpu_count", lambda: 12)
+    assert devices.cpu_threads([]) == 8
+    monkeypatch.setattr(devices.os, "cpu_count", lambda: 4)
+    assert devices.cpu_threads([]) == 4
+
+
+def backend(cls, device):
+    b = cls.__new__(cls)  # no download, no model load
+    b.device = device
+    return b
+
+
+def test_encoder_file_per_device():
+    assert backend(gigaam.RNNTBackend, "cpu").encoder_files() == ["rnnt/v4_rnnt_encoder.int8.onnx"]
+    assert backend(gigaam.RNNTBackend, "intel").encoder_files() == ["rnnt/fp16/SHA256SUMS",
+                                                                     "rnnt/fp16/v4_rnnt_encoder.onnx"]
+    ml = backend(gigaam.MultilingualBackend, "intel").encoder_files()
+    assert ml == ["fp16/SHA256SUMS", "fp16/multilingual_v2_rnnt_encoder.weights.bin",
+                  "fp16/multilingual_v2_rnnt_encoder.onnx"]
+    assert backend(gigaam.CTCBackend, "cpu").model_file() == "model.int8.onnx"
+    assert backend(gigaam.CTCBackend, "intel").model_file() == "model.fp16.onnx"
+
+
+def test_padding_keeps_one_input_length_per_bucket():
+    assert gigaam.padded_length(1211, 2600) == 2600
+    assert gigaam.padded_length(2600, 2600) == 2600
+    assert gigaam.padded_length(2601, 2600) == 5200
+
+
+def test_unavailable_device_is_reported_before_loading(monkeypatch):
+    import asr
+
+    monkeypatch.setattr(devices, "intel_gpu", lambda: devices.Device("intel", "Видеокарта Intel", False, "нет"))
+    with pytest.raises(SystemExit, match="недоступна: нет"):
+        asr.create("gigaam-v4-rnnt", device="intel")
+    with pytest.raises(SystemExit, match="не работает на «intel»"):
+        asr.create("whisper", device="intel")
+
+
+def test_run_log_has_numbers_only(tmp_path):
+    import json
+    from types import SimpleNamespace
+
+    import transcribe
+
+    m = SimpleNamespace(name="gigaam-v4-rnnt", model=None, device="intel")
+    log = tmp_path / "runs.jsonl"
+    transcribe.log_run(m, 8, 420.04, 84.26, None, path=log)
+    transcribe.log_run(m, 8, 60, 12, 30, path=log)
+    rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
+    assert rows[0]["audio_sec"] == 420.0 and rows[0]["text_sec"] == 84.3 and rows[0]["roles_sec"] is None
+    assert rows[1]["roles_sec"] == 30 and set(rows[0]) == {"date", "asr", "model", "device", "threads",
+                                                           "audio_sec", "text_sec", "roles_sec"}
+
+
+def test_fallback_model_fits_language_and_device(capsys):
+    import transcribe
+
+    assert transcribe.pick_asr(None, None, "de", "intel") == "gigaam-ml-v2"
+    assert transcribe.pick_asr(None, None, "de", "cpu") == "gigaam-ml-v2"
+    assert transcribe.pick_asr(None, None, "ja", "cpu") == "whisper"  # Multilingual has no Japanese
+    assert transcribe.pick_asr(None, None, "ru", "cuda") == "whisper"
+    assert "Multilingual" in capsys.readouterr().out
+
+
+def test_nvidia_without_nvidia_smi_asks_the_library(monkeypatch):
+    import sys
+    import types
+
+    monkeypatch.setattr(devices, "_nvidia", lambda: [])
+    monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 1))
+    assert devices.nvidia_gpu("ctranslate2").ok
+    monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 0))
+    d = devices.nvidia_gpu("ctranslate2")
+    assert not d.ok and "нет" in d.why
+
+
+def test_old_driver_blocks_rtx50(monkeypatch):
+    monkeypatch.setattr(devices, "_nvidia", lambda: [("NVIDIA GeForce RTX 5050 Laptop GPU", 566, 12.0)])
+    d = devices.nvidia_gpu("ctranslate2")
+    assert not d.ok and "570" in d.why
