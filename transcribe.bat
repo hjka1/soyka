@@ -3,7 +3,9 @@ rem Расшифровка лекций. Можно перетащить вид�
 chcp 65001 >nul
 set PYTHONIOENCODING=utf-8
 if "%~1"=="" (
-  echo Использование: transcribe.bat ^<видео или папка^> [--model small^|medium] [--force] [--speakers --names "Имя1,Имя2"]
+  echo Использование: transcribe.bat ^<видео или папка^> [--speakers] [--clusters N] [--names "Имя1,Имя2"] [--force]
+  echo   модель: --asr gigaam-v4-rnnt (по умолчанию^) ^| gigaam-v4-ctc ^| gigaam-ml-v2 ^| whisper [--model small^|medium]
+  echo   устройство: --device cpu ^| intel ^| cuda; что есть на этой машине: transcribe.bat --list-devices
   pause
   exit /b 1
 )

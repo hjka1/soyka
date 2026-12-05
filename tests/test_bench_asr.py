@@ -11,6 +11,7 @@ import bench_asr  # noqa: E402
 
 def test_tokens_normalise_case_punct_yo_and_hyphens():
     assert bench_asr.tokens("Ну, Ёлки-палки! Это 2027 год.") == ["ну", "елкипалки", "это", "2027", "год"]
+    assert bench_asr.tokens("Größer, қазақ_тілі!") == ["größer", "қазақ", "тілі"]
 
 
 def test_align_counts_sub_del_ins():

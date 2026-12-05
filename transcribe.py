@@ -203,11 +203,11 @@ def transcribe_one(model: asr.Backend, src: Path, args, prog) -> None:
         t_text = time.time()  # без извлечения звука: в журнал идёт время самого распознавания
         segments, duration = model.transcribe(wav, args.lang, words=args.speakers)
         txt_lines, srt_blocks, words = [], [], []
-        for i, seg in enumerate(segments, 1):
+        for seg in segments:
             if not seg.text:
                 continue
             txt_lines.append(f"[{ts(seg.start)}] {seg.text}")
-            srt_blocks.append(f"{i}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{seg.text}\n")
+            srt_blocks.append(f"{len(srt_blocks) + 1}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{seg.text}\n")
             for w in seg.words:
                 words.append({"start": w.start, "end": w.end, "word": w.text})
             prog.update(seg.end, duration, f"{ts(seg.end)} / {ts(duration)}")

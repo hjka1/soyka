@@ -23,7 +23,7 @@ from pathlib import Path
 import asr
 from bench_quality import best_mapping
 
-WORD = re.compile(r"[a-zа-я0-9]+")
+WORD = re.compile(r"[^\W_]+")  # буквы и цифры любого алфавита: größer, қазақ – одно слово
 NEAR = 1.0  # слово модели дальше этого от слова эталона = говорящий не найден
 
 

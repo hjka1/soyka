@@ -29,6 +29,15 @@ def sha256_of(path: Path) -> str:
     return h.hexdigest()
 
 
+def whole(e: urllib.error.HTTPError, have: int, part: Path, sha256: str | None) -> bool:
+    """Ответ 416 на докачку: .part уже весь? Так бывает, если прошлый запуск оборвался между
+    последним байтом и переименованием. Размер – из Content-Range «bytes */N», иначе по sha256."""
+    size = (e.headers.get("Content-Range", "") if e.headers else "").rpartition("/")[2]
+    if size.isdigit():
+        return int(size) == have
+    return bool(sha256) and sha256_of(part) == sha256
+
+
 def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TIMEOUT,
              retries: int = RETRIES, out=None, mismatch: str = "Запустите ещё раз") -> Path:
     """mismatch: что сказать, если sha256 не совпал (по умолчанию файл просто побился в пути)."""
@@ -36,7 +45,8 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
     dst.parent.mkdir(parents=True, exist_ok=True)
     part = dst.with_name(dst.name + ".part")
     shown = 0.0
-    for attempt in range(1, retries + 1):
+    attempt = 0  # неудачные попытки; перезапуск с нуля после 416 попыткой не считается
+    while True:
         have = part.stat().st_size if part.exists() else 0
         headers = {"User-Agent": "sayso"}
         if have:
@@ -58,14 +68,18 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
                 raise ConnectionError(f"получено {have >> 20} из {total >> 20} МБ")
             break
         except urllib.error.HTTPError as e:
-            if e.code == 416 and have:  # остаток .part не сходится с файлом на сервере: заново
+            if e.code == 416 and have:  # докачивать нечего: .part уже целый или не сходится с файлом на сервере
+                if whole(e, have, part, sha256):
+                    break
                 part.unlink()
                 continue
-            if attempt == retries or e.code in (401, 403, 404):
+            attempt += 1
+            if attempt >= retries or e.code in (401, 403, 404):
                 raise SystemExit(f"Не удалось скачать {url}: HTTP {e.code}")
             err = f"HTTP {e.code}"
         except (urllib.error.URLError, OSError) as e:
-            if attempt == retries:
+            attempt += 1
+            if attempt >= retries:
                 raise SystemExit(f"Не удалось скачать {url}: {e}. Запустите ещё раз, скачанное не пропадёт")
             err = str(e)
         print(f"\n  связь прервалась ({err}), продолжаю с {have >> 20} МБ...", file=out, flush=True)
