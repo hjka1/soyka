@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+import status
 from errors import SaysoError
 from . import chunks
 from .base import THREADS, Backend, Segment, Word, default_models
@@ -58,7 +59,7 @@ def fetch(source: tuple[str, str, str], files: list[str], models_dir: Path, titl
     missing = [f for f in files if not (dst / f).exists()]
     if not missing:
         return dst
-    print(f"Скачивание {title} в {dst} (один раз)...")
+    status.say(f"Скачивание {title} в {dst} (один раз)...")
     lists = [f for f in missing if Path(f).name in CHECKSUM_LISTS]
     for f in lists:
         download(hf_url(repo, rev, f), dst / f)
@@ -150,7 +151,7 @@ class GigaAMBackend(Backend):
             raise SaysoError(f"Ключ --model только для Whisper, у {self.title} размер один")
         super().__init__(device, models_dir or default_models(), None, threads)
         self.cache = self.models_dir / "openvino-cache"
-        print(f"Загрузка модели {self.title}...")
+        status.say(f"Загрузка модели {self.title}...")
         self.load()
 
     def load(self) -> None:
@@ -451,7 +452,7 @@ class RNNTBackend(GigaAMBackend):
         if enough and ratio < 0.9:
             raise SaysoError(f"{self.title}: разбор токенов разошёлся с моделью (совпадение {ratio:.0%}). "
                              "Похоже, сборка модели поменялась; нужна проверка asr/gigaam.py")
-        print(f"  {self.title}: на первом отрезке совпадение токенов с моделью {ratio:.1%} (почти равные варианты)")
+        status.say(f"  {self.title}: на первом отрезке совпадение токенов с моделью {ratio:.1%} (почти равные варианты)")
 
 
 class MultilingualBackend(RNNTBackend):

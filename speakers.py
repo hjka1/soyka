@@ -22,6 +22,7 @@ import numpy as np
 import soundfile as sf
 
 import places
+import status
 
 EMB_MAX_SEC = 60  # ONNX TitaNet не принимает вход длиннее ~2 минут
 # модели ролей из релизов sherpa-onnx: (адрес, sha256 скачанного файла); суммы сверены 2026-12-05
@@ -64,7 +65,7 @@ def seg_model(models_dir: Path | None = None) -> Path:
 
         from asr.download import download
 
-        print(f"Скачивание модели разметки голосов (7 МБ) в {d}...")
+        status.say(f"Скачивание модели разметки голосов (7 МБ) в {d}...")
         arc = download(SEG_ARCHIVE[0], d / (SEG_DIR + ".tar.bz2"), SEG_ARCHIVE[1])
         with tempfile.TemporaryDirectory(dir=d) as tmp, tarfile.open(arc, "r:bz2") as t:
             names = [f"{SEG_DIR}/LICENSE", f"{SEG_DIR}/model.int8.onnx"]  # модель последней: её наличие = готово
@@ -82,7 +83,7 @@ def emb_model(models_dir: Path | None = None) -> Path:
     if not path.exists():
         from asr.download import download
 
-        print(f"Скачивание модели голосов TitaNet (40 МБ) в {path.parent}...")
+        status.say(f"Скачивание модели голосов TitaNet (40 МБ) в {path.parent}...")
         download(EMB_FILE[0], path, EMB_FILE[1])
     return path
 

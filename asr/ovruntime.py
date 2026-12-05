@@ -15,6 +15,7 @@ import tempfile
 import zipfile
 from pathlib import Path
 
+import status
 from errors import SaysoError
 
 VERSION, BUILD = "2026.5.0", "23836"
@@ -113,7 +114,7 @@ def fetch(models_dir: Path) -> None:
     for old in dst.parent.glob("tmp*"):  # недораспакованное: окно закрыли посреди распаковки
         if old.is_dir():
             shutil.rmtree(old, ignore_errors=True)
-    print(f"Скачивание OpenVINO {VERSION} ({MB} МБ) в {dst.parent}...")
+    status.say(f"Скачивание OpenVINO {VERSION} ({MB} МБ) в {dst.parent}...")
     whl = download(url(), dst.parent / wheel(), SHA256[_py()])
     with tempfile.TemporaryDirectory(dir=dst.parent) as tmp, zipfile.ZipFile(whl) as z:
         for m in z.namelist():

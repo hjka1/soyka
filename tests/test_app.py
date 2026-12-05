@@ -12,17 +12,6 @@ import app  # noqa: E402
 import jobqueue  # noqa: E402
 
 
-def test_console_lines_become_events_including_download_percent():
-    got = []
-    c = app._Console(got.append)
-    c.write("Загрузка модели GigaAM v4 RNN-T...\n")
-    c.write("\r  model.onnx: 10% (25 из 250 МБ)")
-    c.write("\r  model.onnx: 20% (50 из 250 МБ)")
-    c.write("\n")
-    assert [e["text"] for e in got] == ["Загрузка модели GigaAM v4 RNN-T...", "model.onnx: 10% (25 из 250 МБ)",
-                                        "model.onnx: 20% (50 из 250 МБ)"]
-
-
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     a = app.Api.__new__(app.Api)

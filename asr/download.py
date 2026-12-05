@@ -7,12 +7,12 @@
 from __future__ import annotations
 
 import hashlib
-import sys
 import time
 import urllib.error
 import urllib.request
 from pathlib import Path
 
+import status
 from errors import SaysoError
 
 TIMEOUT = 30  # секунд без единого байта = связь зависла, переподключиться
@@ -41,12 +41,11 @@ def whole(e: urllib.error.HTTPError, have: int, part: Path, sha256: str | None) 
 
 
 def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TIMEOUT,
-             retries: int = RETRIES, out=None, mismatch: str = "Запустите ещё раз") -> Path:
-    """mismatch: что сказать, если sha256 не совпал (по умолчанию файл просто побился в пути)."""
-    out = out or sys.stdout
+             retries: int = RETRIES, mismatch: str = "Запустите ещё раз") -> Path:
+    """mismatch: что сказать, если sha256 не совпал (по умолчанию файл просто побился в пути).
+    Ход скачивания – в status: консоль и окно."""
     dst.parent.mkdir(parents=True, exist_ok=True)
     part = dst.with_name(dst.name + ".part")
-    shown = 0.0
     attempt = 0  # неудачные попытки; перезапуск с нуля после 416 попыткой не считается
     while True:
         have = part.stat().st_size if part.exists() else 0
@@ -62,10 +61,7 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
                     while block := r.read(1 << 20):
                         f.write(block)
                         have += len(block)
-                        if total >= 1 << 20 and time.monotonic() - shown > 1:
-                            shown = time.monotonic()
-                            print(f"\r  {dst.name}: {have * 100 // total}% ({have >> 20} из {total >> 20} МБ)",
-                                  end="", file=out, flush=True)
+                        status.bar(dst.name, have, total)
             if total and have < total:  # сервер закрыл связь молча, не дослав файл
                 raise ConnectionError(f"получено {have >> 20} из {total >> 20} МБ")
             break
@@ -84,10 +80,8 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
             if attempt >= retries:
                 raise SaysoError(f"Не удалось скачать {url}: {e}. Запустите ещё раз, скачанное не пропадёт")
             err = str(e)
-        print(f"\n  связь прервалась ({err}), продолжаю с {have >> 20} МБ...", file=out, flush=True)
+        status.say(f"  связь прервалась ({err}), продолжаю с {have >> 20} МБ...")
         time.sleep(min(2 * attempt, 10))
-    if shown:
-        print(file=out)
     if sha256:
         got = sha256_of(part)
         if got != sha256:

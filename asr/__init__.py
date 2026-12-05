@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib
 from pathlib import Path
 
+import status
 from errors import SaysoError
 from .base import THREADS, Backend, Segment, Word
 
@@ -47,7 +48,7 @@ def create(name: str, device: str = "cpu", models_dir: Path | None = None, model
         if not dev.ok:
             raise SaysoError(f"{dev.title} недоступна: {dev.why}")
         if dev.note:
-            print(f"{dev.title}: {dev.note}")
+            status.say(f"{dev.title}: {dev.note}")
     return cls(device=device, models_dir=models_dir, model=model, threads=threads)
 
 

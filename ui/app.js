@@ -8,7 +8,7 @@ const LANG_NAMES = {auto: "Автоматически", ru: "Русский", en
 
 let api = null, info = null, snap = null, voices = [];
 let live = {};             // id -> {stages, index, frac, what}: прогресс записи в работе
-let consoleText = "";      // последняя строка вывода моделей (загрузка, скачивание)
+let statusText = "";      // последнее сообщение status.py: скачивание, загрузка модели
 let renameErr = {};        // id -> {msg, busy, name}: ошибка переименования, пока её не закрыли
 let editing = null, dragId = null, dragPerson = null, shownSettingsError = "", defaultKey = "";
 
@@ -28,18 +28,18 @@ window.sayso = {
       case "stages": if (live[id]) live[id].stages = e.stages; break;
       case "stage": if (live[id]) Object.assign(live[id], {index: e.index, frac: 0, what: ""}); renderRunning(); break;
       case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
-      case "console": consoleText = e.text; renderConsole(); break;
-      case "loading": consoleText = "Загрузка модели…"; renderConsole(); refresh(); break;
-      case "loaded": consoleText = ""; renderConsole(); break;
+      case "status": statusText = e.text; renderStatus(); break;
+      case "loading": statusText = "Загрузка модели…"; renderStatus(); refresh(); break;
+      case "loaded": statusText = ""; renderStatus(); break;
       case "done": case "skipped": delete live[id]; refresh(); break;
       case "stopped": delete live[id]; toast("Остановлено " + e.text); refresh(); break;
       case "error": delete live[id]; toast("Ошибка: " + e.text); refresh(); break;
-      case "fatal": consoleText = ""; renderConsole(); toast(e.text); refresh(); break;
+      case "fatal": statusText = ""; renderStatus(); toast(e.text); refresh(); break;
       case "rename_error": toast(e.text); refresh(); break;
       case "queue": toast(e.message); refresh(); break;
       case "people": loadPeople(); break;
       case "devices": api.info().then(i => { info = i; fill($("device"), ""); renderOptions(); }); break;
-      case "models": downloading = ""; consoleText = ""; renderConsole(); toast(e.text); loadModels(); refresh(); break;
+      case "models": downloading = ""; statusText = ""; renderStatus(); toast(e.text); loadModels(); refresh(); break;
       case "applied": refresh(); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
@@ -322,10 +322,10 @@ function renderNow() {
     const l = live[it.id], stage = l && l.stages[l.index];
     now.innerHTML = `<b>${esc(it.name)}</b> – ${snap.paused ? "на паузе" : esc((stage || "запуск").toLowerCase())}` +
       (snap.stop_after ? " · очередь остановится после неё" : "");
-  } else now.textContent = snap && snap.busy ? consoleText || "Подготовка…" : "";
+  } else now.textContent = snap && snap.busy ? statusText || "Подготовка…" : "";
 }
-function renderConsole() {
-  $("console").textContent = consoleText; $("console").title = consoleText; renderNow();
+function renderStatus() {
+  $("status").textContent = statusText; $("status").title = statusText; renderNow();
   if (downloading) renderModels();
 }
 function renderEstimate() {   // итог внизу – только когда есть что распознавать
@@ -488,7 +488,7 @@ const sizeText = mb => `${mb.toLocaleString("ru-RU")} МБ`;   // везде М�
 function modelRow(r) {   // как таблица в Проводнике: состояние, размер отдельной колонкой справа, кнопки
   const [yes, part, no] = r.tool ? ["Скачан", "Скачан не весь", "Не скачан"] : ["Скачана", "Скачана не вся", "Не скачана"];
   const env = r.tool && r.downloaded && !r.present;   // OpenVINO стоит в окружении: размер не наш
-  const state = r.key === downloading ? esc(consoleText || "Скачивается…")
+  const state = r.key === downloading ? esc(statusText || "Скачивается…")
     : r.pending ? "Удалится при следующем запуске" : r.cache ? "" : r.downloaded ? yes : r.present ? part : no;
   const size = r.pending || env || r.key === downloading ? "" : sizeText(r.mb);
   const btn = r.key === downloading || r.pending ? "" :
@@ -501,7 +501,7 @@ function renderModels() {
   for (const g of ["asr", "roles"]) $("models-" + g).innerHTML = modelRows.filter(r => r.group === g).map(modelRow).join("");
   $("ovHelp").hidden = !modelRows.some(r => r.key === "openvino");
   $("t-settings").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
-    downloading = b.dataset.get; consoleText = ""; renderModels(); renderOptions();   // до вызова: конец может прийти раньше ответа
+    downloading = b.dataset.get; statusText = ""; renderModels(); renderOptions();   // до вызова: конец может прийти раньше ответа
     const msg = await api.download_model(b.dataset.get);
     if (msg) { toast(msg); loadModels(); }
   });

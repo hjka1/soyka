@@ -36,6 +36,7 @@ import recorder
 import rename
 import results
 import speakers
+import status
 from errors import SaysoError
 from jobqueue import OPTION_KEYS, Queue, Worker
 from results import PAGE, REVIEW, SPEAKERS, TEXT
@@ -68,36 +69,6 @@ def added_message(added: list[str], duplicates: list[str], unsupported: list[str
             parts.append(f"Добавлены: {_names(added)}")
         parts.append(f"Не найден: {_names(missing)}" if len(missing) == 1 else f"Не найдены: {_names(missing)}")
     return ". ".join(parts)
-
-
-class _Console:
-    """sys.stdout окна: строки моделей («Загрузка модели…», «file: 42% (…)») – событием в окно,
-    и в терминал, если окно запущено из него."""
-
-    def __init__(self, emit, echo=None):
-        self.emit, self.echo, self.buf = emit, echo, ""
-        self.lock = threading.Lock()  # пишут поток распознавания и потоки вызовов страницы
-
-    def write(self, s: str) -> int:
-        if self.echo:
-            try:
-                self.echo.write(s)
-                self.echo.flush()
-            except (OSError, ValueError):
-                pass
-        with self.lock:
-            self.buf += s
-            *done, self.buf = self.buf.replace("\r", "\n").split("\n")
-        for line in done:
-            if line.strip():
-                self.emit({"type": "console", "text": line.strip()})
-        return len(s)
-
-    def flush(self) -> None:
-        pass
-
-    def isatty(self) -> bool:
-        return False
 
 
 class Api:
@@ -450,7 +421,7 @@ class Api:
         return {"rows": catalog.rows(d, intel=intel), "downloading": self._downloading}
 
     def download_model(self, key: str) -> str:
-        """Скачать в фоне; ход скачивания – строками консоли (событие console), конец – событием models."""
+        """Скачать в фоне; ход скачивания – событиями status (status.py), конец – событием models."""
         try:
             d = places.models()
         except SaysoError as e:
@@ -589,8 +560,10 @@ def _open(p: Path) -> str:
 
 def main() -> int:
     api = Api()
-    sys.stdout = _Console(api._emit, sys.stdout)  # у pythonw sys.stdout и sys.stderr – None:
-    sys.stderr = _Console(api._emit, sys.stderr)  # прогресс скачивания Whisper (tqdm) пишет в stderr
+    for name in ("stdout", "stderr"):  # у pythonw их нет, а библиотеки пишут туда без проверки
+        if getattr(sys, name) is None:
+            setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115 – до конца программы
+    status.listen(lambda e: api._emit({"type": "status", **e}))  # скачивание и загрузка моделей – в окно
     window = webview.create_window("Sayso", url=str(places.resource("ui") / "app.html"), js_api=api,
                                    width=1320, height=820, min_size=(1040, 620), background_color="#14161a")
     api._bind(window)

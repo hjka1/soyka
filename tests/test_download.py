@@ -1,7 +1,6 @@
 """Model downloader: resume after a dropped connection, checksum check. Local HTTP server, no internet."""
 import hashlib
 import http.server
-import io
 import sys
 import threading
 from pathlib import Path
@@ -51,7 +50,7 @@ def server():
 def test_resumes_after_dropped_connection_and_checks_sha(server, tmp_path, monkeypatch):
     monkeypatch.setattr(dl.time, "sleep", lambda s: None)
     dst = tmp_path / "m" / "model.onnx"
-    dl.download(server, dst, hashlib.sha256(DATA).hexdigest(), timeout=5, out=io.StringIO())
+    dl.download(server, dst, hashlib.sha256(DATA).hexdigest(), timeout=5)
     assert dst.read_bytes() == DATA and not dst.with_name("model.onnx.part").exists()
     assert Handler.requests[0] is None and Handler.requests[1].startswith("bytes=") and Handler.requests[1] != "bytes=0-"
 
@@ -92,14 +91,14 @@ def range_server():
 def test_complete_part_is_kept_not_downloaded_again(range_server, tmp_path):
     dst = tmp_path / "model.onnx"
     dst.with_name("model.onnx.part").write_bytes(DATA)  # previous run died before the rename
-    dl.download(range_server, dst, hashlib.sha256(DATA).hexdigest(), timeout=5, out=io.StringIO())
+    dl.download(range_server, dst, hashlib.sha256(DATA).hexdigest(), timeout=5)
     assert dst.read_bytes() == DATA and RangeHandler.requests == [f"bytes={len(DATA)}-"]
 
 
 def test_oversized_part_restarts_even_on_last_attempt(range_server, tmp_path):
     dst = tmp_path / "model.onnx"
     dst.with_name("model.onnx.part").write_bytes(DATA + b"junk")  # does not match the server file
-    dl.download(range_server, dst, hashlib.sha256(DATA).hexdigest(), timeout=5, retries=1, out=io.StringIO())
+    dl.download(range_server, dst, hashlib.sha256(DATA).hexdigest(), timeout=5, retries=1)
     assert dst.read_bytes() == DATA and RangeHandler.requests[-1] is None
 
 
@@ -107,5 +106,5 @@ def test_wrong_checksum_is_rejected(server, tmp_path, monkeypatch):
     monkeypatch.setattr(dl.time, "sleep", lambda s: None)
     dst = tmp_path / "model.onnx"
     with pytest.raises(SaysoError, match="sha256"):
-        dl.download(server, dst, "0" * 64, timeout=5, out=io.StringIO())
+        dl.download(server, dst, "0" * 64, timeout=5)
     assert not dst.exists() and not dst.with_name("model.onnx.part").exists()

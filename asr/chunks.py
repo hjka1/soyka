@@ -11,6 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
+import status
 from .base import Segment, Word
 
 SR = 16000
@@ -25,7 +26,7 @@ SENTENCE_END = (".", "?", "!", "…")
 def vad_model(models_dir: Path) -> Path:
     path = models_dir / "vad" / "silero_vad.onnx"
     if not path.exists():
-        print(f"Скачивание детектора речи Silero VAD (0,6 МБ) в {path}...")
+        status.say(f"Скачивание детектора речи Silero VAD (0,6 МБ) в {path}...")
         from .download import download
 
         download(VAD_URL, path, VAD_SHA256,
