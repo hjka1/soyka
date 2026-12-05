@@ -21,6 +21,7 @@ from pathlib import Path
 
 import soundfile as sf
 
+import places
 import speakers as sp
 
 
@@ -213,10 +214,11 @@ def main() -> int:
     text = "\n".join(out)
     print("\n" + text)
     if not args.no_log and text.strip():
-        sp.CALIB.mkdir(exist_ok=True)
-        with open(sp.CALIB / "bench.md", "a", encoding="utf-8") as f:
+        calib = places.calibration()
+        calib.mkdir(parents=True, exist_ok=True)
+        with open(calib / "bench.md", "a", encoding="utf-8") as f:
             f.write(text + "\n")
-        print(f"Записано в {sp.CALIB / 'bench.md'}")
+        print(f"Записано в {calib / 'bench.md'}")
     return 0
 
 

@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from . import chunks
-from .base import MODELS, THREADS, Backend, Segment, Word
+from .base import THREADS, Backend, Segment, Word, default_models
 
 # (репозиторий, коммит, папка в models/). Коммит, а не метка: метку на Hugging Face можно передвинуть
 V4 = ("ai-babai/gigaam-v4-onnx", "a965154a91ee8cdebacaf46e9fd3dffe1df5ef41", "gigaam-v4")  # метка v0.4.0
@@ -126,7 +126,7 @@ class OVSession:
 
 def session(path: Path, device: str, threads: int = THREADS, cache: Path | None = None):
     if device == "intel":
-        return OVSession(path, cache or MODELS / "openvino-cache")
+        return OVSession(path, cache or default_models() / "openvino-cache")
     import onnxruntime as ort
 
     providers = {"cpu": ["CPUExecutionProvider"],
@@ -146,7 +146,7 @@ class GigaAMBackend(Backend):
                  threads: int = THREADS):
         if model:
             raise SystemExit(f"Ключ --model только для Whisper, у {self.title} размер один")
-        super().__init__(device, models_dir or MODELS, None, threads)
+        super().__init__(device, models_dir or default_models(), None, threads)
         self.cache = self.models_dir / "openvino-cache"
         print(f"Загрузка модели {self.title}...")
         self.load()

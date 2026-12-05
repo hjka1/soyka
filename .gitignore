@@ -3,6 +3,7 @@ __pycache__/
 models/
 voices/
 calibration/
+settings.json
 *.wav
 
 # записи и расшифровки: в git не попадают никогда
@@ -19,6 +20,7 @@ recordings/
 *.review.html
 *.review.json
 *.auto.json
+*.partial.json
 *.srt
 
 # служебный отчёт компилятора видеокарты Intel (OpenVINO пишет его в текущую папку)

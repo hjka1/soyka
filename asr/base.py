@@ -45,8 +45,13 @@ class Transcript:
 # считал 7,6 с, на всех 16 – 13,8 с, Whisper 76 с против 123 с на 4 потоках по умолчанию
 # (медленные E-ядра гибридных процессоров тормозят остальные потоки).
 THREADS = 8
-# папка моделей, если её не передали: models\ рядом с проектом, а не в текущей папке
-MODELS = Path(__file__).resolve().parents[1] / "models"
+
+
+def default_models() -> Path:
+    """Папка моделей, если её не передали: из настроек программы (places.py), не текущая папка."""
+    import places
+
+    return places.models()
 
 
 class Backend:
@@ -104,7 +109,7 @@ class Backend:
             raise ValueError(f"Ожидается 16 кГц, а в {wav} {sr} Гц")
         total = len(samples) / sr
         if spans is None:
-            spans = chunks.group(chunks.speech_spans(samples, chunks.vad_model(self.models_dir or MODELS)), total)
+            spans = chunks.group(chunks.speech_spans(samples, chunks.vad_model(self.models_dir or default_models())), total)
         self.start(lang)
 
         def run() -> Iterator[Chunk]:

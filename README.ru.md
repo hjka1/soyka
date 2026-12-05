@@ -40,7 +40,6 @@ git clone https://github.com/hjka1/sayso.git
 cd sayso
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
-get_models.bat                                   # 45 МБ моделей для ролей
 transcribe.bat "C:\записи\встреча.mp4" --speakers
 ```
 
@@ -179,7 +178,7 @@ Whisper, модели ролей и трекер тона работают че�
    venv\Scripts\pip install -r requirements.txt
    ```
    Если системный диск почти полон, сначала `set PIP_CACHE_DIR=D:\pip-cache`.
-4. **Модели.** Двойной клик по `get_models.bat` (45 МБ из релизов sherpa-onnx на GitHub). GigaAM (250 МБ) скачается сам при первом прогоне, Whisper – при первом выборе `--asr whisper`.
+4. **Модели** скачиваются сами при первой нужде, с докачкой и проверкой sha256: GigaAM (250 МБ) при первом прогоне, модели ролей (47 МБ из релизов sherpa-onnx на GitHub) при первом `--speakers`, Whisper – при первом выборе `--asr whisper`. Скачать заранее, например перед работой без интернета: `get_models.bat` (с `--asr gigaam-v4-rnnt` – и модель распознавания). Папку моделей можно перенести на другой диск: файл `settings.json` в папке программы, `{"models_dir": "D:/sayso-models"}`.
    Встроенная видеокарта Intel (Iris Xe, Arc) считает GigaAM вдвое быстрее процессора, но пока экспериментально: на Iris Xe со старым драйвером на тестовой встрече было на 3 пункта больше ошибок в словах. Включить: `venv\Scripts\pip install -r requirements-intel.txt` (OpenVINO, 250 МБ), потом ключ `--device intel` (при первом запуске скачается fp16-вариант модели, 466 МБ). Что доступно на этой машине и почему: `transcribe.bat --list-devices`.
 5. **Первый прогон.** Вырежьте две минуты записи, `ffmpeg -i встреча.mp4 -t 120 -c copy кусок.mp4`, и запустите
    ```
@@ -199,7 +198,9 @@ sayso\
   apply_review.bat, apply_review.py
   bench_quality.bat, bench_quality.py
   bench_asr.bat, bench_asr.py      сравнение моделей распознавания с выправленным эталоном
-  get_models.bat, get_models.py, requirements.txt
+  get_models.bat, get_models.py   скачать модели заранее (сами они скачиваются при первой нужде)
+  places.py, settings.json        где лежат данные; settings.json – по желанию, {"models_dir": ...}
+  requirements.txt
   venv\
   models\
     diar\sherpa-onnx-pyannote-segmentation-3-0\model.int8.onnx
@@ -218,7 +219,7 @@ sayso\
 | `ffmpeg не является внутренней или внешней командой` | не в PATH: переоткройте командную строку после установки или добавьте папку `bin` |
 | `No module named sherpa_onnx` | библиотеки ставились не в venv: повторите шаг 3 |
 | долгое молчание при "Загрузка модели" | первый прогон с `--asr whisper` качает Whisper medium, 1,5 ГБ |
-| ошибка про `model.int8.onnx` | модели ролей не в `models\diar`: запустите `get_models.bat` |
+| ошибка при скачивании модели | нет интернета или GitHub недоступен: запустите ещё раз, скачанное не пропадёт; без интернета – заранее `get_models.bat` на машине с ним и перенесите папку `models\` |
 | страница открылась, но реплики не играют | запись не в той папке или это mkv: "Выбрать запись" |
 | нашлось 20 человек | сильный шум или музыка: попробуйте `--threshold 0.95` и `--clusters N` |
 | ошибка onnxruntime с числами вроде "12288 by 22474" | в TitaNet попал образец длиннее 2 минут; код режет до 60 с, верните `EMB_MAX_SEC`, если меняли |

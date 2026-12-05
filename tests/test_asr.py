@@ -87,7 +87,11 @@ def test_contours_of_a_meeting_counted_once(tmp_path, monkeypatch):
     import json
 
     ROW = {"k": 1.0, "end": 0.0, "label": "ровно", "fixed": False}
-    monkeypatch.setattr(sp, "CALIB", tmp_path)
+    import places
+
+    monkeypatch.setattr(places, "HOME", tmp_path)
+    tmp_path = tmp_path / "calibration"
+    tmp_path.mkdir()
     (tmp_path / "contours.json").write_text(json.dumps({"встреча.gigaam-v4-ctc": [ROW], "другая": [ROW]}),
                                             encoding="utf-8")
     data = {"turns": [{"slope": 9.0, "end_semi": 1.0, "contour": "подъём"}]}

@@ -26,13 +26,12 @@ from pathlib import Path
 from typing import Callable
 
 import asr
+import places
 import results
 from asr.base import Segment, Word
 from results import AUTO, PAGE, PARTIAL, PROSODY, SPEAKERS, SRT, TEXT, Result
 
 MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
-MODELS_DIR = Path(__file__).resolve().parent / "models"
-RUNS = Path(__file__).resolve().parent / "calibration" / "runs.jsonl"
 STAGE_AUDIO = "Подготовка аудио"
 STAGE_TEXT = "Текст"
 STOP_MARK = "[остановлено на "  # начало последней строки .txt, если распознавание прервали
@@ -223,8 +222,9 @@ class Runner:
     """progress(запись, этапы) -> объект с методами stage/update/note/finish/stopped/fail
     (progress.Progress для терминала, своё у окна)."""
 
-    def __init__(self, opts: Options, progress: Callable | None = None, models_dir: Path = MODELS_DIR,
-                 runs: Path | None = RUNS):
+    def __init__(self, opts: Options, progress: Callable | None = None, models_dir: Path | None = None,
+                 runs: Path | None | bool = True):
+        """models_dir и runs по умолчанию – из places.py; runs=None – журнал не писать."""
         self.opts = opts
         self.tag = results.tag(opts.asr, opts.model)
         if not opts.threads:
@@ -232,8 +232,8 @@ class Runner:
 
             opts.threads = cpu_threads()
         self.progress = progress or _progress
-        self.models_dir = models_dir
-        self.runs = runs
+        self.models_dir = models_dir or places.models()  # берётся при создании: смена настроек – новый Runner
+        self.runs = places.runs() if runs is True else (runs or None)
         self.model: asr.Backend | None = None
 
     def result(self, job: Job) -> Result:
@@ -269,11 +269,18 @@ class Runner:
         return state, ""
 
     def load(self) -> asr.Backend:
-        """Загрузить модель (один раз на очередь). Ошибки устройства и языка – до скачивания."""
+        """Загрузить модель (один раз на очередь). Ошибки устройства и языка – до скачивания.
+        Модели ролей скачиваются тут же, до распознавания: без интернета это выяснится сразу,
+        а не после текста, и время скачивания не попадёт в замер ролей."""
         if self.model is None:
             o = self.opts
             self.model = asr.create(o.asr, device=o.device, models_dir=self.models_dir, model=o.model,
                                     lang=o.lang, threads=o.threads)
+            if o.speakers:
+                import speakers
+
+                speakers.seg_model(self.models_dir)
+                speakers.emb_model(self.models_dir)
         return self.model
 
     def run(self, job: Job, stop: Stop | None = None) -> Outcome:
@@ -394,7 +401,7 @@ class Runner:
                          media=job.recording.name, voice_sim=o.voice_sim,
                          params={"asr": model.name, "model": model.model, "device": model.device,
                                  "names_given": bool(job.names), "text_sec": round(out.text_sec)},
-                         progress=prog, stem=res.base)
+                         progress=prog, stem=res.base, models_dir=self.models_dir)
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")
@@ -415,7 +422,7 @@ class Runner:
                "text_sec": round(out.text_sec, 1),
                "roles_sec": None if out.roles_sec is None else round(out.roles_sec, 1)}
         try:
-            self.runs.parent.mkdir(exist_ok=True)
+            self.runs.parent.mkdir(parents=True, exist_ok=True)
             with open(self.runs, "a", encoding="utf-8") as f:
                 f.write(json.dumps(rec, ensure_ascii=False) + "\n")
         except OSError:

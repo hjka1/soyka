@@ -9,7 +9,8 @@
 
 Калибровка оператором: страница .review.html (см. review_template.html) и apply_review.py.
 Голоса, подтверждённые оператором, лежат в voices/<Имя>.npy и подписывают людей в следующих
-прогонах; пороги контура берутся из calibration/contour_thresholds.json, если он есть.
+прогонах; пороги контура берутся из calibration/contour_thresholds.json, если он есть
+(папки – places.py). Модели ролей скачиваются в models/diar при первой нужде.
 """
 from __future__ import annotations
 
@@ -20,14 +21,16 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-HERE = Path(__file__).resolve().parent
-MODELS = HERE / "models" / "diar"
-SEG = MODELS / "sherpa-onnx-pyannote-segmentation-3-0" / "model.int8.onnx"
-EMB = MODELS / "nemo_en_titanet_small.onnx"
+import places
+
 EMB_MAX_SEC = 60  # ONNX TitaNet не принимает вход длиннее ~2 минут
-VOICES = HERE / "voices"
-CALIB = HERE / "calibration"
-TEMPLATE = HERE / "review_template.html"
+# модели ролей из релизов sherpa-onnx: (адрес, sha256 скачанного файла); суммы сверены 2026-12-05
+RELEASES = "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
+SEG_ARCHIVE = (RELEASES + "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+               "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488")  # 7 МБ
+EMB_FILE = (RELEASES + "speaker-recongition-models/nemo_en_titanet_small.onnx",  # опечатка в адресе у авторов
+            "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e")  # 40 МБ
+SEG_DIR = "sherpa-onnx-pyannote-segmentation-3-0"
 GENERIC = re.compile(r"^Спикер \d+$")
 DEFAULT_CONTOUR = {"k_hi": 8.0, "k_lo": 3.0, "end": 1.0}
 # названия этапов для progress.Progress (transcribe.py строит из них список этапов)
@@ -50,12 +53,47 @@ def ts(s: float) -> str:
     return f"{h:02}:{m:02}:{s:02}"
 
 
+# ---------------------------------------------------------------- модели ролей
+def seg_model(models_dir: Path | None = None) -> Path:
+    """Сегментация pyannote 3.0 (int8): скачивается при первой нужде, из архива берётся только модель.
+    Распаковка – во временную папку и потом на место: оборванная не оставит половину файла."""
+    d = (models_dir or places.models()) / "diar"
+    path = d / SEG_DIR / "model.int8.onnx"
+    if not path.exists():
+        import tarfile
+        import tempfile
+
+        from asr.download import download
+
+        print(f"Скачивание модели разметки голосов (7 МБ) в {d}...")
+        arc = download(SEG_ARCHIVE[0], d / (SEG_DIR + ".tar.bz2"), SEG_ARCHIVE[1])
+        with tempfile.TemporaryDirectory(dir=d) as tmp, tarfile.open(arc, "r:bz2") as t:
+            names = [f"{SEG_DIR}/LICENSE", f"{SEG_DIR}/model.int8.onnx"]  # модель последней: её наличие = готово
+            t.extractall(tmp, members=[t.getmember(n) for n in names], filter="data")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            for n in names:
+                (Path(tmp) / n).replace(d / n)
+        arc.unlink()
+    return path
+
+
+def emb_model(models_dir: Path | None = None) -> Path:
+    """TitaNet-small: голос -> вектор из 192 чисел. Скачивается при первой нужде."""
+    path = (models_dir or places.models()) / "diar" / "nemo_en_titanet_small.onnx"
+    if not path.exists():
+        from asr.download import download
+
+        print(f"Скачивание модели голосов TitaNet (40 МБ) в {path.parent}...")
+        download(EMB_FILE[0], path, EMB_FILE[1])
+    return path
+
+
 # ---------------------------------------------------------------- эмбеддинги голоса
-def extractor(threads: int = 8):
+def extractor(threads: int = 8, models_dir: Path | None = None):
     import sherpa_onnx
 
     return sherpa_onnx.SpeakerEmbeddingExtractor(
-        sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=threads))
+        sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(emb_model(models_dir)), num_threads=threads))
 
 
 def embed(ext, sr: int, chunks: list[np.ndarray]) -> np.ndarray:
@@ -83,15 +121,16 @@ def span_embedding(ext, samples: np.ndarray, sr: int, spans: list[tuple[float, f
 def load_profiles() -> dict[str, np.ndarray]:
     """Имя -> матрица (n, d) эмбеддингов, подтверждённых оператором."""
     out = {}
-    if VOICES.is_dir():
-        for p in sorted(VOICES.glob("*.npy")):
+    voices = places.voices()
+    if voices.is_dir():
+        for p in sorted(voices.glob("*.npy")):
             out[p.stem] = np.atleast_2d(np.load(p))
     return out
 
 
 def save_profile(name: str, emb: np.ndarray, keep: int = 8) -> int:
-    VOICES.mkdir(exist_ok=True)
-    p = VOICES / f"{name}.npy"
+    places.voices().mkdir(parents=True, exist_ok=True)
+    p = places.voices() / f"{name}.npy"
     old = np.atleast_2d(np.load(p)) if p.exists() else np.zeros((0, emb.shape[0]), dtype=np.float32)
     new = np.vstack([old, emb[None, :]])[-keep:]
     np.save(p, new)
@@ -116,16 +155,17 @@ def match_profiles(refs: dict[int, np.ndarray], profiles: dict[str, np.ndarray],
 
 # ---------------------------------------------------------------- диаризация
 def diarize(samples: np.ndarray, sr: int, threads: int = 8, clusters: int = -1, threshold: float = 0.9,
-            min_total: float = 15.0, sim: float = 0.8, progress=None) -> list[dict]:
-    """progress: объект progress.Progress или None; получает этапы разметки и уточнения голосов."""
+            min_total: float = 15.0, sim: float = 0.8, progress=None, models_dir: Path | None = None) -> list[dict]:
+    """progress: объект progress.Progress или None; получает этапы разметки и уточнения голосов.
+    models_dir: папка моделей (по умолчанию из places.py)."""
     import sherpa_onnx
 
     cfg = sherpa_onnx.OfflineSpeakerDiarizationConfig(
         segmentation=sherpa_onnx.OfflineSpeakerSegmentationModelConfig(
-            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(SEG)),
+            pyannote=sherpa_onnx.OfflineSpeakerSegmentationPyannoteModelConfig(model=str(seg_model(models_dir))),
             num_threads=threads,
         ),
-        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(EMB), num_threads=threads),
+        embedding=sherpa_onnx.SpeakerEmbeddingExtractorConfig(model=str(emb_model(models_dir)), num_threads=threads),
         clustering=sherpa_onnx.FastClusteringConfig(num_clusters=clusters, threshold=threshold),
         min_duration_on=0.3,
         min_duration_off=0.5,
@@ -141,7 +181,7 @@ def diarize(samples: np.ndarray, sr: int, threads: int = 8, clusters: int = -1, 
     if clusters < 0:
         if progress:
             progress.stage(STAGE_MERGE)
-        segs = _merge_clusters(segs, samples, sr, threads, min_total, sim, progress)
+        segs = _merge_clusters(segs, samples, sr, threads, min_total, sim, progress, models_dir)
     return _renumber(segs)
 
 
@@ -169,14 +209,14 @@ def speaker_embeddings(ext, samples, sr, segs, keys=None) -> dict[int, np.ndarra
     return out
 
 
-def _merge_clusters(segs, samples, sr, threads, min_total, sim, progress=None):
+def _merge_clusters(segs, samples, sr, threads, min_total, sim, progress=None, models_dir=None):
     total: dict[int, float] = {}
     for s in segs:
         total[s["spk"]] = total.get(s["spk"], 0.0) + s["end"] - s["start"]
     big = [k for k, v in total.items() if v >= min_total]
     if not big:
         return segs
-    ext = extractor(threads)
+    ext = extractor(threads, models_dir)
     ref = speaker_embeddings(ext, samples, sr, segs, big)
 
     # похожие крупные голоса -> один человек
@@ -247,7 +287,7 @@ def to_turns(words: list[dict], max_gap: float = 1.0) -> list[dict]:
 
 # ---------------------------------------------------------------- интонация
 def contour_thresholds() -> dict:
-    p = CALIB / "contour_thresholds.json"
+    p = places.calibration() / "contour_thresholds.json"
     if p.exists():
         return {**DEFAULT_CONTOUR, **json.loads(p.read_text(encoding="utf-8"))}
     return dict(DEFAULT_CONTOUR)
@@ -384,12 +424,12 @@ def import_turns(data: dict) -> tuple[list[dict], dict, list[str]]:
 
 def review_html(data: dict) -> str:
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    return TEMPLATE.read_text(encoding="utf-8").replace("/*DATA*/null", blob, 1)
+    return places.resource("review_template.html").read_text(encoding="utf-8").replace("/*DATA*/null", blob, 1)
 
 
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
         threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
-        progress=None, stem: str = "") -> dict:
+        progress=None, stem: str = "", models_dir: Path | None = None) -> dict:
     """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "md", "html", "data", "n", "named"}.
     Если --names не задан, имена берутся из voices/ по сходству голоса (>= voice_sim).
     progress: объект progress.Progress или None."""
@@ -400,13 +440,13 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     if clusters == 1:  # один человек: размечать голоса незачем, речь – его (отрезки по словам, без тишины)
         segs = [{"start": t["start"], "end": t["end"], "spk": 0} for t in to_turns([{**w, "spk": 0} for w in words])]
     else:
-        segs = diarize(samples, sr, threads, clusters, threshold, progress=progress)
+        segs = diarize(samples, sr, threads, clusters, threshold, progress=progress, models_dir=models_dir)
     t_diar = time.time() - t0
     n = len({s["spk"] for s in segs})
     named = {}
     profiles = load_profiles()
     if not names and profiles:
-        refs = speaker_embeddings(extractor(threads), samples, sr, segs)
+        refs = speaker_embeddings(extractor(threads, models_dir), samples, sr, segs)
         named = match_profiles(refs, profiles, voice_sim)
         names = [named.get(k, f"Спикер {k + 1}") for k in range(n)]
     turns = to_turns(assign_words(words, segs))

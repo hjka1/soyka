@@ -1,0 +1,88 @@
+"""Where data lives (places.py) and the lazy download of role models. No network."""
+import io
+import sys
+import tarfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import places  # noqa: E402
+import speakers  # noqa: E402
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "HOME", tmp_path)
+    return tmp_path
+
+
+def test_data_next_to_program_models_folder_from_settings(home, tmp_path_factory):
+    assert places.models() == home / "models" and places.runs() == home / "calibration" / "runs.jsonl"
+    assert places.voices() == home / "voices"
+    elsewhere = tmp_path_factory.mktemp("big-disk")
+    places.save_settings(models_dir=str(elsewhere))
+    assert places.models() == elsewhere
+    places.save_settings(models_dir="shared/models")  # relative: from the program folder
+    assert places.models() == home / "shared" / "models"
+    places.save_settings(models_dir=None)
+    assert places.models() == home / "models" and places.settings() == {}
+    assert places.resource("review_template.html").exists()
+
+
+def test_broken_settings_say_what_to_do(home):
+    (home / "settings.json").write_text("{oops", encoding="utf-8")
+    with pytest.raises(SystemExit, match="settings.json"):
+        places.models()
+
+
+def test_role_models_download_once_and_only_the_model_is_unpacked(home, monkeypatch):
+    import asr.download
+
+    got = []
+
+    def fake_download(url, dst, sha256=None, **k):
+        got.append((url, sha256))
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.name.endswith(".tar.bz2"):
+            with tarfile.open(dst, "w:bz2") as t:
+                for name in ["model.int8.onnx", "LICENSE", "model.onnx", "run.sh"]:
+                    data = name.encode()
+                    info = tarfile.TarInfo(f"{speakers.SEG_DIR}/{name}")
+                    info.size = len(data)
+                    t.addfile(info, io.BytesIO(data))
+        else:
+            dst.write_bytes(b"onnx")
+        return dst
+    monkeypatch.setattr(asr.download, "download", fake_download)
+    seg = speakers.seg_model()
+    assert seg == home / "models" / "diar" / speakers.SEG_DIR / "model.int8.onnx" and seg.read_bytes() == b"model.int8.onnx"
+    assert sorted(p.name for p in seg.parent.iterdir()) == ["LICENSE", "model.int8.onnx"]  # no archive, no extras
+    assert speakers.emb_model().read_bytes() == b"onnx"
+    speakers.seg_model(), speakers.emb_model()
+    assert [s for _, s in got] == [speakers.SEG_ARCHIVE[1], speakers.EMB_FILE[1]]  # checked by sha256, only once
+
+
+def test_settings_shapes_and_paths(home):
+    (home / "settings.json").write_text('{"models_dir": 5}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="удалите"):
+        places.models()
+    places.save_settings(models_dir=None)  # the window can always reset a broken file
+    assert places.settings() == {}
+    places.save_settings(models_dir="/sayso-models")  # no drive: from the program folder, not the disk root
+    assert places.models() == home / "sayso-models"
+
+
+def test_runner_fetches_role_models_before_recognition(home, monkeypatch):
+    import asr
+    import pipeline
+
+    order = []
+    monkeypatch.setattr(asr, "create", lambda *a, **k: order.append("asr") or object())
+    monkeypatch.setattr(speakers, "seg_model", lambda d=None: order.append(("seg", d)))
+    monkeypatch.setattr(speakers, "emb_model", lambda d=None: order.append(("emb", d)))
+    r = pipeline.Runner(pipeline.Options(threads=2, speakers=True), runs=False)
+    r.load()
+    assert order == ["asr", ("seg", home / "models"), ("emb", home / "models")] and r.runs is None

@@ -19,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+import places
 import results
 import speakers as sp
 
@@ -98,8 +99,9 @@ def update_voices(data: dict, media: Path, threads: int) -> None:
 def update_contours(data: dict, key: str) -> None:
     """key – запись (не результат модели): правки одной встречи на страницах двух моделей
     не должны считаться дважды, последние заменяют прежние."""
-    sp.CALIB.mkdir(exist_ok=True)
-    store = sp.CALIB / "contours.json"
+    calib = places.calibration()
+    calib.mkdir(parents=True, exist_ok=True)
+    store = calib / "contours.json"
     db = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
     rows = [{"k": tr["slope"], "end": tr["end_semi"], "label": tr.get("contour_fix") or tr["contour"],
              "fixed": bool(tr.get("contour_fix"))}
@@ -125,7 +127,7 @@ def update_contours(data: dict, key: str) -> None:
                 if a > best + 1e-9:
                     best, best_th = a, th
     if best_th is not th0:
-        (sp.CALIB / "contour_thresholds.json").write_text(json.dumps(best_th), encoding="utf-8")
+        (calib / "contour_thresholds.json").write_text(json.dumps(best_th), encoding="utf-8")
         print(f"Контуры: пороги подстроены {th0} -> {best_th}, совпадение с оператором {acc(th0):.0%} -> {best:.0%}")
     else:
         print(f"Контуры: текущие пороги {th0} лучшие, совпадение с оператором {best:.0%}")

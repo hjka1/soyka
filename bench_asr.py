@@ -20,6 +20,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import places
 import results
 from bench_quality import best_mapping
 
@@ -184,8 +185,8 @@ def main() -> int:
     print("Частые расхождения (эталон → модель):")
     print("\n".join(details))
     if not args.no_log:
-        calib = Path(__file__).resolve().parent / "calibration"
-        calib.mkdir(exist_ok=True)
+        calib = places.calibration()
+        calib.mkdir(parents=True, exist_ok=True)
         with open(calib / "bench.md", "a", encoding="utf-8") as f:
             f.write(text + "\n")
         print(f"\nЗаписано в {calib / 'bench.md'}")

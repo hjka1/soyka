@@ -40,7 +40,6 @@ git clone https://github.com/hjka1/sayso.git
 cd sayso
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
-get_models.bat                                   # 45 MB of diarization models
 transcribe.bat "C:\recordings\meeting.mp4" --speakers
 ```
 
@@ -165,7 +164,7 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    venv\Scripts\pip install -r requirements.txt
    ```
    If the system disk is nearly full, set `set PIP_CACHE_DIR=D:\pip-cache` first.
-4. **Models.** Double-click `get_models.bat` (45 MB from the sherpa-onnx releases on GitHub). GigaAM (250 MB) downloads itself on the first run, Whisper the first time `--asr whisper` is chosen.
+4. **Models** download themselves when first needed, with resume and a sha256 check: GigaAM (250 MB) on the first run, the diarization models (47 MB from the sherpa-onnx releases on GitHub) on the first `--speakers`, Whisper the first time `--asr whisper` is chosen. To fetch them in advance, before working offline for instance: `get_models.bat` (with `--asr gigaam-v4-rnnt`, the recognition model too). The models folder can move to another disk: `settings.json` in the program folder, `{"models_dir": "D:/sayso-models"}`.
    Intel integrated graphics (Iris Xe, Arc) run GigaAM twice as fast as the CPU, but experimentally: on Iris Xe with an old driver a test meeting had 3 points more word errors. To enable: `venv\Scripts\pip install -r requirements-intel.txt` (OpenVINO, 250 MB), then `--device intel` (the first run downloads the fp16 build of the model, 466 MB). What this machine can use and why: `transcribe.bat --list-devices`.
 5. **First run.** Cut two minutes of a recording, `ffmpeg -i meeting.mp4 -t 120 -c copy cut.mp4`, and run
    ```
@@ -184,7 +183,7 @@ Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, o
 | `ffmpeg is not recognized` | not in PATH: reopen the terminal after installing, or add the `bin` folder |
 | `No module named sherpa_onnx` | libraries were installed outside the venv: repeat step 3 |
 | long silence at "Загрузка модели" | the first run with `--asr whisper` downloads Whisper medium, 1.5 GB |
-| error mentioning `model.int8.onnx` | diarization models are not in `models/diar`: run `get_models.bat` |
+| an error while downloading a model | no internet or GitHub unreachable: run again, what was downloaded is kept; for an offline machine run `get_models.bat` where there is internet and copy the `models\` folder |
 | the page opens but turns do not play | the recording is not in the same folder, or it is mkv: "Choose recording" |
 | 20 people found | heavy noise or music: try `--threshold 0.95` and `--clusters N` |
 | onnxruntime error with shapes like "12288 by 22474" | a voice sample longer than 2 minutes reached TitaNet; the code caps samples at 60 s, restore `EMB_MAX_SEC` if you changed it |
