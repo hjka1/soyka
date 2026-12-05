@@ -162,3 +162,8 @@ details summary{cursor:pointer;color:var(--mute);margin:4px 0 8px}
 
 .toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:#262a32;border:1px solid var(--acc);border-radius:8px;padding:8px 14px;font-size:13px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:640px}
 .toast.on{opacity:1}
+.status-line{margin-left:auto;font-size:12px;color:var(--mute);max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b-missing{color:var(--bad);border-color:var(--bad)}
+.errtext{font-size:12px;color:var(--bad);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.soon-tab{flex:1;display:flex;align-items:center;justify-content:center;color:var(--mute)}
+.loading{color:var(--mute);font-size:12px}
