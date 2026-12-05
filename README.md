@@ -66,7 +66,7 @@ Next to `meeting.mp4`:
 
 ## How it works
 
-1. **Text.** faster-whisper (medium by default) with word timestamps, or GigaAM (`--asr gigaam-v4-rnnt`, `gigaam-v4-ctc`, `gigaam-ml-v2`): ONNX builds of Sber's GigaAM, Russian and English (Multilingual-v2: 21 languages), text with punctuation and digits. GigaAM hears at most 30 s at a time, so the recording is cut at pauses (Silero VAD) into pieces up to 25 s; word times come from the model's own frames, about 40 ms each. On a 2.5-minute test clip GigaAM took 20–25 s against 139 s for Whisper medium.
+1. **Text.** GigaAM v4 RNN-T by default; optionally GigaAM v4 CTC, Multilingual-v2 (`--asr gigaam-v4-ctc`, `gigaam-ml-v2`) or faster-whisper (`--asr whisper`, medium by default): ONNX builds of Sber's GigaAM, Russian and English (Multilingual-v2: 21 languages), text with punctuation and digits. GigaAM hears at most 30 s at a time, so the recording is cut at pauses (Silero VAD) into pieces up to 25 s; word times come from the model's own frames, about 40 ms each. Whisper is cut at the same pauses: its own voice activity filter dropped up to half of the speech in meeting recordings. On 7 minutes of a work meeting GigaAM v4 RNN-T recognised the text in 84 s, Whisper medium in 782 s, with the same accuracy (blind listening test of 30 spots where the models disagree: 10 for GigaAM, 8 for Whisper, 12 even). GigaAM is weaker on abbreviations and Latin-script names; Whisper makes things up where speech is unclear.
 2. **Who spoke.** sherpa-onnx: pyannote-segmentation-3.0 finds speech regions, TitaNet-small turns each region into a 192-number voice embedding, clustering groups them. The number of people is found automatically: cluster at a high threshold (0.9), merge clusters whose voices match at cosine 0.8 and above, give short "ghost" clusters (under 15 s in total) to the nearest voice. Each word gets the speaker with the largest time overlap; a lone word of another speaker between two words of the same person is treated as a boundary error.
 3. **How it was said.** SwiftF0 tracks pitch and loudness frame by frame. Pitch is converted to semitones from that person's own median, so a deep and a high voice are compared on the same scale. The slope of the last 300 ms gives the contour: rise, fall or level. Loudness is a z-score against the person's norm; pauses longer than 250 ms are counted.
 4. **The operator.** The review page shows all of it, lets a person fix it, and the fixes feed back: voice profiles by name, contour thresholds, a benchmark table.
@@ -158,21 +158,21 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    winget install Gyan.FFmpeg
    ```
    Close and reopen the terminal, then `ffmpeg -version` must print a version. Without winget: download a build from gyan.dev, unpack, add its `bin` folder to PATH.
-3. **The tool.** Code → Download ZIP on this page, unpack to a disk with 5 GB free (libraries 2 GB, Whisper medium 1.5 GB), or `git clone https://github.com/hjka1/sayso.git`. In the terminal, inside that folder:
+3. **The tool.** Code → Download ZIP on this page, unpack to a disk with 5 GB free (libraries 2 GB, models up to 2 GB), or `git clone https://github.com/hjka1/sayso.git`. In the terminal, inside that folder:
    ```
    python -m venv venv
    venv\Scripts\pip install --upgrade pip
    venv\Scripts\pip install -r requirements.txt
    ```
    If the system disk is nearly full, set `set PIP_CACHE_DIR=D:\pip-cache` first.
-4. **Models.** Double-click `get_models.bat` (45 MB from the sherpa-onnx releases on GitHub). Whisper downloads itself on the first run.
+4. **Models.** Double-click `get_models.bat` (45 MB from the sherpa-onnx releases on GitHub). GigaAM (250 MB) downloads itself on the first run, Whisper the first time `--asr whisper` is chosen.
 5. **First run.** Cut two minutes of a recording, `ffmpeg -i meeting.mp4 -t 120 -c copy cut.mp4`, and run
    ```
-   transcribe.bat cut.mp4 --speakers --model small
+   transcribe.bat cut.mp4 --speakers
    ```
-   A couple of minutes later `cut.speakers.txt` and `cut.review.html` appear next to the file. Then the full recording with the default medium model.
+   A couple of minutes later `cut.gigaam-v4-rnnt.speakers.txt` and `cut.gigaam-v4-rnnt.review.html` appear next to the file. Then the full recording.
 
-Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8`, `--force`, `--voice-sim 0.6`, `--asr whisper` (recognition model: `whisper`, `gigaam-v4-rnnt`, `gigaam-v4-ctc`, `gigaam-ml-v2`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--device cpu` (or `cuda` with an NVIDIA card).
+Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8`, `--force`, `--voice-sim 0.6`, `--asr gigaam-v4-rnnt` (recognition model: `gigaam-v4-rnnt` by default, `gigaam-v4-ctc`, `gigaam-ml-v2`, `whisper`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--model small` (Whisper size; without `--asr` it picks Whisper), `--device cpu` (or `cuda` with an NVIDIA card).
 
 ## If something does not work
 
@@ -180,7 +180,7 @@ Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, o
 |---|---|
 | `ffmpeg is not recognized` | not in PATH: reopen the terminal after installing, or add the `bin` folder |
 | `No module named sherpa_onnx` | libraries were installed outside the venv: repeat step 3 |
-| long silence at "Загрузка модели" | the first run downloads Whisper medium, 1.5 GB |
+| long silence at "Загрузка модели" | the first run with `--asr whisper` downloads Whisper medium, 1.5 GB |
 | error mentioning `model.int8.onnx` | diarization models are not in `models/diar`: run `get_models.bat` |
 | the page opens but turns do not play | the recording is not in the same folder, or it is mkv: "Choose recording" |
 | 20 people found | heavy noise or music: try `--threshold 0.95` and `--clusters N` |

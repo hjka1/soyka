@@ -1,10 +1,16 @@
-"""Whisper через faster-whisper (CTranslate2). Настройки те же, что были в transcribe.py."""
+"""Whisper через faster-whisper (CTranslate2).
+
+Запись режется на куски тем же детектором речи, что и для GigaAM (asr/chunks.py), каждый кусок
+распознаётся отдельно со своим VAD faster-whisper выключенным. Встроенный VAD faster-whisper на
+записях встреч выкидывал до половины речи: на тестовой встрече текст начинался с 33-й секунды,
+хотя говорили с первой. Заодно обе модели получают одни и те же куски, сравнение честное.
+"""
 from __future__ import annotations
 
 from pathlib import Path
 from typing import Iterator
 
-from .base import Backend, Segment, Word
+from .base import MODELS, THREADS, Backend, Segment, Word
 
 
 def convert(seg) -> Segment:
@@ -18,22 +24,45 @@ class WhisperBackend(Backend):
     title = "Whisper (faster-whisper)"
     devices = ("cpu", "cuda")
 
-    def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None):
-        super().__init__(device, models_dir, model or "medium")
+    def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
+                 threads: int = THREADS):
+        super().__init__(device, models_dir, model or "medium", threads)
         from faster_whisper import WhisperModel
 
         print(f"Загрузка модели {self.model}... (первый раз она скачивается)")
         compute = "int8" if device == "cpu" else "int8_float16"
-        self.whisper = WhisperModel(self.model, device=device, compute_type=compute,
+        self.whisper = WhisperModel(self.model, device=device, compute_type=compute, cpu_threads=threads,
                                     download_root=str(models_dir) if models_dir else None)
 
     def transcribe(self, wav: Path, lang: str, words: bool) -> tuple[Iterator[Segment], float]:
-        segments, info = self.whisper.transcribe(
-            str(wav),
-            language=lang,
-            beam_size=5,
-            vad_filter=True,
-            condition_on_previous_text=False,  # меньше «зацикливаний» на длинных записях
-            word_timestamps=words,
-        )
-        return (convert(s) for s in segments), info.duration
+        import soundfile as sf
+
+        from . import chunks
+
+        samples, sr = sf.read(str(wav), dtype="float32")
+        if sr != chunks.SR:
+            raise ValueError(f"Ожидается 16 кГц, а в {wav} {sr} Гц")
+        total = len(samples) / sr
+        spans = chunks.group(chunks.speech_spans(samples, chunks.vad_model(self.models_dir or MODELS)), total)
+
+        def run() -> Iterator[Segment]:
+            language = lang
+            for lo, hi in spans:
+                segments, info = self.whisper.transcribe(
+                    samples[int(lo * sr):int(hi * sr)],
+                    language=language,
+                    beam_size=5,
+                    vad_filter=False,  # кусок уже вырезан по речи, см. начало файла
+                    condition_on_previous_text=False,  # меньше «зацикливаний»
+                    word_timestamps=words,
+                )
+                language = language or info.language  # язык определяется один раз, по первому куску
+                for seg in segments:
+                    yield shift(convert(seg), lo)
+
+        return run(), total
+
+
+def shift(seg: Segment, by: float) -> Segment:
+    """Время куска -> время записи."""
+    return Segment(seg.start + by, seg.end + by, seg.text, [Word(w.start + by, w.end + by, w.text) for w in seg.words])

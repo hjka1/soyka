@@ -8,7 +8,7 @@ from __future__ import annotations
 import importlib
 from pathlib import Path
 
-from .base import Backend, Segment, Word
+from .base import THREADS, Backend, Segment, Word
 
 # ключ --asr -> (модуль в asr/, класс)
 BACKENDS: dict[str, tuple[str, str]] = {
@@ -17,7 +17,7 @@ BACKENDS: dict[str, tuple[str, str]] = {
     "gigaam-v4-ctc": ("gigaam", "CTCBackend"),
     "gigaam-ml-v2": ("gigaam", "MultilingualBackend"),
 }
-DEFAULT = "whisper"
+DEFAULT = "gigaam-v4-rnnt"  # по точности наравне с Whisper medium, в 9 раз быстрее (calibration/bench.md)
 # модель, у которой результаты без суффикса: так они назывались до появления выбора моделей.
 # Не путать с DEFAULT: если по умолчанию станет другая модель, имена старых файлов не поменяются.
 PLAIN = "whisper"
@@ -35,14 +35,14 @@ def backend_class(name: str) -> type[Backend]:
 
 
 def create(name: str, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
-           lang: str | None = None) -> Backend:
+           lang: str | None = None, threads: int = THREADS) -> Backend:
     """Проверить устройство и язык (до скачивания и загрузки модели) и загрузить модель."""
     cls = backend_class(name)
     if lang is not None:
         cls.check_lang(lang)
     if device not in cls.devices:
         raise SystemExit(f"{cls.title} не работает на «{device}». Можно: {', '.join(cls.devices)}")
-    return cls(device=device, models_dir=models_dir, model=model)
+    return cls(device=device, models_dir=models_dir, model=model, threads=threads)
 
 
 def out_stem(src: Path, name: str) -> Path:
@@ -51,4 +51,4 @@ def out_stem(src: Path, name: str) -> Path:
     return src.with_name(src.stem if name == PLAIN else f"{src.stem}.{name}")
 
 
-__all__ = ["Backend", "Segment", "Word", "BACKENDS", "DEFAULT", "PLAIN", "names", "backend_class", "create", "out_stem"]
+__all__ = ["THREADS", "Backend", "Segment", "Word", "BACKENDS", "DEFAULT", "PLAIN", "names", "backend_class", "create", "out_stem"]

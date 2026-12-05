@@ -25,6 +25,14 @@ class Segment:
     words: list[Word] = field(default_factory=list)
 
 
+# Потоков процессора на распознавание. Больше – не быстрее: на i5-13500H энкодер GigaAM на 8 потоках
+# считал 7,6 с, на всех 16 – 13,8 с, Whisper 76 с против 123 с на 4 потоках по умолчанию
+# (медленные E-ядра гибридных процессоров тормозят остальные потоки).
+THREADS = 8
+# папка моделей, если её не передали: models\ рядом с проектом, а не в текущей папке
+MODELS = Path(__file__).resolve().parents[1] / "models"
+
+
 class Backend:
     """Модель распознавания готовой записи.
 
@@ -44,10 +52,12 @@ class Backend:
             raise SystemExit(f"{cls.title} не знает язык «{lang}». Есть: {', '.join(cls.languages)}")
         return lang
 
-    def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None):
+    def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
+                 threads: int = THREADS):
         self.device = device
         self.models_dir = models_dir
         self.model = model
+        self.threads = threads
 
     @property
     def label(self) -> str:

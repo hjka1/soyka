@@ -20,7 +20,7 @@ from typing import Iterator
 import numpy as np
 
 from . import chunks
-from .base import Backend, Segment, Word
+from .base import MODELS, THREADS, Backend, Segment, Word
 
 # (репозиторий, коммит, папка в models/). Коммит, а не метка: метку на Hugging Face можно передвинуть
 V4 = ("ai-babai/gigaam-v4-onnx", "a965154a91ee8cdebacaf46e9fd3dffe1df5ef41", "gigaam-v4")  # метка v0.4.0
@@ -75,7 +75,7 @@ def fetch(source: tuple[str, str, str], files: list[str], models_dir: Path, titl
     return dst
 
 
-def session(path: Path, device: str):
+def session(path: Path, device: str, threads: int = THREADS):
     import onnxruntime as ort
 
     providers = {"cpu": ["CPUExecutionProvider"],
@@ -83,6 +83,7 @@ def session(path: Path, device: str):
     opts = ort.SessionOptions()
     opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
     opts.log_severity_level = 3  # без технических предупреждений оптимизатора графа в выводе
+    opts.intra_op_num_threads = threads  # 0 = все ядра, медленнее, см. asr.base.THREADS
     return ort.InferenceSession(str(path), opts, providers=providers)
 
 
@@ -90,10 +91,11 @@ class GigaAMBackend(Backend):
     devices = ("cpu",)
     languages = ("ru", "en")
 
-    def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None):
+    def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
+                 threads: int = THREADS):
         if model:
             raise SystemExit(f"Ключ --model только для Whisper, у {self.title} размер один")
-        super().__init__(device, models_dir or Path("models"), None)
+        super().__init__(device, models_dir or MODELS, None, threads)
         self.vad = chunks.vad_model(self.models_dir)
         print(f"Загрузка модели {self.title}...")
         self.load()
@@ -164,8 +166,8 @@ class CTCBackend(GigaAMBackend):
 
     def load(self) -> None:
         d = fetch(V4, self.FILES, self.models_dir, self.title) / "ctc-e2e"
-        self.front = session(d / "preprocessor.onnx", self.device)
-        self.asr = session(d / "model.int8.onnx", self.device)
+        self.front = session(d / "preprocessor.onnx", self.device, self.threads)
+        self.asr = session(d / "model.int8.onnx", self.device, self.threads)
         self.blank = int(self.asr.get_modelmeta().custom_metadata_map["blank_id"])
         self.tokens = {}
         for line in (d / "tokens.txt").read_text(encoding="utf-8").splitlines():
@@ -309,9 +311,9 @@ class RNNTBackend(GigaAMBackend):
         self.pre = self.preprocessor(d)
         with np.load(d / f"{p}_mel.npz") as m:
             self.window, self.fbank = m["window"], m["filterbank"]
-        self.encoder = session(d / f"{p}_encoder.int8.onnx", self.device)
+        self.encoder = session(d / f"{p}_encoder.int8.onnx", self.device, self.threads)
         self.enc_inputs = self.encoder.get_inputs()
-        self.advance = session(d / f"{p}_advance.onnx", "cpu")  # только для сверки на первом отрезке
+        self.advance = session(d / f"{p}_advance.onnx", "cpu", self.threads)  # только для сверки на первом отрезке
         weights, blanks = advance_weights(d / f"{p}_advance.onnx", self.heads)
         hi = self.heads.index(self.HEAD)
         self.head_index = hi

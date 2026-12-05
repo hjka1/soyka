@@ -1,7 +1,8 @@
 """Локальная расшифровка лекций: видео/аудио -> .txt (с метками времени) + .srt.
 
 Работает офлайн, ничего никуда не отправляет. Модель распознавания выбирается ключом --asr
-(список в asr/__init__.py, по умолчанию Whisper), устройство ключом --device.
+(список в asr/__init__.py, по умолчанию GigaAM v4 RNN-T; --model без --asr выбирает Whisper
+этого размера), устройство ключом --device.
 Результат кладётся рядом с исходным файлом. Уже расшифрованные файлы пропускаются.
 У Whisper имена файлов прежние (lecture.txt), у других моделей с суффиксом модели
 (lecture.<модель>.txt), так что прогоны разных моделей не затирают друг друга.
@@ -67,20 +68,23 @@ def collect(paths: list[str]) -> list[Path]:
 def main() -> int:
     ap = argparse.ArgumentParser(description="Локальная расшифровка лекций")
     ap.add_argument("paths", nargs="+", help="файлы или папки")
-    ap.add_argument("--asr", default=asr.DEFAULT, choices=asr.names(),
-                    help=f"модель распознавания (по умолчанию {asr.DEFAULT})")
+    ap.add_argument("--asr", default=None, choices=asr.names(),
+                    help=f"модель распознавания (по умолчанию {asr.DEFAULT}, а с --model – whisper)")
     ap.add_argument("--device", default="cpu", help="на чём считать распознавание: cpu или cuda (по умолчанию cpu)")
     ap.add_argument("--model", default=None,
-                    help="размер Whisper: tiny/base/small/medium/large-v3 (по умолчанию medium)")
+                    help="размер Whisper: tiny/base/small/medium/large-v3 (по умолчанию medium); "
+                         "без --asr сам выбирает Whisper")
     ap.add_argument("--lang", default="ru")
     ap.add_argument("--force", action="store_true", help="перерасшифровать, даже если .txt уже есть")
     ap.add_argument("--speakers", action="store_true", help="роли (кто говорил) и интонация, файлы .speakers.txt и .prosody.md")
     ap.add_argument("--names", default="", help="имена по порядку первого появления: Анна,Борис,Вера")
     ap.add_argument("--clusters", type=int, default=-1, help="число людей, если известно (иначе определяется само)")
     ap.add_argument("--threshold", type=float, default=0.9, help="порог кластеризации голосов, выше = меньше людей")
-    ap.add_argument("--threads", type=int, default=8, help="потоков CPU для диаризации")
+    ap.add_argument("--threads", type=int, default=asr.THREADS,
+                    help=f"потоков процессора для распознавания и ролей (по умолчанию {asr.THREADS}; больше – не быстрее)")
     ap.add_argument("--voice-sim", type=float, default=0.6, help="порог сходства с голосами из voices/ для подписи по имени")
     args = ap.parse_args()
+    args.asr = pick_asr(args.asr, args.model, args.lang, args.device)
 
     def done(f: Path) -> bool:
         out = outputs(f, args.asr)
@@ -96,7 +100,8 @@ def main() -> int:
     if not todo:
         return 0
 
-    model = asr.create(args.asr, device=args.device, models_dir=MODELS_DIR, model=args.model, lang=args.lang)
+    model = asr.create(args.asr, device=args.device, models_dir=MODELS_DIR, model=args.model, lang=args.lang,
+                       threads=args.threads)
 
     from progress import Progress
 
@@ -114,6 +119,24 @@ def main() -> int:
 
 STAGE_AUDIO = "Подготовка аудио"
 STAGE_TEXT = "Текст"
+
+
+def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru", device: str = "cpu") -> str:
+    """Модель, если --asr не задан. Команды, которые работали, пока по умолчанию был Whisper, работают
+    и дальше: «--model small», язык или устройство, которых модель по умолчанию не умеет, выбирают Whisper."""
+    if name is None:
+        cls = asr.backend_class(asr.DEFAULT)
+        why = ("задан --model" if whisper_size else
+               f"{cls.title} не знает язык «{lang}»" if cls.languages is not None and lang not in cls.languages else
+               f"{cls.title} не работает на «{device}»" if device not in cls.devices else "")
+        if not why:
+            return asr.DEFAULT
+        print(f"Модель распознавания: Whisper ({why}; выбрать явно – ключ --asr)")
+        return "whisper"
+    if whisper_size and name != "whisper":
+        raise SystemExit(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
+                         f"Уберите --model или укажите --asr whisper")
+    return name
 
 
 def stages(with_speakers: bool, clusters: int = -1) -> list[str]:

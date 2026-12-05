@@ -62,3 +62,31 @@ def test_apply_review_finds_json_of_any_model(tmp_path):
     plain = tmp_path / "встреча.review.json"
     plain.write_text("{}", encoding="utf-8")
     assert apply_review.find_json(media) == plain  # без суффикса (Whisper) в приоритете
+
+
+def test_whisper_shift_moves_segment_and_words_to_record_time():
+    from asr.base import Segment, Word
+    from asr.whisper import shift
+
+    seg = Segment(1.0, 2.0, "да нет", [Word(1.0, 1.4, " да"), Word(1.5, 2.0, " нет")])
+    out = shift(seg, 30.0)
+    assert (out.start, out.end, out.text) == (31.0, 32.0, "да нет")
+    assert [(w.start, w.end, w.text) for w in out.words] == [(31.0, 31.4, " да"), (31.5, 32.0, " нет")]
+
+
+def test_default_model_and_whisper_size_flag():
+    assert transcribe.pick_asr(None, None) == asr.DEFAULT == "gigaam-v4-rnnt"
+    assert transcribe.pick_asr(None, "small") == "whisper"  # old habit: --model small means Whisper small
+    assert transcribe.pick_asr("gigaam-v4-ctc", None) == "gigaam-v4-ctc"
+    assert transcribe.pick_asr("whisper", "small") == "whisper"
+    with pytest.raises(SystemExit, match="размер Whisper"):
+        transcribe.pick_asr("gigaam-v4-rnnt", "small")
+
+
+def test_default_falls_back_to_whisper_for_what_gigaam_cannot_do(capsys):
+    assert transcribe.pick_asr(None, None, "de", "cpu") == "whisper"
+    assert transcribe.pick_asr(None, None, "ru", "cuda") == "whisper"
+    assert "Whisper" in capsys.readouterr().out
+    assert transcribe.pick_asr(None, None, "en", "cpu") == asr.DEFAULT
+    with pytest.raises(SystemExit):  # chosen explicitly: no silent switch
+        asr.create("gigaam-v4-rnnt", lang="de")
