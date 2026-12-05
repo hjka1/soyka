@@ -57,11 +57,15 @@
       <div class="opt-note" id="deviceNote"></div>
     </div>
     <div class="field">
-      <div>Язык транскрибации</div>
+      <div>Язык транскрибации <span class="hint" tabindex="0" data-tip="tip-lang" aria-label="Справка">?</span></div>
       <select id="lang"><option>…</option></select>
     </div>
-    <label class="check"><input type="checkbox" id="roles"><span>Спикеры</span></label>
-    <label class="check" id="prosodyBox"><input type="checkbox" id="prosody"><span>Интонация</span></label>
+    <label class="check"><input type="checkbox" id="roles"><span>Спикеры</span><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></label>
+    <label class="check" id="prosodyBox"><input type="checkbox" id="prosody"><span>Интонация</span><span class="hint" tabindex="0" data-tip="tip-prosody" aria-label="Справка">?</span></label>
+    <div class="tip-src" id="tip-lang" hidden><p>Если выбрать язык вручную, модель не ошибётся, определяя его сама.</p>
+      <p>GigaAM v4 различает русский и английский без подсказки, поэтому у неё только «Автоматически».</p></div>
+    <div class="tip-src" id="tip-speakers" hidden><p>Текст будет разделён по спикерам. Это увеличит время транскрибации.</p></div>
+    <div class="tip-src" id="tip-prosody" hidden><p>У каждой реплики будет отмечена интонация: тон вверх, вниз или ровно, громкость и паузы. Время транскрибации почти не увеличится.</p></div>
     <div class="opt-note" id="optsNote"></div>
 
     <div class="pool-box">
@@ -99,8 +103,8 @@
 
     <section>
       <h2>Модели</h2>
-      <h3 class="group-head">Модели распознавания речи</h3>
-      <div class="models-help">
+      <h3 class="group-head">Модели распознавания речи <span class="hint" tabindex="0" data-tip="tip-asr" aria-label="Справка">?</span></h3>
+      <div class="tip-src" id="tip-asr" hidden>
         <p><b>GigaAM</b> – для русского и английского. Быстрые и точные, подходят почти всегда; RNN-T и CTC почти одинаковы.</p>
         <p><b>GigaAM Multilingual</b> – ещё языки СНГ и Европы (казахский, узбекский, немецкий, французский и другие), вдвое медленнее.</p>
         <p><b>Whisper</b> – любые языки, лучше пишет английские названия и аббревиатуры, но в разы медленнее. Чем больше модель, тем она точнее и медленнее; большим лучше видеокарта NVIDIA.</p>
@@ -108,8 +112,8 @@
       </div>
       <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div></div></div>
       <div id="models-asr"></div>
-      <h3 class="group-head next">Модели разметки голоса</h3>
-      <div class="models-help"><p>Нужны, если включены «Спикеры»: делят запись по голосам и узнают сохранённых людей.</p></div>
+      <h3 class="group-head next">Модели разметки голоса <span class="hint" tabindex="0" data-tip="tip-roles-models" aria-label="Справка">?</span></h3>
+      <div class="tip-src" id="tip-roles-models" hidden><p>Нужны, если включены «Спикеры»: делят запись по голосам и узнают сохранённых людей.</p></div>
       <div id="models-roles"></div>
     </section>
 
@@ -198,6 +202,7 @@ document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () =>
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === b.dataset.tab));
   if (b.dataset.tab === "t-settings" && api) loadModels();
   if (b.dataset.tab === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
+  if (b.dataset.tab === "t-queue") fitStatus();
 });
 
 // ---------------------------------------------------------------- очередь
@@ -212,9 +217,20 @@ function render() {
   const list = $("qlist");
   list.innerHTML = `<div class="drop">${items.length ? "Перетащите файлы сюда" : `<div class="empty">Перетащите файлы сюда</div>`}</div>`;
   for (const it of items) list.appendChild(itemEl(it));
+  fitStatus(list);
   if (snap.settings_error && snap.settings_error !== shownSettingsError) toast(shownSettingsError = snap.settings_error);
 }
 
+function fitStatus(list = $("qlist")) {   // плашки – в один ряд, пока помещаются; колонки у всех записей одной ширины
+  if (!$("t-queue").classList.contains("on")) return;   // на скрытой вкладке ширины нулевые: при возврате на неё
+  // ширина содержимого в одну строку: сумма плашек (кнопок) и промежутков, а не ширина ячейки
+  const natural = (sel, gap) => [...list.querySelectorAll(sel)].map(b => {
+    const kids = [...b.children];
+    return kids.reduce((s, k) => s + k.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1) + 2;   // +2: дробные пиксели
+  });
+  list.style.setProperty("--status-w", Math.max(200, ...natural(".badges", 4)) + "px");
+  list.style.setProperty("--acts-w", Math.max(32, ...natural(".acts", 5)) + "px");   // кнопки – сколько их есть
+}
 function editable(it) { return snap.options.speakers && ["queued", "paused", "error"].includes(it.state); }
 
 function itemEl(it) {
@@ -613,7 +629,7 @@ async function loadModels() {
   if (r.error) return toast(r.error);
   modelRows = r.rows; downloading = r.downloading; renderModels();
 }
-const sizeText = mb => mb >= 1000 ? `${(mb / 1000).toFixed(1).replace(".", ",")} ГБ` : `${mb} МБ`;
+const sizeText = mb => `${mb.toLocaleString("ru-RU")} МБ`;   // везде МБ: 1 530 МБ
 function modelRow(r) {   // как таблица в Проводнике: состояние, размер отдельной колонкой справа, кнопки
   const [yes, part, no] = r.tool ? ["Скачан", "Скачан не весь", "Не скачан"] : ["Скачана", "Скачана не вся", "Не скачана"];
   const env = r.tool && r.downloaded && !r.present;   // OpenVINO стоит в окружении: размер не наш
@@ -670,6 +686,23 @@ function renderVoices() {
     renderPool(); renderVoices(); refresh();
   });
 }
+// ---------------------------------------------------------------- справка «?»
+// одна всплывающая подсказка поверх окна: боковая панель прокручивается и обрезала бы вложенную
+const tipBox = document.createElement("div");
+tipBox.className = "tip"; tipBox.hidden = true; tipBox.setAttribute("role", "tooltip"); document.body.appendChild(tipBox);
+function showTip(h) {
+  tipBox.innerHTML = $(h.dataset.tip).innerHTML; tipBox.hidden = false;
+  const r = h.getBoundingClientRect(), w = tipBox.offsetWidth, ht = tipBox.offsetHeight;
+  const left = Math.max(8, Math.min(r.left - 10, innerWidth - w - 8));
+  const top = Math.max(8, r.bottom + 6 + ht > innerHeight - 8 ? r.top - 6 - ht : r.bottom + 6);
+  tipBox.style.left = left + "px"; tipBox.style.top = top + "px";
+}
+document.querySelectorAll(".hint").forEach(h => {
+  h.setAttribute("aria-describedby", h.dataset.tip);   // текст справки – и для экранного диктора
+  h.onmouseenter = h.onfocus = () => showTip(h);
+  h.onmouseleave = h.onblur = () => { tipBox.hidden = true; };
+  h.onclick = e => { e.preventDefault(); showTip(h); };   // в подписи галочки: не переключать её
+});
 </script>
 </body>
 </html>
