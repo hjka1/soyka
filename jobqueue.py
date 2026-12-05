@@ -71,7 +71,8 @@ def duration(path: Path) -> float | None:
     """Длина записи по ffprobe; None – не узнать (не медиа, нет ffprobe)."""
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                              str(path)], capture_output=True, text=True, timeout=30, check=True).stdout
+                              str(path)], capture_output=True, text=True, timeout=30, check=True,
+                             creationflags=places.NO_WINDOW).stdout
         return float(out.strip())
     except (OSError, subprocess.SubprocessError, ValueError):
         return None
@@ -319,6 +320,13 @@ class Worker:
     def set_stop_after(self, on: bool) -> None:
         self.stop_after = on
 
+    def reset(self) -> bool:
+        """Сменилась папка моделей: модель загрузится заново при следующем «Начать». False – очередь идёт."""
+        if self.busy:
+            return False
+        self._runner = self._runner_opts = self._probe = None
+        return True
+
     def wait(self, timeout: float | None = None) -> None:
         if self._thread:
             self._thread.join(timeout)
@@ -344,6 +352,12 @@ class Worker:
                 result = {"path": str(new)}
         self.queue.save()
         return result
+
+    def cancel_rename(self, id: str) -> None:
+        item = self.queue.get(id)
+        with self._lock:  # не посреди _apply_pending
+            item.pending_name = item.rename_error = ""
+        self.queue.save()
 
     def _apply_pending(self, item: Item) -> None:
         with self._lock:
@@ -398,7 +412,7 @@ class Worker:
             return {"options": {k: getattr(self.queue.opts, k) for k in OPTION_KEYS}, "settings_error": str(e),
                     "items": [{**dataclasses.asdict(i), "name": Path(i.path).name, "state": "unknown"}
                               for i in list(self.queue.items)],
-                    "eta_total": 0, "running": self.running, "paused": self.paused, "stop_after": self.stop_after}
+                    "eta_total": 0, "running": self.running, "busy": self.busy, "paused": self.paused, "stop_after": self.stop_after}
         runs = estimate.load_runs()
         o = self.queue.opts
         with self.queue.lock:
@@ -414,7 +428,7 @@ class Worker:
                 total += e.sec
             out.append(row)
         return {"options": {k: getattr(o, k) for k in OPTION_KEYS}, "items": out, "eta_total": round(total),
-                "running": self.running, "paused": self.paused, "stop_after": self.stop_after}
+                "running": self.running, "busy": self.busy, "paused": self.paused, "stop_after": self.stop_after}
 
     # ---------------------------------------------------------------- поток
     def _next(self, runner: Runner) -> Item | None:

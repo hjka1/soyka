@@ -12,12 +12,14 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
 CODE = Path(__file__).resolve().parent  # в .exe (PyInstaller) – папка сборки
 HOME = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else CODE
 SETTINGS = "settings.json"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # ffmpeg и др. из окна – без чёрного окна консоли
 PATHS = ("models_dir", "recordings_dir")  # настройки-папки: строка; путь без диска – от папки программы
 
 

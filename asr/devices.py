@@ -12,6 +12,8 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+from places import NO_WINDOW
+
 CPU, INTEL, CUDA = "cpu", "intel", "cuda"
 TITLES = {CPU: "Процессор", INTEL: "Видеокарта Intel (OpenVINO)", CUDA: "Видеокарта NVIDIA (CUDA)"}
 # RTX 50 (Blackwell, вычислительная версия 12.0) работает с CUDA 12.8, а ей нужен драйвер 570 или новее
@@ -110,7 +112,7 @@ def _nvidia() -> list[tuple[str, int, float]]:
         return []
     try:
         r = subprocess.run(["nvidia-smi", "--query-gpu=name,driver_version,compute_cap", "--format=csv,noheader"],
-                           capture_output=True, text=True, timeout=15)
+                           capture_output=True, text=True, timeout=15, creationflags=NO_WINDOW)
     except (OSError, subprocess.SubprocessError):
         return []
     out = []
@@ -131,7 +133,7 @@ def _windows_adapters() -> list[str]:
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-Command",
                             "(Get-CimInstance Win32_VideoController).Name"],
-                           capture_output=True, text=True, timeout=20)
+                           capture_output=True, text=True, timeout=20, creationflags=NO_WINDOW)
         return [s.strip() for s in r.stdout.splitlines() if s.strip()]
     except (OSError, subprocess.SubprocessError):
         return []

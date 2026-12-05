@@ -149,11 +149,17 @@ def ts(seconds: float, srt: bool = False) -> str:
 
 
 def extract_audio(src: Path, dst: Path) -> None:
-    subprocess.run(
-        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-         "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)],
-        check=True,
-    )
+    """Звук записи -> wav 16 кГц моно. Ошибка ffmpeg – с его же объяснением (окну нечего показать иначе)."""
+    try:
+        r = subprocess.run(
+            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
+             "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)],
+            capture_output=True, text=True, errors="replace", creationflags=places.NO_WINDOW)
+    except FileNotFoundError as e:
+        raise RuntimeError("ffmpeg не найден: установите его (winget install Gyan.FFmpeg) и перезапустите") from e
+    if r.returncode:
+        why = (r.stderr.strip().splitlines() or [f"код {r.returncode}"])[-1]
+        raise RuntimeError(f"ffmpeg не смог прочитать звук из {src.name}: {why}")
 
 
 def stages(with_speakers: bool, clusters: int = -1, with_prosody: bool = True) -> list[str]:

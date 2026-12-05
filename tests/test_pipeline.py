@@ -357,3 +357,12 @@ def test_apply_review_keeps_a_run_without_intonation_without_it(tmp_path, monkey
     apply_review.rebuild(data, base)
     assert (tmp_path / "встреча.gigaam-v4-rnnt.speakers.txt").exists()
     assert not (tmp_path / "встреча.gigaam-v4-rnnt.prosody.md").exists()
+
+
+def test_ffmpeg_error_says_why(tmp_path, monkeypatch):
+    bad = tmp_path / "битый.m4a"
+    bad.write_bytes(b"not audio")
+    if not __import__("shutil").which("ffmpeg"):
+        pytest.skip("no ffmpeg")
+    with pytest.raises(RuntimeError, match="битый.m4a"):
+        pipeline.extract_audio(bad, tmp_path / "a.wav")

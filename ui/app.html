@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Sayso</title>
+<link rel="stylesheet" href="app.css">
+<style>
+.status-line{margin-left:auto;font-size:12px;color:var(--mute);max-width:520px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.b-missing{color:var(--bad);border-color:var(--bad)}
+.errtext{font-size:12px;color:var(--bad);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
+.soon-tab{flex:1;display:flex;align-items:center;justify-content:center;color:var(--mute)}
+.loading{color:var(--mute);font-size:12px}
+</style>
+</head>
+<body>
+<header>
+  <div class="logo">say<span>so</span></div>
+  <nav>
+    <button data-tab="t-queue" class="on">Запись</button>
+    <button disabled title="Следующий шаг">Диктофон<span class="soon">скоро</span></button>
+    <button disabled title="Потоковое распознавание с микрофона – этап 6">На ходу<span class="soon">скоро</span></button>
+    <button data-tab="t-settings">Настройки</button>
+  </nav>
+  <div class="status-line" id="console"></div>
+</header>
+
+<!-- ================= Запись ================= -->
+<div class="tab on" id="t-queue">
+  <div class="queue-col">
+    <div class="qhead">
+      <h2>Очередь</h2>
+      <span class="mute small" id="qcount"></span>
+      <button class="small" style="margin-left:auto" id="pick">Добавить файлы…</button>
+      <button class="small" id="clearDone">Убрать готовые</button>
+    </div>
+    <div class="qlist" id="qlist"></div>
+    <div class="controls">
+      <button class="primary" id="start">▶ Начать</button>
+      <button id="pause" disabled>⏸ Пауза</button>
+      <button id="after" disabled title="Текущая запись доделается, следующие не начнутся">Остановить после текущей</button>
+      <button id="stop" class="danger" disabled title="Сразу. Распознанное сохранится, запись продолжится с этого места">■ Стоп</button>
+      <div class="now" id="now"></div>
+    </div>
+  </div>
+
+  <aside class="side">
+    <h3>Для всей очереди</h3>
+    <div class="field">
+      <div>Модель распознавания</div>
+      <select id="model"><option>…</option></select>
+      <div class="opt-note" id="modelNote"></div>
+    </div>
+    <div class="field">
+      <div>Устройство</div>
+      <select id="device"><option>…</option></select>
+      <div class="opt-note" id="deviceNote"></div>
+    </div>
+    <div class="field">
+      <div>Язык транскрибации</div>
+      <select id="lang"><option>…</option></select>
+    </div>
+    <label class="check"><input type="checkbox" id="roles"><span>Спикеры</span></label>
+    <label class="check" id="prosodyBox"><input type="checkbox" id="prosody"><span>Интонация</span></label>
+    <div class="opt-note" id="optsNote"></div>
+
+    <h3>Оценка времени</h3>
+    <div class="estimate" id="estimate"></div>
+    <div class="opt-note" style="margin-top:6px" id="estimateNote"></div>
+
+    <div class="pool-box">
+      <h3>Люди</h3>
+      <div class="pool" id="pool"></div>
+    </div>
+  </aside>
+</div>
+
+<!-- ================= Настройки ================= -->
+<div class="tab" id="t-settings">
+  <div class="settings">
+    <section>
+      <h2>Папки</h2>
+      <div class="srow"><div>Папка моделей</div><div class="path" id="mdir"></div>
+        <div><button class="small" id="chModels">Изменить…</button> <button class="small" id="openModels">Открыть</button></div></div>
+      <div class="srow"><div>Папка записей диктофона</div><div class="path" id="rdir"></div>
+        <div><button class="small" id="chRec">Изменить…</button> <button class="small" id="openRec">Открыть</button></div></div>
+    </section>
+
+    <section>
+      <h2>Сохранённые голоса</h2>
+      <div id="voices"></div>
+    </section>
+
+    <section>
+      <h2>Дополнительно</h2>
+      <div class="srow"><div>Потоков процессора</div><div><select id="threads">
+        <option value="0">Авто (по процессору)</option><option>4</option><option>6</option><option>8</option><option>12</option><option>16</option>
+      </select></div><div></div></div>
+      <div class="srow"><div>Порог голосов</div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"> <span class="mute small">выше – меньше людей, если число участников «Авто»</span></div><div></div></div>
+      <div class="srow"><div>Сходство с голосом</div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"> <span class="mute small">с какого сходства подписывать человека по имени</span></div><div></div></div>
+    </section>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LANG_NAMES = {auto: "Определить сам", ru: "Русский", en: "Английский", uk: "Украинский", be: "Белорусский",
+  kk: "Казахский", ky: "Киргизский", uz: "Узбекский", tg: "Таджикский", tk: "Туркменский", az: "Азербайджанский",
+  hy: "Армянский", ka: "Грузинский", tt: "Татарский", ba: "Башкирский", de: "Немецкий", fr: "Французский",
+  es: "Испанский", it: "Итальянский", pt: "Португальский", nl: "Нидерландский", pl: "Польский", ro: "Румынский",
+  cs: "Чешский", tr: "Турецкий", he: "Иврит", ar: "Арабский", zh: "Китайский", ja: "Японский", ko: "Корейский"};
+
+let api = null, info = null, snap = null, voices = [];
+let live = {};             // id -> {stages, index, frac, what}: прогресс записи в работе
+let consoleText = "";      // последняя строка вывода моделей (загрузка, скачивание)
+let renameErr = {};        // id -> {msg, busy, name}: ошибка переименования, пока её не закрыли
+let editing = null, dragId = null, dragPerson = null, shownSettingsError = "";
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const hms = s => { s = Math.max(0, Math.round(s || 0)); return [s / 3600 | 0, (s % 3600) / 60 | 0, s % 60].map(v => String(v).padStart(2, "0")).join(":"); };
+const ms = s => { s = Math.max(0, Math.round(s || 0)); return s >= 3600 ? hms(s) : `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; };
+function plural(n, a, b, c) { n = Math.abs(n) % 100; if (n > 10 && n < 20) return c; n %= 10; return n === 1 ? a : n >= 2 && n <= 4 ? b : c; }
+function toast(msg) { if (!msg) return; const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 3500); }
+const split = n => { const i = n.lastIndexOf("."); return i > 0 ? [n.slice(0, i), n.slice(i)] : [n, ""]; };
+
+// ---------------------------------------------------------------- события из Python
+window.sayso = {
+  event(e) {
+    const id = e.id;
+    switch (e.type) {
+      case "start": live[id] = {stages: [], index: 0, frac: 0, what: ""}; refresh(); break;
+      case "stages": if (live[id]) live[id].stages = e.stages; break;
+      case "stage": if (live[id]) Object.assign(live[id], {index: e.index, frac: 0, what: ""}); renderRunning(); break;
+      case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
+      case "console": consoleText = e.text; renderConsole(); break;
+      case "loading": consoleText = "Загрузка модели…"; renderConsole(); refresh(); break;
+      case "loaded": consoleText = ""; renderConsole(); break;
+      case "done": case "skipped": delete live[id]; refresh(); break;
+      case "stopped": delete live[id]; toast("Остановлено " + e.text); refresh(); break;
+      case "error": delete live[id]; toast("Ошибка: " + e.text); refresh(); break;
+      case "fatal": consoleText = ""; renderConsole(); toast(e.text); refresh(); break;
+      case "rename_error": toast(e.text); refresh(); break;
+      case "queue": if (e.skipped) toast(e.added ? `Добавлено: ${e.added}, уже были или не записи: ${e.skipped}` : "Эти файлы уже в очереди или это не записи"); refresh(); break;
+      case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
+    }
+  },
+};
+
+window.addEventListener("pywebviewready", async () => {
+  api = window.pywebview.api;
+  await Promise.all([refresh(), loadPeople(), loadSettings()]);
+  info = await api.info();   // проверка видеокарт – несколько секунд
+  renderOptions();
+});
+
+async function refresh() {
+  if (!api) return;
+  snap = await api.snapshot();
+  render();
+}
+async function loadPeople() { voices = await api.people(); renderPool(); renderVoices(); }
+
+// ---------------------------------------------------------------- вкладки
+document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () => {
+  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === b.dataset.tab));
+});
+
+// ---------------------------------------------------------------- очередь
+const TODO = new Set(["queued", "paused"]);
+function render() {
+  if (!snap) return;
+  renderControls(); renderEstimate(); renderOptions();
+  // пока имя редактируется или что-то перетаскивается, список не перестраивается
+  if ((editing && $("renIn")) || dragId || dragPerson) return;
+  const items = snap.items, left = items.filter(x => TODO.has(x.state) || x.state === "running").length;
+  $("qcount").textContent = items.length ? `${items.length} ${plural(items.length, "запись", "записи", "записей")}, к обработке ${left}` : "";
+  const list = $("qlist");
+  list.innerHTML = `<div class="drop">${items.length ? "Перетащите файл сюда" :
+    `<div class="empty">Перетащите файл сюда<br><span class="small">или «Добавить файлы…» сверху</span></div>`}</div>`;
+  for (const it of items) list.appendChild(itemEl(it));
+  if (snap.settings_error && snap.settings_error !== shownSettingsError) toast(shownSettingsError = snap.settings_error);
+}
+
+function editable(it) { return snap.options.speakers && ["queued", "paused", "error"].includes(it.state); }
+
+function itemEl(it) {
+  const el = document.createElement("div");
+  el.className = `item ${it.state === "running" ? "running" : it.state}`;
+  el.dataset.id = it.id;
+  const roles = snap.options.speakers, can = editable(it);
+  const opts = [`<option value="-1" ${it.clusters === -1 ? "selected" : ""}>Авто</option>`, ...Array.from({length: 10}, (_, i) => i + 1).map(n =>
+    `<option value="${n}" ${it.clusters === n ? "selected" : ""} ${n < it.people.length ? "disabled" : ""}>${n}${n === 1 ? " – один" : ""}</option>`)].join("");
+  const fresh = it.clusters > 0 ? it.clusters - it.people.length : 0;
+  const who = roles ? it.people.map(p => can
+      ? `<span class="pchip">${esc(p)}<button data-rm="${esc(p)}" title="Убрать">✕</button></span>`
+      : `<span class="pchip fixed">${esc(p)}</span>`).join("")
+    + (fresh > 0 && it.people.length ? `<span class="newp">+ ${fresh} ${plural(fresh, "новый", "новых", "новых")}</span>` : "") : "";
+  el.innerHTML = `
+    <div class="row">
+      <div class="grip" title="Перетащите, чтобы поменять порядок" draggable="${it.state !== "running"}">⋮⋮</div>
+      <div style="min-width:0">
+        ${nameHtml(it)}
+        <div class="sub">${it.duration ? hms(it.duration) : "длина неизвестна"}</div>
+        <div class="who">${who}</div>
+      </div>
+      <div class="ppl ${roles ? "" : "off"}">
+        <div class="lbl">Участников</div>
+        <select data-a="ppl" ${can ? "" : "disabled"}>${opts}</select>
+      </div>
+      <div class="status" data-status>${statusHtml(it)}</div>
+      <div class="acts">${actsHtml(it)}</div>
+    </div>`;
+  el.querySelector("[data-a=ppl]").onchange = async e => { toast(await api.set_clusters(it.id, +e.target.value)); refresh(); };
+  el.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { toast(await api.remove_person(it.id, b.dataset.rm)); refresh(); });
+  el.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(it, b.dataset.act));
+  renameHandlers(el, it);
+  dragHandlers(el, it);
+  personDrop(el, it);
+  return el;
+}
+
+function statusHtml(it) {
+  const s = it.state;
+  if (s === "done") return `<span class="badge b-done">Готово</span>`;
+  if (s === "missing") return `<span class="badge b-missing">Нет файла</span><div class="sub">перенесён или удалён</div>`;
+  if (s === "error") return `<span class="badge b-error">Ошибка</span><div class="errtext" title="${esc(it.error)}">${esc(it.error)}</div>`;
+  if (s === "unknown") return `<span class="badge">?</span>`;
+  if (s === "paused") {
+    const frac = it.total ? it.pos / it.total : 0;
+    return `<span class="badge b-paused">На паузе, ${hms(it.pos)}</span><div class="bar"><i style="width:${frac * 100}%"></i></div>`
+      + (it.eta ? `<div class="sub">осталось ~${ms(it.eta)}</div>` : "");
+  }
+  if (s === "running") return runningHtml(it);
+  const eta = it.eta ? `<div class="sub" title="${it.eta_basis === "prior" ? "Прикидка: на этой машине прогонов этой модели ещё не было" : ""}">~${ms(it.eta)}${it.eta_basis === "prior" ? " (примерно)" : ""}</div>` : "";
+  return `<span class="badge b-queued" title="${esc(it.note || "")}">В очереди</span>${eta}`;
+}
+
+function runningHtml(it) {
+  const l = live[it.id];
+  if (!l || !l.stages.length) return `<span class="badge b-running">${snap.paused ? "Пауза" : "Запуск…"}</span>`;
+  const name = l.stages[l.index] || "";
+  const overall = (l.index + Math.min(l.frac, 1)) / l.stages.length;
+  const stg = l.stages.map((x, i) => `<span class="stg ${i === l.index ? "cur" : i < l.index ? "done" : ""}">${esc(x)}</span>`).join("");
+  const what = l.what || (l.frac ? `${Math.round(l.frac * 100)}%` : "");
+  return `<span class="badge b-running">${snap.paused ? "Пауза – " : ""}${esc(name)}${what ? ": " + esc(what) : ""}</span>`
+    + `<div class="bar"><i style="width:${overall * 100}%"></i></div><div class="stages">${stg}</div>`;
+}
+
+function renderRunning() {   // только ячейка записи в работе: события прогресса идут часто
+  if (!snap || !snap.running) return;
+  const it = snap.items.find(x => x.id === snap.running);
+  const cell = document.querySelector(`.item[data-id="${snap.running}"] [data-status]`);
+  if (it && cell) cell.innerHTML = runningHtml(it);
+  renderNow();
+}
+
+function actsHtml(it) {
+  const s = it.state;
+  if (s === "done") return `<button class="small" data-act="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>
+    <button class="small" data-act="text">Текст</button><button class="small" data-act="folder">Папка</button>
+    <button class="small" data-act="restart" title="Распознать заново: прежний результат заменится только полным">↻</button>`;
+  if (s === "running") return "";
+  const rm = `<button class="small danger" data-act="remove" title="Убрать из очереди (файлы остаются)">✕</button>`;
+  if (s === "paused") return `<button class="small" data-act="restart" title="Не продолжать с места остановки">Заново</button>${rm}`;
+  if (s === "error") return `<button class="small" data-act="retry">Повторить</button>${rm}`;
+  return rm;
+}
+
+async function act(it, a) {
+  if (a === "remove") await api.remove(it.id);
+  else if (a === "restart") { await api.restart(it.id); toast(it.state === "done" ? "Будет распознана заново" : "Начнётся сначала"); }
+  else if (a === "retry") await api.retry(it.id);
+  else if (a === "page") toast(await api.open_page(it.id));
+  else if (a === "text") toast(await api.open_text(it.id));
+  else if (a === "folder") toast(await api.open_folder(it.id));
+  refresh();
+}
+
+// ---------------------------------------------------------------- переименование
+function nameHtml(it) {
+  const [stem, ext] = split(it.name);
+  if (editing === it.id) return `<div class="name"><input id="renIn" value="${esc(stem)}" spellcheck="false"><span class="ext">${esc(ext)}</span></div>`;
+  const err = renameErr[it.id] || (it.rename_error ? {msg: it.rename_error, busy: !!it.pending_name, name: it.pending_name} : null);
+  return `<div class="name"><span class="t" title="${esc(it.path)}\nДвойной щелчок – переименовать">${esc(it.name)}</span>
+      ${it.state === "missing" ? "" : `<button class="ren" title="Переименовать">✎</button>`}</div>` +
+    (it.pending_name && !it.rename_error ? `<div class="pending">Станет «${esc(it.pending_name)}», когда распознавание закончится или остановится</div>` : "") +
+    (err ? `<div class="rerr">${esc(err.msg)}
+      ${err.busy ? `<button data-ren="retry">Повторить</button>` : ""}<button data-ren="cancel">Оставить как было</button></div>` : "");
+}
+
+function renameHandlers(el, it) {
+  const start = () => { editing = it.id; delete renameErr[it.id]; render(); const i = $("renIn"); if (i) { i.focus(); i.select(); } };
+  const t = el.querySelector(".name .t"), b = el.querySelector(".name .ren");
+  if (t && it.state !== "missing") t.ondblclick = start;
+  if (b) b.onclick = start;
+  const inp = el.querySelector("#renIn");
+  if (inp) {
+    let done = false;
+    const finish = ok => { if (done) return; done = true; editing = null; if (ok && inp.value.trim() !== split(it.name)[0]) doRename(it, inp.value.trim()); else render(); };
+    inp.onkeydown = e => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+    inp.onblur = () => finish(true);
+  }
+  el.querySelectorAll("[data-ren]").forEach(x => x.onclick = async () => {
+    const e = renameErr[it.id] || {name: it.pending_name};
+    delete renameErr[it.id];
+    if (x.dataset.ren === "retry") doRename(it, e.name);
+    else { await api.cancel_rename(it.id); refresh(); }
+  });
+}
+
+async function doRename(it, name) {
+  const r = await api.rename(it.id, name);
+  if (r.error) renameErr[it.id] = {msg: r.error, busy: r.busy, name};
+  else if (r.pending) toast("Переименуется, когда распознавание закончится или остановится");
+  refresh();
+}
+
+// ---------------------------------------------------------------- перетаскивание: порядок
+function dragHandlers(el, it) {
+  const grip = el.querySelector(".grip");
+  grip.ondragstart = e => { if (it.state === "running") return e.preventDefault(); dragId = it.id; el.classList.add("dragging"); e.dataTransfer.setData("text/plain", it.id); e.dataTransfer.setDragImage(el, 20, 20); };
+  grip.ondragend = () => { dragId = null; render(); };
+  el.addEventListener("dragover", e => {
+    if (dragPerson || !dragId || dragId === it.id) return;
+    e.preventDefault();
+    const top = e.clientY - el.getBoundingClientRect().top < el.offsetHeight / 2;
+    el.classList.toggle("over-top", top); el.classList.toggle("over-bottom", !top);
+  });
+  el.addEventListener("dragleave", () => el.classList.remove("over-top", "over-bottom"));
+  el.addEventListener("drop", async e => {
+    if (!dragId || dragPerson) return;
+    e.preventDefault(); e.stopPropagation();
+    const top = e.clientY - el.getBoundingClientRect().top < el.offsetHeight / 2;
+    const ids = snap.items.map(x => x.id).filter(x => x !== dragId);
+    const index = ids.indexOf(it.id) + (top ? 0 : 1);
+    const moving = dragId;
+    dragId = null;
+    await api.move(moving, index);
+    refresh();
+  });
+}
+
+// ---------------------------------------------------------------- перетаскивание: файлы из Проводника (пути приходят в Python)
+const qlist = $("qlist");
+qlist.addEventListener("dragover", e => { if (dragId || dragPerson) return; e.preventDefault(); qlist.classList.add("over"); });
+qlist.addEventListener("dragleave", e => { if (!qlist.contains(e.relatedTarget)) qlist.classList.remove("over"); });
+qlist.addEventListener("drop", e => { if (dragId || dragPerson) return; e.preventDefault(); qlist.classList.remove("over"); });
+$("pick").onclick = async () => { const r = await api.pick_files(); if (r.added) toast(`Добавлено: ${r.added}`); refresh(); };
+$("clearDone").onclick = async () => { await api.clear_done(); refresh(); };
+
+// ---------------------------------------------------------------- люди: из стопки справа на запись
+function personDrop(el, it) {
+  el.addEventListener("dragover", e => {
+    if (!dragPerson) return;
+    e.preventDefault();
+    const bad = !editable(it) || it.people.includes(dragPerson) || (it.clusters > 0 && it.people.length >= it.clusters);
+    e.dataTransfer.dropEffect = bad ? "none" : "copy";
+    el.classList.toggle("pdrop", !bad); el.classList.toggle("pdeny", bad);
+  });
+  el.addEventListener("dragleave", e => { if (!el.contains(e.relatedTarget)) el.classList.remove("pdrop", "pdeny"); });
+  el.addEventListener("drop", async e => {
+    if (!dragPerson) return;
+    e.preventDefault(); e.stopPropagation();
+    const name = dragPerson;
+    dragPerson = null;
+    if (!snap.options.speakers) toast("Включите «Спикеры»");
+    else if (it.state === "done") toast("Запись уже готова – участников меняют на странице правок");
+    else toast(await api.add_person(it.id, name));
+    refresh();
+  });
+}
+function renderPool() {
+  $("pool").innerHTML = voices.length
+    ? voices.map(v => `<span class="chip" draggable="true" data-p="${esc(v.name)}" title="Образцов голоса: ${v.n}">${esc(v.name)}</span>`).join("")
+    : `<span class="mute small">Пока никого: имена даются на странице правок, голоса сохраняет apply_review</span>`;
+  $("pool").querySelectorAll(".chip").forEach(c => {
+    c.ondragstart = e => { dragPerson = c.dataset.p; c.classList.add("dragging"); e.dataTransfer.setData("text/plain", c.dataset.p); e.dataTransfer.effectAllowed = "copy"; };
+    c.ondragend = () => { dragPerson = null; c.classList.remove("dragging"); document.querySelectorAll(".pdrop,.pdeny").forEach(x => x.classList.remove("pdrop", "pdeny")); };
+  });
+}
+
+// ---------------------------------------------------------------- кнопки внизу
+function firstTodo() { return snap.items.find(x => TODO.has(x.state)); }
+$("start").onclick = async () => { if (!await api.start()) toast("Очередь уже идёт"); refresh(); };
+$("pause").onclick = async () => { snap.paused ? await api.resume() : await api.pause(); refresh(); };
+$("after").onclick = async () => { await api.stop_after(!snap.stop_after); refresh(); };
+$("stop").onclick = async () => { await api.resume(); await api.stop_now(); refresh(); };
+
+function renderControls() {
+  const busy = snap.busy, todo = firstTodo();
+  $("start").disabled = busy || !todo;
+  $("start").textContent = todo && todo.state === "paused" ? "▶ Продолжить очередь" : "▶ Начать";
+  $("pause").disabled = $("after").disabled = $("stop").disabled = !busy;
+  $("pause").textContent = snap.paused ? "▶ Продолжить" : "⏸ Пауза";
+  $("after").classList.toggle("after-on", !!snap.stop_after);
+  renderNow();
+}
+function renderNow() {
+  const now = $("now"), it = snap && snap.items.find(x => x.id === snap.running);
+  if (it) {
+    const l = live[it.id], stage = l && l.stages[l.index];
+    const rest = snap.items.filter(x => x !== it && TODO.has(x.state)).length;
+    now.innerHTML = `<b>${esc(it.name)}</b> – ${snap.paused ? "на паузе" : esc((stage || "запуск").toLowerCase())}` +
+      (snap.stop_after ? " · очередь остановится после неё" : rest ? ` · дальше ещё ${rest}` : "");
+  } else if (snap && snap.busy) now.textContent = consoleText || "Подготовка…";
+  else now.textContent = !snap || !snap.items.length ? "Перетащите записи в очередь и нажмите «Начать»" : firstTodo() ? "Готово к запуску" : "Всё сделано";
+}
+function renderConsole() { $("console").textContent = consoleText; $("console").title = consoleText; renderNow(); }
+function renderEstimate() {
+  const todo = snap.items.filter(x => TODO.has(x.state));
+  const prior = todo.some(x => x.eta_basis === "prior");
+  $("estimate").innerHTML = todo.length
+    ? `<b>~${ms(snap.eta_total)}</b> на ${todo.length} ${plural(todo.length, "запись", "записи", "записей")}`
+    : `<span class="mute">Делать нечего</span>`;
+  $("estimateNote").textContent = !todo.length ? "" : prior ? "Примерно: на этой машине такой модели ещё не было" : "По прошлым прогонам на этой машине";
+}
+
+// ---------------------------------------------------------------- общие настройки
+function curModel() {
+  const o = snap.options;
+  return info.models.find(m => m.asr === o.asr && (m.asr !== "whisper" || (o.model || "medium") === m.model)) || info.models[0];
+}
+function renderOptions() {
+  if (!snap) return;
+  const o = snap.options, busy = snap.busy;
+  $("roles").checked = o.speakers; $("prosody").checked = o.prosody && o.speakers;
+  $("roles").disabled = busy; $("prosody").disabled = busy || !o.speakers;
+  $("prosodyBox").style.opacity = o.speakers ? "" : ".45";
+  $("threads").value = String(o.threads); $("threshold").value = o.threshold; $("voiceSim").value = o.voice_sim;
+  $("optsNote").textContent = busy ? "Меняются, когда очередь стоит" : "";
+  if (!info) { $("model").disabled = $("device").disabled = $("lang").disabled = true; $("modelNote").innerHTML = `<span class="loading">Проверяю устройства…</span>`; return; }
+  const m = curModel();
+  $("model").innerHTML = info.models.map(x => `<option value="${x.key}">${esc(x.title)}${x.asr === info.default ? " – по умолчанию" : ""}</option>`).join("");
+  $("model").value = m.key; $("model").disabled = busy;
+  $("modelNote").textContent = m.note;
+  $("device").innerHTML = m.devices.map(d => `<option value="${d.key}" ${d.ok ? "" : "disabled"} title="${esc(d.why)}">${esc(d.title)}${d.ok ? (d.why ? " – " + esc(d.why) : "") : " – " + esc(d.why)}</option>`).join("");
+  $("device").value = o.device; $("device").disabled = busy;
+  const dev = m.devices.find(d => d.key === o.device);
+  $("deviceNote").textContent = dev && dev.note ? dev.note : "";
+  $("deviceNote").classList.toggle("warn", !!(dev && dev.note));
+  const langs = m.languages || Object.keys(LANG_NAMES);
+  $("lang").innerHTML = langs.map(c => `<option value="${c}">${esc(LANG_NAMES[c] || c)}</option>`).join("");
+  $("lang").value = o.lang; $("lang").disabled = busy;
+}
+async function setOptions(changes) { toast(await api.set_options(changes)); refresh(); }
+$("model").onchange = () => {
+  const m = info.models.find(x => x.key === $("model").value);
+  const dev = m.devices.find(d => d.key === snap.options.device && d.ok) ? snap.options.device : "cpu";
+  const lang = !m.languages || m.languages.includes(snap.options.lang) ? snap.options.lang : "ru";
+  setOptions({asr: m.asr, model: m.model, device: dev, lang});
+};
+$("device").onchange = () => setOptions({device: $("device").value});
+$("lang").onchange = () => setOptions({lang: $("lang").value});
+$("roles").onchange = () => setOptions({speakers: $("roles").checked});
+$("prosody").onchange = () => setOptions({prosody: $("prosody").checked});
+$("threads").onchange = () => setOptions({threads: +$("threads").value});
+$("threshold").onchange = () => { const v = +$("threshold").value; if (v >= 0.5 && v <= 0.99) setOptions({threshold: v}); else refresh(); };
+$("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 && v <= 0.95) setOptions({voice_sim: v}); else refresh(); };
+
+// ---------------------------------------------------------------- настройки программы
+async function loadSettings() {
+  const s = await api.settings();
+  if (s.error) return toast(s.error);
+  $("mdir").textContent = $("mdir").title = s.models_dir;
+  $("rdir").textContent = $("rdir").title = s.recordings_dir;
+}
+$("chModels").onclick = async () => { const s = await api.choose_dir("models"); if (s.error) toast(s.error); loadSettings(); refresh(); };
+$("chRec").onclick = async () => { const s = await api.choose_dir("recordings"); if (s.error) toast(s.error); loadSettings(); };
+$("openModels").onclick = async () => toast(await api.open_dir("models"));
+$("openRec").onclick = async () => toast(await api.open_dir("recordings"));
+function renderVoices() {
+  $("voices").innerHTML = voices.length ? voices.map(v => `<div class="srow"><div>${esc(v.name)}</div><div class="mute small">образцов голоса: ${v.n}</div><div><button class="small danger" data-v="${esc(v.name)}">Удалить</button></div></div>`).join("")
+    : `<div class="mute small">Пока никого</div>`;
+  $("voices").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
+    const name = b.dataset.v;
+    if (!confirm(`Удалить голос «${name}»? Его уберёт и из записей в очереди.`)) return;
+    voices = await api.delete_voice(name);
+    renderPool(); renderVoices(); refresh();
+  });
+}
+</script>
+</body>
+</html>
