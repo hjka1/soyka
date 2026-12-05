@@ -72,8 +72,9 @@ def test_settings_shapes_and_paths(home):
         places.models()
     places.save_settings(models_dir=None)  # the window can always reset a broken file
     assert places.settings() == {}
-    places.save_settings(models_dir="/sayso-models")  # no drive: from the program folder, not the disk root
-    assert places.models() == home / "sayso-models"
+    if sys.platform == "win32":  # путь без диска – правило Windows; на Linux /sayso-models – корень
+        places.save_settings(models_dir="/sayso-models")  # no drive: from the program folder, not the disk root
+        assert places.models() == home / "sayso-models"
 
 
 def test_runner_fetches_role_models_before_recognition(home, monkeypatch):
@@ -93,8 +94,9 @@ def test_recordings_folder_from_settings_and_voice_list(home, monkeypatch):
     import numpy as np
 
     assert places.recordings().name == "Записи sayso"
-    places.save_settings(recordings_dir="D:/Диктофон")
-    assert places.recordings() == Path("D:/Диктофон") and places.queue() == home / "queue.json"
+    folder = "D:/Диктофон" if sys.platform == "win32" else "/mnt/Диктофон"  # путь с диском – как есть
+    places.save_settings(recordings_dir=folder)
+    assert places.recordings() == Path(folder) and places.queue() == home / "queue.json"
     (home / "settings.json").write_text('{"recordings_dir": 5}', encoding="utf-8")
     with pytest.raises(SaysoError, match="recordings_dir"):
         places.recordings()

@@ -138,10 +138,10 @@ def plan(recording: Path, new_name: str) -> Plan:
     if prog.exists() and not shared:
         moves.append((prog, folder / (new_stem + PROGRESS)))
     for src, dst in moves:
+        if len(str(dst)) > MAX_PATH:  # до exists(): на Linux слишком длинное имя роняет и её
+            raise RenameError(f"Слишком длинное имя для этой папки: «{dst.name}» не поместится в путь Windows")
         if dst.exists() and not _same_file(src, dst):  # смена регистра букв – тот же файл
             raise RenameError(f"Рядом уже есть «{dst.name}»")
-        if len(str(dst)) > MAX_PATH:
-            raise RenameError(f"Слишком длинное имя для этой папки: «{dst.name}» не поместится в путь Windows")
     return Plan(recording, new_rec, moves, edits, old_stem, new_stem)
 
 
