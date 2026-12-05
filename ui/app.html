@@ -40,6 +40,7 @@
       <button id="after" disabled title="Текущая запись доделается, следующие не начнутся">Остановить после текущей</button>
       <button id="stop" class="danger" disabled title="Сразу. Распознанное сохранится, запись продолжится с этого места">■ Стоп</button>
       <div class="now" id="now"></div>
+      <div class="total" id="total"></div>
     </div>
   </div>
 
@@ -63,10 +64,6 @@
     <label class="check" id="prosodyBox"><input type="checkbox" id="prosody"><span>Интонация</span></label>
     <div class="opt-note" id="optsNote"></div>
 
-    <h3>Оценка времени</h3>
-    <div class="estimate" id="estimate"></div>
-    <div class="opt-note" style="margin-top:6px" id="estimateNote"></div>
-
     <div class="pool-box">
       <h3>Люди</h3>
       <div class="pool" id="pool"></div>
@@ -86,8 +83,9 @@
     </section>
 
     <section>
-      <h2>Распознавание</h2>
+      <h2>Модели</h2>
       <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div></div></div>
+      <div id="models"></div>
     </section>
 
     <section>
@@ -109,7 +107,7 @@
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
-const LANG_NAMES = {auto: "Определить сам", ru: "Русский", en: "Английский", uk: "Украинский", be: "Белорусский",
+const LANG_NAMES = {auto: "Автоматически", ru: "Русский", en: "Английский", uk: "Украинский", be: "Белорусский",
   kk: "Казахский", ky: "Киргизский", uz: "Узбекский", tg: "Таджикский", tk: "Туркменский", az: "Азербайджанский",
   hy: "Армянский", ka: "Грузинский", tt: "Татарский", ba: "Башкирский", de: "Немецкий", fr: "Французский",
   es: "Испанский", it: "Итальянский", pt: "Португальский", nl: "Нидерландский", pl: "Польский", ro: "Румынский",
@@ -147,6 +145,7 @@ window.sayso = {
       case "rename_error": toast(e.text); refresh(); break;
       case "queue": toast(e.message); refresh(); break;
       case "people": loadPeople(); break;
+      case "models": downloading = ""; consoleText = ""; renderConsole(); toast(e.text); loadModels(); break;
       case "applied": refresh(); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
@@ -155,7 +154,7 @@ window.sayso = {
 
 window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
-  await Promise.all([refresh(), loadPeople(), loadSettings()]);
+  await Promise.all([refresh(), loadPeople(), loadSettings(), loadModels()]);
   info = await api.info();   // проверка видеокарт – несколько секунд
   renderThreads(); renderDefaultModel(); renderOptions();
 });
@@ -171,6 +170,7 @@ async function loadPeople() { voices = await api.people(); renderPool(); renderV
 document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () => {
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === b.dataset.tab));
+  if (b.dataset.tab === "t-settings" && api) loadModels();
 });
 
 // ---------------------------------------------------------------- очередь
@@ -388,7 +388,7 @@ function renderPool() {
 
 // ---------------------------------------------------------------- кнопки внизу
 function firstTodo() { return snap.items.find(x => TODO.has(x.state)); }
-$("start").onclick = async () => { if (!await api.start()) toast("Очередь уже идёт"); refresh(); };
+$("start").onclick = async () => { toast(await api.start()); refresh(); };
 $("pause").onclick = async () => { snap.paused ? await api.resume() : await api.pause(); refresh(); };
 $("after").onclick = async () => { await api.stop_after(!snap.stop_after); refresh(); };
 $("stop").onclick = async () => { await api.resume(); await api.stop_now(); refresh(); };
@@ -406,20 +406,21 @@ function renderNow() {
   const now = $("now"), it = snap && snap.items.find(x => x.id === snap.running);
   if (it) {
     const l = live[it.id], stage = l && l.stages[l.index];
-    const rest = snap.items.filter(x => x !== it && TODO.has(x.state)).length;
     now.innerHTML = `<b>${esc(it.name)}</b> – ${snap.paused ? "на паузе" : esc((stage || "запуск").toLowerCase())}` +
-      (snap.stop_after ? " · очередь остановится после неё" : rest ? ` · дальше ещё ${rest}` : "");
-  } else if (snap && snap.busy) now.textContent = consoleText || "Подготовка…";
-  else now.textContent = !snap || !snap.items.length ? "Перетащите записи в очередь и нажмите «Начать»" : firstTodo() ? "Готово к запуску" : "Всё сделано";
+      (snap.stop_after ? " · очередь остановится после неё" : "");
+  } else now.textContent = snap && snap.busy ? consoleText || "Подготовка…" : "";
 }
-function renderConsole() { $("console").textContent = consoleText; $("console").title = consoleText; renderNow(); }
-function renderEstimate() {
+function renderConsole() {
+  $("console").textContent = consoleText; $("console").title = consoleText; renderNow();
+  if (downloading) renderModels();
+}
+function renderEstimate() {   // итог внизу – только когда есть что распознавать
   const todo = snap.items.filter(x => TODO.has(x.state));
   const prior = todo.some(x => x.eta_basis === "prior");
-  $("estimate").innerHTML = todo.length
-    ? `<b>~${ms(snap.eta_total)}</b> на ${todo.length} ${plural(todo.length, "запись", "записи", "записей")}`
-    : `<span class="mute">Делать нечего</span>`;
-  $("estimateNote").textContent = !todo.length ? "" : prior ? "Примерно: на этой машине такой модели ещё не было" : "По прошлым прогонам на этой машине";
+  $("total").innerHTML = todo.length
+    ? `${snap.running ? "Дальше" : "Итого"} ${todo.length} ${plural(todo.length, "запись", "записи", "записей")}, <b>~${ms(snap.eta_total)}</b>`
+    : "";
+  $("total").title = !todo.length ? "" : prior ? "Примерно: на этой машине такой модели ещё не было" : "По прошлым прогонам на этой машине";
 }
 
 // ---------------------------------------------------------------- общие настройки
@@ -438,19 +439,27 @@ function renderOptions() {
   $("optsNote").textContent = busy ? "Меняются, когда очередь стоит" : "";
   if (!info) { $("model").disabled = $("device").disabled = $("lang").disabled = true; $("modelNote").innerHTML = `<span class="loading">Проверяю устройства…</span>`; return; }
   const m = curModel();
-  $("model").innerHTML = info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join("");
+  fill($("model"), info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join(""));
   $("model").value = m.key; $("model").disabled = busy;
   $("modelNote").textContent = m.note;
   const threads = o.threads || info.cpu_threads;   // «Потоков процессора» в настройках; 0 – авто
-  $("device").innerHTML = m.devices.map(d => `<option value="${d.key}" ${d.ok ? "" : "disabled"}>${esc(d.title)}${
-    d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : d.ok ? "" : " – " + esc(d.why)}</option>`).join("");
+  fill($("device"), m.devices.map(d => `<option value="${d.key}" ${d.ok ? "" : "disabled"}>${esc(d.title)}${
+    d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : ""}</option>`).join(""));
   $("device").value = o.device; $("device").disabled = busy;
   const dev = m.devices.find(d => d.key === o.device);
   $("deviceNote").textContent = dev && dev.note ? dev.note : "";
   $("deviceNote").classList.toggle("warn", !!(dev && dev.note));
-  const langs = m.languages || Object.keys(LANG_NAMES);
-  $("lang").innerHTML = langs.map(c => `<option value="${c}">${esc(LANG_NAMES[c] || c)}</option>`).join("");
+  const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
+  fill($("lang"), langs.map(c => `<option value="${c}">${esc(LANG_NAMES[c] || c)}</option>`).join(""));
   $("lang").value = o.lang; $("lang").disabled = busy;
+}
+// варианты списка – только если они другие: перестройка сбивает набор названия с клавиатуры и фокус
+function fill(sel, html) { if (sel._html !== html) { sel.innerHTML = html; sel._html = html; } }
+// «Автоматически», русский, английский, дальше по алфавиту: в закрытом списке можно печатать название
+function langOrder(codes) {
+  const top = ["auto", "ru", "en"].filter(c => codes.includes(c));
+  const name = c => LANG_NAMES[c] || c;
+  return [...top, ...codes.filter(c => !top.includes(c)).sort((a, b) => name(a).localeCompare(name(b), "ru"))];
 }
 async function setOptions(changes) { toast(await api.set_options(changes)); refresh(); }
 function renderThreads() {   // авто – сколько выбрал бы сам процессор; дальше – до всех потоков машины
@@ -463,7 +472,7 @@ function renderThreads() {   // авто – сколько выбрал бы с
 function renderDefaultModel(key) {
   if (!info) return;
   key = key || defaultKey;
-  $("defModel").innerHTML = info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join("");
+  fill($("defModel"), info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join(""));
   if (key) $("defModel").value = key;
 }
 $("model").onchange = () => {
@@ -479,6 +488,36 @@ $("prosody").onchange = () => setOptions({prosody: $("prosody").checked});
 $("threads").onchange = () => setOptions({threads: +$("threads").value});
 $("threshold").onchange = () => { const v = +$("threshold").value; if (v >= 0.5 && v <= 0.99) setOptions({threshold: v}); else refresh(); };
 $("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 && v <= 0.95) setOptions({voice_sim: v}); else refresh(); };
+
+// ---------------------------------------------------------------- настройки программы: модели
+let modelRows = [], downloading = "";
+async function loadModels() {
+  const r = await api.models();
+  if (r.error) return toast(r.error);
+  modelRows = r.rows; downloading = r.downloading; renderModels();
+}
+const sizeText = mb => mb >= 1000 ? `${(mb / 1000).toFixed(1).replace(".", ",")} ГБ` : `${mb} МБ`;
+function renderModels() {
+  $("models").innerHTML = modelRows.map(r => {
+    const state = r.key === downloading ? esc(consoleText || "Скачивается…")
+      : r.cache ? sizeText(r.mb) : `${r.downloaded ? "Скачана" : r.present ? "Скачана не вся" : "Не скачана"}, ${sizeText(r.mb)}`;
+    const btn = r.key === downloading ? "" :
+      (r.downloaded ? "" : `<button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button> `) +
+      (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
+    return `<div class="srow"><div>${esc(r.title)}</div><div class="mute small">${state}</div><div>${btn}</div></div>`;
+  }).join("");
+  $("models").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
+    downloading = b.dataset.get; consoleText = ""; renderModels();   // до вызова: конец может прийти раньше ответа
+    const msg = await api.download_model(b.dataset.get);
+    if (msg) { toast(msg); loadModels(); }
+  });
+  $("models").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+    const r = modelRows.find(x => x.key === b.dataset.del);
+    if (!confirm(`Удалить «${r.title}» (${sizeText(r.mb)})? ${r.cache ? "При следующем запуске на видеокарте они подготовятся заново." : "Понадобится – скачается снова."}`)) return;
+    const s = await api.delete_model(r.key);
+    if (s.error) toast(s.error); else { modelRows = s.rows; renderModels(); }
+  });
+}
 
 // ---------------------------------------------------------------- настройки программы
 async function loadSettings() {

@@ -28,6 +28,7 @@ from webview.dom import DOMEventHandler
 
 import apply_review
 import asr
+import catalog
 import places
 import rename
 import results
@@ -35,15 +36,7 @@ import speakers
 from jobqueue import OPTION_KEYS, Queue, Worker
 from results import PAGE, REVIEW, SPEAKERS, TEXT
 
-# модели в окне: (ключ в списке, --asr, размер Whisper, подсказка)
-MODELS = [
-    ("gigaam-v4-rnnt", "gigaam-v4-rnnt", None, "Быстрая, по точности как Whisper medium"),
-    ("gigaam-v4-ctc", "gigaam-v4-ctc", None, "Чуть медленнее RNN-T, точность та же"),
-    ("gigaam-ml-v2", "gigaam-ml-v2", None, "Для других языков; вдвое медленнее"),
-    ("whisper-medium", "whisper", "medium", "Лучше с латиницей и аббревиатурами, в 9 раз медленнее"),
-]
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
-DEVICE_TITLES = {"cpu": "Процессор", "intel": "Видеокарта Intel", "cuda": "Видеокарта NVIDIA"}
 SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
 
 
@@ -112,6 +105,8 @@ class Api:
         self._worker = Worker(self._queue, self._emit)
         self._info: dict | None = None
         self._info_lock = threading.Lock()
+        self._downloading: str = ""  # какая модель сейчас скачивается из настроек
+        self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
         self._reviews: dict[str, webview.Window] = {}  # открытые окна правок: путь .review.html -> окно
         if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
             self._use_default_model()
@@ -160,15 +155,15 @@ class Api:
                 from asr import devices
 
                 seen, models = {}, []
-                for key, name, size, note in MODELS:
-                    cls = asr.backend_class(name)
+                titles = {"cpu": "Процессор", **devices.gpu_titles()}
+                for m in catalog.MODELS:
+                    cls = asr.backend_class(m.asr)
                     dk = (cls.devices, cls.cuda_runtime)
                     if dk not in seen:
                         seen[dk] = devices.detect(cls.devices, cls.cuda_runtime)
-                    title = f"Whisper {size}" if name == "whisper" else cls.title
-                    models.append({"key": key, "asr": name, "model": size, "title": title, "note": note,
+                    models.append({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title, "note": m.note,
                                    "languages": list(cls.languages) if cls.languages else None,
-                                   "devices": [_device(d, title, d.key in cls.devices) for d in seen[dk]]})
+                                   "devices": [_device(d, titles) for d in seen[dk]]})
                 self._info = {"models": models, "cpu_threads": devices.cpu_threads(), "cpu_total": os.cpu_count() or 0}
             return self._info
 
@@ -187,8 +182,8 @@ class Api:
 
     # ---------------------------------------------------------------- модель по умолчанию
     def _default_key(self) -> str:
-        """Ключ из MODELS: из настроек, а если там пусто или не из списка – встроенная модель."""
-        keys = [k for k, *_ in MODELS]
+        """Ключ из catalog.MODELS: из настроек, а если там пусто или не из списка – встроенная модель."""
+        keys = [m.key for m in catalog.MODELS]
         try:
             key = places.default_model()
         except SystemExit:
@@ -201,16 +196,16 @@ class Api:
         if self._worker.busy or any(r["state"] in ("paused", "unknown") for r in self._worker.snapshot()["items"]):
             return False
         key = self._default_key()
-        _, name, size, _ = next(m for m in MODELS if m[0] == key)
-        cls, o = asr.backend_class(name), self._queue.opts
+        m = catalog.get(key)
+        cls, o = asr.backend_class(m.asr), self._queue.opts
         self._queue.set_options(
-            asr=name, model=size, device=o.device if o.device in cls.devices else "cpu",
+            asr=m.asr, model=m.size, device=o.device if o.device in cls.devices else "cpu",
             lang=o.lang if cls.languages is None or o.lang in cls.languages else "ru")
         return True
 
     def set_default_model(self, key: str) -> dict:
         """Сохранить и сразу поставить очереди, если она стоит и никто не ждёт продолжения на паузе."""
-        if key not in [k for k, *_ in MODELS]:
+        if key not in [m.key for m in catalog.MODELS]:
             return {"error": "Нет такой модели"}
         places.save_settings(default_model=key)
         later = not self._use_default_model()
@@ -283,8 +278,11 @@ class Api:
         self._worker.retry(id)
 
     # ---------------------------------------------------------------- кнопки
-    def start(self) -> bool:
-        return self._worker.start()
+    def start(self) -> str:
+        with self._dl_lock:
+            if self._downloading:
+                return "Дождитесь, пока скачается модель"
+            return "" if self._worker.start() else "Очередь уже идёт"
 
     def pause(self) -> None:
         self._worker.pause()
@@ -353,8 +351,8 @@ class Api:
     # ---------------------------------------------------------------- настройки программы
     def choose_dir(self, which: str) -> dict:
         """Окно выбора папки моделей (models) или записей (recordings); -> новые настройки."""
-        busy = {"error": "Папка моделей меняется, когда очередь стоит"}
-        if which == "models" and self._worker.busy:
+        busy = {"error": "Папка моделей меняется, когда очередь стоит и ничего не скачивается"}
+        if which == "models" and (self._worker.busy or self._downloading):
             return busy
         try:
             cur = places.models() if which == "models" else places.recordings()
@@ -363,10 +361,57 @@ class Api:
         got = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(cur if cur.exists() else Path.home()))
         if not got:
             return self.settings()
-        if which == "models" and not self._worker.reset():  # очередь успели запустить, пока было открыто окно
+        if which == "models" and (self._downloading or not self._worker.reset()):  # очередь успели запустить, пока было открыто окно
             return busy
         places.save_settings(**{"models_dir" if which == "models" else "recordings_dir": str(got[0])})
         return self.settings()
+
+    # ---------------------------------------------------------------- модели
+    def models(self) -> dict:
+        try:
+            d = places.models()
+        except SystemExit as e:
+            return {"error": str(e), "rows": []}
+        return {"rows": catalog.rows(d), "downloading": self._downloading}
+
+    def download_model(self, key: str) -> str:
+        """Скачать в фоне; ход скачивания – строками консоли (событие console), конец – событием models."""
+        try:
+            d = places.models()
+        except SystemExit as e:
+            return str(e)
+        with self._dl_lock:
+            if self._downloading:
+                return "Уже скачивается другая модель"
+            if self._worker.busy:
+                return "Модели скачиваются, когда очередь стоит"
+            self._downloading = key
+        threading.Thread(target=self._download, args=(key, d), daemon=True).start()
+        return ""
+
+    def _download(self, key: str, d: Path) -> None:
+        text = ""
+        try:
+            catalog.fetch(key, d)
+        except (Exception, SystemExit) as e:  # noqa: BLE001 – обрыв связи, место на диске
+            text = f"Не скачалось: {e}"
+        finally:
+            self._downloading = ""
+        self._emit({"type": "models", "text": text})
+
+    def delete_model(self, key: str) -> dict:
+        if self._downloading:
+            return {"error": "Идёт скачивание модели"}
+        if not self._worker.reset():  # загруженная модель держит свои файлы
+            return {"error": "Модели удаляются, когда очередь стоит"}
+        import gc
+
+        gc.collect()  # отпустить файлы только что выгруженной модели
+        try:
+            catalog.delete(key, places.models())
+        except (OSError, ValueError, KeyError, SystemExit) as e:
+            return {"error": f"Не удалилась: {e}"}
+        return self.models()
 
     def delete_voice(self, name: str) -> list[dict]:
         if speakers.delete_profile(name):
@@ -443,10 +488,9 @@ def _with_hook(page: Path) -> None:
     page.write_text(speakers.review_html(found[0]), encoding="utf-8")
 
 
-def _device(d, model_title: str, supported: bool) -> dict:
-    """Устройство для списка в окне: короткое название и, если недоступно, понятная причина."""
-    why = "" if d.ok else (f"{model_title} на ней не работает" if not supported else d.why)
-    return {"key": d.key, "title": DEVICE_TITLES.get(d.key, d.title), "ok": d.ok, "why": why, "note": d.note}
+def _device(d, titles: dict[str, str]) -> dict:
+    """Устройство для списка в окне: недоступное – просто серым, без объяснений."""
+    return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else ""}
 
 
 def _open(p: Path) -> str:

@@ -19,7 +19,8 @@ import places
 # время текста относительно GigaAM v4 RNN-T (7 минут встречи, процессор, 8 потоков: 84, 94, 172, 782 с)
 SPEED = {"gigaam-v4-rnnt": 1.0, "gigaam-v4-ctc": 1.12, "gigaam-ml-v2": 2.05, "whisper-medium": 9.3,
          # остальные размеры Whisper не мерили: прикидка по числу слоёв
-         "whisper-small": 3.5, "whisper-base": 1.5, "whisper-tiny": 1.0, "whisper-large-v3": 18.0}
+         "whisper-small": 3.5, "whisper-base": 1.5, "whisper-tiny": 1.0, "whisper-large-v3": 18.0,
+         "whisper-large-v3-turbo": 12.0}
 PRIOR_TEXT = 84 / 420  # RNN-T на процессоре: секунд работы на секунду записи
 PRIOR_ROLES = 81 / 420  # разметка голосов с уточнением, число людей неизвестно
 KNOWN_PEOPLE = 0.85  # число людей известно: без уточнения голосов

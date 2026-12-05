@@ -86,6 +86,22 @@ class Backend:
         """Метка модели в именах файлов результата (см. results.py)."""
         return cls.name
 
+    # ---- файлы модели без её загрузки (окно: Настройки → Модели)
+    @classmethod
+    def folder(cls, models_dir: Path, model: str | None = None) -> Path:
+        """Папка модели в models/: её и удаляет «Удалить»."""
+        raise NotImplementedError
+
+    @classmethod
+    def downloaded(cls, models_dir: Path, model: str | None = None) -> bool:
+        """Скачана ли модель для процессора."""
+        raise NotImplementedError
+
+    @classmethod
+    def fetch_files(cls, models_dir: Path, model: str | None = None) -> None:
+        """Скачать модель для процессора, не загружая её в память."""
+        raise NotImplementedError
+
     @property
     def label(self) -> str:
         """Как подписать модель в логе и в params результата: «whisper medium»."""

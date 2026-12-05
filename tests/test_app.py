@@ -96,12 +96,23 @@ def test_default_model_goes_to_settings_and_idle_queue(api, monkeypatch):
     assert saved["default_model"] == "gigaam-v4-ctc" and a._queue.opts.asr == "whisper"  # очередь идёт – не трогать
 
 
-def test_device_titles_say_which_model_does_not_run():
+def test_devices_named_by_kind_and_unavailable_ones_just_grey():
     from asr.devices import Device
-    d = app._device(Device("intel", "Видеокарта Intel (OpenVINO)", False, "эта модель на ней не работает"), "Whisper medium", False)
-    assert d["title"] == "Видеокарта Intel" and d["why"] == "Whisper medium на ней не работает"
-    ok = app._device(Device("intel", "x", True, "Intel(R) Iris(R) Xe Graphics (iGPU)", "экспериментально"), "GigaAM", True)
-    assert ok["why"] == "" and ok["note"] == "экспериментально"
+    titles = {"cpu": "Процессор", "intel": "Встроенная видеокарта Intel", "cuda": "Дискретная видеокарта"}
+    d = app._device(Device("cuda", "Видеокарта NVIDIA (CUDA)", False, "видеокарты NVIDIA нет"), titles)
+    assert d == {"key": "cuda", "title": "Дискретная видеокарта", "ok": False, "note": ""}
+    ok = app._device(Device("intel", "x", True, "Intel(R) Iris(R) Xe Graphics (iGPU)", "экспериментально"), titles)
+    assert ok["title"] == "Встроенная видеокарта Intel" and ok["note"] == "экспериментально"
+
+
+def test_gpu_titles_by_vendor():
+    from asr.devices import gpu_titles
+    assert gpu_titles(["Intel(R) Iris(R) Xe Graphics"], False) == {
+        "intel": "Встроенная видеокарта Intel", "cuda": "Дискретная видеокарта"}
+    assert gpu_titles(["AMD Radeon(TM) Graphics", "AMD Radeon RX 7600"], False) == {
+        "intel": "Встроенная видеокарта AMD", "cuda": "Дискретная видеокарта AMD"}
+    assert gpu_titles(["Intel(R) UHD Graphics", "NVIDIA GeForce RTX 5050 Laptop GPU"], False)["cuda"] ==         "Дискретная видеокарта NVIDIA"
+    assert gpu_titles([], True) == {"intel": "Встроенная видеокарта", "cuda": "Дискретная видеокарта NVIDIA"}
 
 
 def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch):
@@ -160,3 +171,12 @@ def test_default_model_only_for_a_new_queue(tmp_path, monkeypatch):
     q = jobqueue.Queue(tmp_path / "queue.json")
     q.set_options(asr="gigaam-v4-ctc", model=None)
     assert app.Api()._queue.opts.asr == "gigaam-v4-ctc"  # выбранное в прошлый раз не сбрасывается
+
+
+def test_gpu_titles_arc_and_apu():
+    from asr.devices import gpu_titles
+    assert gpu_titles(["Intel(R) Arc(TM) A770 Graphics"], False) == {
+        "intel": "Встроенная видеокарта", "cuda": "Дискретная видеокарта Intel"}
+    assert gpu_titles(["Intel(R) Arc(TM) Graphics"], False)["intel"] == "Встроенная видеокарта Intel"
+    assert gpu_titles(["AMD Radeon RX Vega 11 Graphics"], False) == {
+        "intel": "Встроенная видеокарта AMD", "cuda": "Дискретная видеокарта"}

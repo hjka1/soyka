@@ -154,6 +154,33 @@ class GigaAMBackend(Backend):
     def load(self) -> None:
         raise NotImplementedError
 
+    SOURCE = V4
+    SUBDIR = ""  # папка модели внутри папки сборки
+
+    def files(self) -> list[str]:
+        """Файлы сборки, нужные модели на self.device (пути от папки сборки)."""
+        raise NotImplementedError
+
+    @classmethod
+    def _cpu_files(cls) -> list[str]:
+        b = cls.__new__(cls)  # без скачивания и загрузки: только список
+        b.device = "cpu"
+        return b.files()
+
+    @classmethod
+    def folder(cls, models_dir: Path, model: str | None = None) -> Path:
+        root = models_dir / cls.SOURCE[2]
+        return root / cls.SUBDIR if cls.SUBDIR else root
+
+    @classmethod
+    def downloaded(cls, models_dir: Path, model: str | None = None) -> bool:
+        root = models_dir / cls.SOURCE[2]
+        return all((root / f).exists() for f in cls._cpu_files())
+
+    @classmethod
+    def fetch_files(cls, models_dir: Path, model: str | None = None) -> None:
+        fetch(cls.SOURCE, cls._cpu_files(), models_dir, cls.title)
+
     def recognize_words(self, samples: np.ndarray, lang: str) -> list[Word]:
         """Кусок до 30 с -> слова со временем от начала куска."""
         raise NotImplementedError
@@ -193,13 +220,17 @@ def ctc_words(labels: np.ndarray, blank: int, tokens: dict[int, str], shift: flo
 class CTCBackend(GigaAMBackend):
     name = "gigaam-v4-ctc"
     title = "GigaAM v4 CTC"
+    SUBDIR = "ctc-e2e"
     FILES = ["ctc-e2e/SHA256SUMS", "ctc-e2e/preprocessor.onnx", "ctc-e2e/tokens.txt", "ctc-e2e/LICENSE"]
 
     def model_file(self) -> str:
         return "model.int8.onnx" if self.device == "cpu" else "model.fp16.onnx"
 
+    def files(self) -> list[str]:
+        return self.FILES + [f"ctc-e2e/{self.model_file()}"]
+
     def load(self) -> None:
-        d = fetch(V4, self.FILES + [f"ctc-e2e/{self.model_file()}"], self.models_dir, self.title) / "ctc-e2e"
+        d = fetch(self.SOURCE, self.files(), self.models_dir, self.title) / "ctc-e2e"
         self.front = session(d / "preprocessor.onnx", "cpu", self.threads)  # спектр быстрый, всегда на процессоре
         self.asr = session(d / self.model_file(), self.device, self.threads, self.cache)
         self.tokens, self.blank = {}, None

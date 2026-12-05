@@ -6,7 +6,9 @@
 from __future__ import annotations
 
 import ctypes
+import functools
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -106,6 +108,7 @@ def cpu_threads(cores: list[tuple[int, int]] | None = None) -> int:
 
 # ---------- видеокарты ----------
 
+@functools.lru_cache(maxsize=1)  # видеокарты за время работы программы не меняются
 def _nvidia() -> list[tuple[str, int, float]]:
     """[(название, основная версия драйвера, вычислительная версия)] по nvidia-smi. Пусто, если NVIDIA нет."""
     if not shutil.which("nvidia-smi"):
@@ -126,6 +129,7 @@ def _nvidia() -> list[tuple[str, int, float]]:
     return out
 
 
+@functools.lru_cache(maxsize=1)
 def _windows_adapters() -> list[str]:
     """Названия видеоадаптеров Windows (для объяснения, почему устройство недоступно)."""
     if sys.platform != "win32":
@@ -192,3 +196,36 @@ def detect(backend_devices: tuple[str, ...], cuda_runtime: str) -> list[Device]:
         else:
             out.append(intel_gpu() if key == INTEL else nvidia_gpu(cuda_runtime))
     return out
+
+
+# ---------- названия для окна ----------
+
+_DISCRETE_AMD = re.compile(r"\bRX\b|Radeon\s*Pro|FirePro|Instinct", re.I)  # но «Radeon RX Vega 11 Graphics» – встроенная
+_DISCRETE_INTEL = re.compile(r"\bArc\b(\(TM\))?\s*[AB]\d", re.I)  # Arc A770, B580; «Arc Graphics» – встроенная
+
+
+def _vendor(name: str) -> str:
+    n = name.lower()
+    return "NVIDIA" if "nvidia" in n else "Intel" if "intel" in n else "AMD" if "amd" in n or "radeon" in n else ""
+
+
+def _discrete(name: str) -> bool:
+    v = _vendor(name)
+    if v == "NVIDIA":
+        return True
+    if v == "Intel":
+        return bool(_DISCRETE_INTEL.search(name))
+    return bool(_DISCRETE_AMD.search(name)) and not name.lower().rstrip().endswith("graphics")
+
+
+def gpu_titles(adapters: list[str] | None = None, nvidia: bool | None = None) -> dict[str, str]:
+    """Как назвать в окне место встроенной (intel) и дискретной (cuda) видеокарты: с производителем,
+    если такая есть (Intel/AMD, NVIDIA/AMD/Intel Arc), иначе без него. Считать умеют только Intel и NVIDIA."""
+    adapters = _windows_adapters() if adapters is None else adapters
+    if nvidia is None:
+        nvidia = bool(_nvidia())
+    inner = [_vendor(a) for a in adapters if _vendor(a) and not _discrete(a)]
+    outer = [_vendor(a) for a in adapters if _vendor(a) and _discrete(a)] + (["NVIDIA"] if nvidia else [])
+    integrated = "Intel" if "Intel" in inner else inner[0] if inner else ""
+    discrete = "NVIDIA" if "NVIDIA" in outer else outer[0] if outer else ""
+    return {INTEL: f"Встроенная видеокарта {integrated}".strip(), CUDA: f"Дискретная видеокарта {discrete}".strip()}

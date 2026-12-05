@@ -34,6 +34,31 @@ class WhisperBackend(Backend):
         size = re.sub(r"[^\w-]+", "-", Path(model or SIZE).resolve().name.lower()).strip("-") or "model"
         return f"whisper-{size}"
 
+    @staticmethod
+    def repo(size: str | None = None) -> str:
+        """Репозиторий сборки размера на Hugging Face (так его кладёт faster-whisper в models/)."""
+        from faster_whisper.utils import _MODELS
+
+        size = size or SIZE
+        if size not in _MODELS:
+            raise SystemExit(f"Нет такого размера Whisper: {size}. Есть: {', '.join(_MODELS)}")
+        return _MODELS[size]
+
+    @classmethod
+    def folder(cls, models_dir: Path, model: str | None = None) -> Path:
+        return models_dir / ("models--" + cls.repo(model).replace("/", "--"))
+
+    @classmethod
+    def downloaded(cls, models_dir: Path, model: str | None = None) -> bool:
+        return any(cls.folder(models_dir, model).glob("snapshots/*/model.bin"))
+
+    @classmethod
+    def fetch_files(cls, models_dir: Path, model: str | None = None) -> None:
+        from faster_whisper import download_model
+
+        print(f"Скачивание Whisper {model or SIZE} в {models_dir}...")
+        download_model(model or SIZE, cache_dir=str(models_dir))
+
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
                  threads: int = THREADS):
         super().__init__(device, models_dir, model or SIZE, threads)
