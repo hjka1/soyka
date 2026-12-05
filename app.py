@@ -10,6 +10,8 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
 - Файлы, перетащенные из Проводника, приходят сюда событием drop со своими полными путями.
 - Вывод моделей в консоль (загрузка, скачивание с процентами) показывается строкой внизу окна.
 - Закрытие окна во время распознавания: «Стоп» с сохранением места, запись потом продолжится.
+- Диктофон (recorder.py): микрофон и звук компьютера в один файл в папке записей; по «Стоп» запись
+  сохраняется и, если отмечено, встаёт в очередь. Закрытие окна во время записи её сохраняет.
 - «Правки» открывают страницу правок (.review.html) отдельным окном; «Сохранить» в нём пишет
   .review.json рядом с записью и сразу применяет его (apply_review.apply): пересборка файлов, голоса.
 """
@@ -30,6 +32,7 @@ import apply_review
 import asr
 import catalog
 import places
+import recorder
 import rename
 import results
 import speakers
@@ -105,6 +108,7 @@ class Api:
         self._worker = Worker(self._queue, self._emit)
         self._info: dict | None = None
         self._info_lock = threading.Lock()
+        self._rec = recorder.Recorder()
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
         self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
         self._reviews: dict[str, webview.Window] = {}  # открытые окна правок: путь .review.html -> окно
@@ -139,6 +143,11 @@ class Api:
 
     def _on_closing(self) -> None:
         self._window = None  # событие в закрывающееся окно из его же потока повесило бы его
+        if self._rec.recording:
+            try:
+                self._rec.stop()  # записанное не теряется: сводится в файл, дорожки остаются при ошибке
+            except Exception:  # noqa: BLE001 – что бы ни было, распознавание дальше надо остановить
+                pass
         if self._worker.busy:
             self._worker.resume()
             self._worker.stop_now()
@@ -365,6 +374,42 @@ class Api:
             return busy
         places.save_settings(**{"models_dir" if which == "models" else "recordings_dir": str(got[0])})
         return self.settings()
+
+    # ---------------------------------------------------------------- диктофон
+    def rec_info(self) -> dict:
+        return {**self._rec.state(), "available": recorder.available()}
+
+    def rec_state(self) -> dict:
+        return self._rec.state()
+
+    def rec_source(self, src: str, on: bool) -> dict:
+        self._rec.set_source(src, bool(on))
+        return self._rec.state()
+
+    def rec_start(self) -> dict:
+        try:
+            self._rec.start(places.recordings())
+        except (Exception, SystemExit) as e:  # noqa: BLE001 – кнопка не должна зависнуть
+            return {"error": str(e) or type(e).__name__}
+        return self._rec.state()
+
+    def rec_stop(self, to_queue: bool) -> dict:
+        """Сохранить запись; to_queue – сразу поставить в очередь."""
+        try:
+            path = self._rec.stop()
+        except Exception as e:  # noqa: BLE001
+            return {"error": str(e) or type(e).__name__}
+        if to_queue:
+            self.add_paths([str(path)])
+        return {"path": str(path), "queued": bool(to_queue)}
+
+    def reveal(self, path: str) -> str:
+        """Показать файл в Проводнике (сохранённую запись диктофона)."""
+        p = Path(path)
+        if not p.exists():
+            return "Файла уже нет"
+        subprocess.Popen(["explorer", "/select,", str(p)], creationflags=places.NO_WINDOW)
+        return ""
 
     # ---------------------------------------------------------------- модели
     def models(self) -> dict:

@@ -83,7 +83,8 @@ def media_files(paths: list[str | Path]) -> list[Path]:
     out = []
     for p in map(Path, paths):
         if p.is_dir():
-            out += sorted(f for f in p.rglob("*") if f.suffix.lower() in MEDIA_EXT)
+            out += sorted(f for f in p.rglob("*") if f.suffix.lower() in MEDIA_EXT
+                          and not f.name.lower().endswith(".part.wav"))  # дорожки идущей или упавшей записи диктофона
         elif p.suffix.lower() in MEDIA_EXT and p.is_file():
             out.append(p)
     return out

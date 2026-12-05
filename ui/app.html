@@ -17,7 +17,7 @@
   <div class="logo">say<span>so</span></div>
   <nav>
     <button data-tab="t-queue" class="on">Запись</button>
-    <button disabled title="Следующий шаг">Диктофон<span class="soon">скоро</span></button>
+    <button data-tab="t-rec">Диктофон</button>
     <button disabled title="Потоковое распознавание с микрофона – этап 6">На ходу<span class="soon">скоро</span></button>
     <button data-tab="t-settings">Настройки</button>
   </nav>
@@ -69,6 +69,21 @@
       <div class="pool" id="pool"></div>
     </div>
   </aside>
+</div>
+
+<!-- ================= Диктофон ================= -->
+<div class="tab" id="t-rec">
+  <div class="center">
+    <div class="clock" id="clock">00:00:00</div>
+    <div class="mixer">
+      <div class="src"><button class="on" data-src="mic" title="Включить или выключить, можно и во время записи">🎤 Микрофон</button><div class="meter"><i id="m-mic"></i></div></div>
+      <div class="src"><button class="on" data-src="sys" title="Включить или выключить, можно и во время записи">🔊 Звук компьютера</button><div class="meter"><i id="m-sys"></i></div></div>
+    </div>
+    <div class="opt-note warn" id="srcNote" style="min-height:18px"></div>
+    <button class="rec-btn" id="recBtn">Запись</button>
+    <label class="check"><input type="checkbox" id="autoQueue"><span>После остановки добавить в очередь</span></label>
+    <div class="saved" id="saved"></div>
+  </div>
 </div>
 
 <!-- ================= Настройки ================= -->
@@ -154,7 +169,7 @@ window.sayso = {
 
 window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
-  await Promise.all([refresh(), loadPeople(), loadSettings(), loadModels()]);
+  await Promise.all([refresh(), loadPeople(), loadSettings(), loadModels(), loadRec()]);
   info = await api.info();   // проверка видеокарт – несколько секунд
   renderThreads(); renderDefaultModel(); renderOptions();
 });
@@ -171,6 +186,7 @@ document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () =>
   document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === b.dataset.tab));
   if (b.dataset.tab === "t-settings" && api) loadModels();
+  if (b.dataset.tab === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
 });
 
 // ---------------------------------------------------------------- очередь
@@ -489,6 +505,65 @@ $("threads").onchange = () => setOptions({threads: +$("threads").value});
 $("threshold").onchange = () => { const v = +$("threshold").value; if (v >= 0.5 && v <= 0.99) setOptions({threshold: v}); else refresh(); };
 $("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 && v <= 0.95) setOptions({voice_sim: v}); else refresh(); };
 
+// ---------------------------------------------------------------- диктофон
+let rec = {recording: false, on: {mic: true, sys: true}, levels: {}, missing: {}, available: {}}, recTimer = null, recBusy = false;
+$("autoQueue").checked = localStorage.getItem("sayso-rec-queue") !== "0";
+$("autoQueue").onchange = () => localStorage.setItem("sayso-rec-queue", $("autoQueue").checked ? "1" : "0");
+const meterWidth = peak => peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60)) * 100 : 0;   // -60..0 дБ
+function renderRec() {
+  const can = s => !rec.available[s] && !rec.missing[s];
+  document.querySelectorAll("[data-src]").forEach(b => {
+    const s = b.dataset.src;
+    b.classList.toggle("on", rec.on[s] && can(s));
+    b.disabled = !can(s);
+    b.title = can(s) ? "Включить или выключить, можно и во время записи" : rec.available[s] || rec.missing[s];
+    $("m-" + s).style.width = rec.recording && rec.on[s] ? meterWidth(rec.levels[s] || 0) + "%" : 0;
+  });
+  const none = !["mic", "sys"].some(s => rec.on[s] && can(s));
+  $("srcNote").textContent = none ? (rec.recording ? "Оба источника выключены – пишется тишина" : "Включите хотя бы один источник") : "";
+  $("clock").textContent = hms(rec.recording ? rec.sec : 0);
+  const b = $("recBtn");
+  b.classList.toggle("on", rec.recording);
+  b.textContent = recBusy ? "…" : rec.recording ? "Стоп" : "Запись";
+  b.disabled = recBusy || (none && !rec.recording);
+}
+async function loadRec() { rec = await api.rec_info(); renderRec(); }
+async function pollRec() {
+  const a = rec.available, was = rec.missing || {};
+  rec = {...await api.rec_state(), available: a};
+  for (const s in rec.missing) if (!was[s]) toast((s === "sys" ? "Звук компьютера" : "Микрофон") + " отключился: " + rec.missing[s]);
+  renderRec();
+}
+document.querySelectorAll("[data-src]").forEach(b => b.onclick = async () => {
+  const a = rec.available; rec = {...await api.rec_source(b.dataset.src, !rec.on[b.dataset.src]), available: a}; renderRec();
+});
+$("recBtn").onclick = async () => {
+  recBusy = true; renderRec();
+  try {
+    if (!rec.recording) {
+      const r = await api.rec_start();
+      if (r.error) return toast(r.error);
+      rec = {...r, available: rec.available};
+      $("saved").innerHTML = "";
+      const lost = Object.values(rec.missing);
+      if (lost.length) toast("Пишется без: " + lost.join("; "));
+      recTimer = setInterval(pollRec, 100);
+    } else {
+      clearInterval(recTimer); recTimer = null;
+      $("recBtn").textContent = "Сохраняю…";
+      const r = await api.rec_stop($("autoQueue").checked);
+      if (r.error) toast(r.error);
+      else {
+        $("saved").innerHTML = `Сохранено в <span class="path" title="${esc(r.path)}">${esc(r.path)}</span> <button class="link" id="openSaved">Показать в папке</button>`;
+        $("openSaved").onclick = async () => toast(await api.reveal(r.path));
+        if (r.queued) refresh();
+      }
+      await loadRec();
+    }
+  } catch (e) { toast(String(e.message || e)); }
+  finally { recBusy = false; renderRec(); }
+};
+
 // ---------------------------------------------------------------- настройки программы: модели
 let modelRows = [], downloading = "";
 async function loadModels() {
@@ -498,13 +573,14 @@ async function loadModels() {
 }
 const sizeText = mb => mb >= 1000 ? `${(mb / 1000).toFixed(1).replace(".", ",")} ГБ` : `${mb} МБ`;
 function renderModels() {
-  $("models").innerHTML = modelRows.map(r => {
+  $("models").innerHTML = modelRows.map((r, i) => {
     const state = r.key === downloading ? esc(consoleText || "Скачивается…")
       : r.cache ? sizeText(r.mb) : `${r.downloaded ? "Скачана" : r.present ? "Скачана не вся" : "Не скачана"}, ${sizeText(r.mb)}`;
     const btn = r.key === downloading ? "" :
       (r.downloaded ? "" : `<button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button> `) +
       (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
-    return `<div class="srow"><div>${esc(r.title)}</div><div class="mute small">${state}</div><div>${btn}</div></div>`;
+    const line = i && r.group !== modelRows[i - 1].group ? `<div class="group-line"></div>` : "";   // распознавание | разметка голосов
+    return `${line}<div class="srow"><div>${esc(r.title)}</div><div class="mute small">${state}</div><div>${btn}</div></div>`;
   }).join("");
   $("models").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
     downloading = b.dataset.get; consoleText = ""; renderModels();   // до вызова: конец может прийти раньше ответа

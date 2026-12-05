@@ -1,0 +1,147 @@
+"""The recorder without devices: tracks, silence for muted sources and gaps, names, mixing."""
+import datetime as dt
+import shutil
+import sys
+from pathlib import Path
+
+import numpy as np
+import pytest
+import soundfile as sf
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+import recorder  # noqa: E402
+
+SR = recorder.SR
+
+
+def test_muted_source_writes_silence_of_the_same_length(tmp_path):
+    t = recorder.Track(tmp_path / "a.wav", t0=0.0)
+    tone = np.full(SR // 10, 0.5, dtype=np.float32)
+    t.put(tone, now=0.1)
+    t.on = False
+    t.put(tone, now=0.2)
+    t.close()
+    a, _ = sf.read(tmp_path / "a.wav", dtype="float32")
+    assert len(a) == SR // 5 and abs(a[: SR // 10].mean() - 0.5) < 0.01 and not a[SR // 10:].any()
+
+
+def test_system_sound_gap_filled_by_clock_but_microphone_not(tmp_path):
+    chunk = np.full(SR // 10, 0.5, dtype=np.float32)
+    sys_t = recorder.Track(tmp_path / "s.wav", t0=0.0, fill_gaps=True)
+    mic_t = recorder.Track(tmp_path / "m.wav", t0=0.0)
+    for t in (sys_t, mic_t):
+        t.put(chunk, now=0.1)
+        t.put(chunk, now=3.1)  # 3 s nothing came
+        t.pad_to(int(3.1 * SR))
+        t.close()
+    s, _ = sf.read(tmp_path / "s.wav", dtype="float32")
+    m, _ = sf.read(tmp_path / "m.wav", dtype="float32")
+    assert len(s) == len(m) == int(3.1 * SR)
+    assert s[-SR // 10:].mean() > 0.4  # the second chunk sits at 3 s, where it was heard
+    assert m[SR // 10: SR // 5].mean() > 0.4  # the microphone keeps its own flow; silence only at the end
+
+
+def test_new_name_skips_taken_names_and_left_tracks(tmp_path):
+    now = dt.datetime(2026, 12, 5, 14, 30)
+    assert recorder.new_name(tmp_path, now).name == "Диктофон 2026-12-05 14-30.m4a"
+    (tmp_path / "Диктофон 2026-12-05 14-30.m4a").write_bytes(b"x")
+    (tmp_path / "Диктофон 2026-12-05 14-30 (2).mic.part.wav").write_bytes(b"x")  # упавшая запись
+    assert recorder.new_name(tmp_path, now).name == "Диктофон 2026-12-05 14-30 (3).m4a"
+
+
+class FakeInput:
+    def __init__(self, track):
+        self.track = track
+        track.put(np.full(SR // 10, 0.3, dtype=np.float32))
+
+    def close(self):
+        pass
+
+
+def test_one_source_missing_records_the_other_and_mix_is_called(tmp_path, monkeypatch):
+    def broken(track):
+        raise RuntimeError("нет устройства")
+
+    mixed = []
+    monkeypatch.setattr(recorder, "_Mic", FakeInput)
+    monkeypatch.setattr(recorder, "_System", broken)
+    monkeypatch.setattr(recorder, "mix", lambda parts, out: (mixed.append([p.name for p in parts]), out.write_bytes(b"m4a")))
+    r = recorder.Recorder()
+    r.set_source("sys", False)
+    path = r.start(tmp_path)
+    st = r.state()
+    assert st["recording"] and st["missing"] == {"sys": "нет устройства"} and st["on"] == {"mic": True, "sys": False}
+    with pytest.raises(recorder.RecorderError):
+        r.start(tmp_path)
+    assert r.stop() == path and path.exists()
+    assert mixed == [[path.stem + ".mic.part.wav"]]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]  # дорожки убраны
+    assert not r.recording and r.on == {"mic": True, "sys": False}  # кнопки помнятся
+
+
+def test_nothing_to_record(tmp_path, monkeypatch):
+    r = recorder.Recorder()
+    r.set_source("mic", False)
+    r.set_source("sys", False)
+    with pytest.raises(recorder.RecorderError, match="хотя бы один"):
+        r.start(tmp_path)
+
+
+def test_failed_mix_keeps_the_tracks(tmp_path, monkeypatch):
+    monkeypatch.setattr(recorder, "_Mic", FakeInput)
+    monkeypatch.setattr(recorder, "_System", FakeInput)
+
+    def fail(parts, out):
+        raise recorder.RecorderError("ffmpeg не собрал запись")
+
+    monkeypatch.setattr(recorder, "mix", fail)
+    r = recorder.Recorder()
+    path = r.start(tmp_path)
+    with pytest.raises(recorder.RecorderError):
+        r.stop()
+    assert {p.name for p in tmp_path.iterdir()} == {path.stem + ".mic.part.wav", path.stem + ".sys.part.wav"}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="нет ffmpeg")
+def test_mix_two_tracks_into_one_m4a(tmp_path):
+    a, b = tmp_path / "a.wav", tmp_path / "b.wav"
+    sf.write(a, np.full(SR, 0.2, dtype=np.float32), SR)
+    sf.write(b, np.zeros(SR * 2, dtype=np.float32), SR)
+    recorder.mix([a, b], tmp_path / "out.m4a")
+    import subprocess
+
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(tmp_path / "out.m4a")], capture_output=True, text=True).stdout)
+    assert abs(dur - 2.0) < 0.1  # по самой длинной дорожке (soundfile m4a не читает, длина – по ffprobe)
+
+
+def test_first_chunk_lands_where_it_was_heard(tmp_path):
+    t = recorder.Track(tmp_path / "m.wav", t0=0.0)  # микрофон: пропуски не заполняются, но начало – на место
+    t.put(np.full(SR // 10, 0.5, dtype=np.float32), now=0.7)  # устройство открылось через 0,6 с
+    t.close()
+    a, _ = sf.read(tmp_path / "m.wav", dtype="float32")
+    assert len(a) == int(0.7 * SR) and not a[: int(0.6 * SR) - 10].any()
+
+
+def test_source_lost_midway_is_reported(tmp_path, monkeypatch):
+    class Dying(FakeInput):
+        error = ""
+
+    monkeypatch.setattr(recorder, "_Mic", FakeInput)
+    monkeypatch.setattr(recorder, "_System", Dying)
+    monkeypatch.setattr(recorder, "mix", lambda parts, out: out.write_bytes(b"m4a"))
+    r = recorder.Recorder()
+    r.start(tmp_path)
+    r.inputs["sys"].error = "устройство отключено"
+    assert r.state()["missing"] == {"sys": "устройство отключено"}
+    r.stop()
+    assert r.state()["missing"] == {}
+
+
+def test_part_tracks_are_not_recordings(tmp_path):
+    import jobqueue
+
+    (tmp_path / "Диктофон.mic.part.wav").write_bytes(b"x")
+    (tmp_path / "встреча.wav").write_bytes(b"x")
+    assert [p.name for p in jobqueue.media_files([tmp_path])] == ["встреча.wav"]

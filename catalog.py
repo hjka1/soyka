@@ -36,7 +36,7 @@ MODELS = [
           "Самая точная Whisper, вдвое медленнее medium; лучше с видеокартой NVIDIA", 3090),
 ]
 ROLES = "roles"  # модели разметки голосов (спикеры): сегментация и голосовые отпечатки
-ROLES_TITLE = "Разметка голосов (спикеры)"
+ROLES_TITLE = "Разметка голосов: pyannote segmentation 3.0 и TitaNet-small"  # кто когда говорит; голосовой отпечаток
 ROLES_MB = 44
 OV_CACHE = "openvino-cache"  # подготовленные для видеокарты Intel модели: удалить можно, соберутся заново
 
@@ -88,16 +88,18 @@ def disk_mb(path: Path) -> int:
 def rows(models_dir: Path) -> list[dict]:
     """Для настроек: скачана ли (для процессора), есть ли что удалить (хоть что-то в папке модели – например,
     только вариант для видеокарты) и сколько весит (на диске, а если пусто – сколько качать)."""
-    out = []
-    for key, title, mb in [*((m.key, m.title, m.mb) for m in MODELS), (ROLES, ROLES_TITLE, ROLES_MB)]:
+    def row(key: str, title: str, mb: int, group: str) -> dict:
         on_disk = disk_mb(folder(key, models_dir)) if folder(key, models_dir).exists() else 0
         have = downloaded(key, models_dir)
-        out.append({"key": key, "title": title, "downloaded": have, "present": have or on_disk > 0,
-                    "mb": on_disk if have or on_disk else mb})
+        return {"key": key, "title": title, "group": group, "downloaded": have, "present": have or on_disk > 0,
+                "mb": on_disk if have or on_disk else mb}
+
+    out = [row(m.key, m.title, m.mb, "asr") for m in MODELS]
     cache = models_dir / OV_CACHE
     if cache.exists():
-        out.append({"key": OV_CACHE, "title": "Подготовленные модели для встроенной видеокарты Intel",
+        out.append({"key": OV_CACHE, "title": "Кэш OpenVINO для встроенной видеокарты Intel", "group": "asr",
                     "downloaded": True, "present": True, "mb": disk_mb(cache), "cache": True})
+    out.append(row(ROLES, ROLES_TITLE, ROLES_MB, "roles"))
     return out
 
 
