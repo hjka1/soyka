@@ -62,10 +62,9 @@
     </div>
     <label class="check"><input type="checkbox" id="roles"><span>Спикеры</span><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></label>
     <label class="check" id="prosodyBox"><input type="checkbox" id="prosody"><span>Интонация</span><span class="hint" tabindex="0" data-tip="tip-prosody" aria-label="Справка">?</span></label>
-    <div class="tip-src" id="tip-lang" hidden><p>Если выбрать язык вручную, модель не ошибётся, определяя его сама.</p>
-      <p>GigaAM v4 различает русский и английский без подсказки, поэтому у неё только «Автоматически».</p></div>
+    <div class="tip-src" id="tip-lang" hidden><p>Выбор языка вручную ускоряет процесс транскрибации</p></div>
     <div class="tip-src" id="tip-speakers" hidden><p>Текст будет разделён по спикерам. Это увеличит время транскрибации.</p></div>
-    <div class="tip-src" id="tip-prosody" hidden><p>У каждой реплики будет отмечена интонация: тон вверх, вниз или ровно, громкость и паузы. Время транскрибации почти не увеличится.</p></div>
+    <div class="tip-src" id="tip-prosody" hidden><p>У каждой реплики будет отмечена интонация, громкость и паузы</p></div>
     <div class="opt-note" id="optsNote"></div>
 
     <div class="pool-box">
@@ -225,7 +224,7 @@ function fitStatus(list = $("qlist")) {   // плашки – в один ряд
   if (!$("t-queue").classList.contains("on")) return;   // на скрытой вкладке ширины нулевые: при возврате на неё
   // ширина содержимого в одну строку: сумма плашек (кнопок) и промежутков, а не ширина ячейки
   const natural = (sel, gap) => [...list.querySelectorAll(sel)].map(b => {
-    const kids = [...b.children];
+    const kids = [...b.children].flatMap(k => k.classList.contains("chips") ? [...k.children] : [k]);
     return kids.reduce((s, k) => s + k.getBoundingClientRect().width, 0) + gap * Math.max(0, kids.length - 1) + 2;   // +2: дробные пиксели
   });
   list.style.setProperty("--status-w", Math.max(200, ...natural(".badges", 4)) + "px");
@@ -276,7 +275,8 @@ function recognizedChips(it) {   // на каких моделях запись 
 }
 function statusHtml(it) {
   const s = it.state, chips = recognizedChips(it);
-  const line = badge => `<div class="badges">${badge}${chips}</div>`;
+  // плашки моделей – своим блоком справа от состояния: второй ряд встаёт под первой из них
+  const line = badge => `<div class="badges">${badge}${chips ? `<div class="chips">${chips}</div>` : ""}</div>`;
   if (s === "done") return line(`<span class="badge b-done">Готово</span>`);
   if (s === "missing") return `<span class="badge b-missing">Нет файла</span><div class="sub">перенесён или удалён</div>`;
   if (s === "error") return line(`<span class="badge b-error">Ошибка</span>`) + `<div class="errtext" title="${esc(it.error)}">${esc(it.error)}</div>`;
