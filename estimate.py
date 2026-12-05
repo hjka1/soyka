@@ -14,13 +14,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from statistics import median
 
+import catalog
 import places
 
-# время текста относительно GigaAM v4 RNN-T (7 минут встречи, процессор, 8 потоков: 84, 94, 172, 782 с)
-SPEED = {"gigaam-v4-rnnt": 1.0, "gigaam-v4-ctc": 1.12, "gigaam-ml-v2": 2.05, "whisper-medium": 9.3,
-         # остальные размеры Whisper не мерили: прикидка по числу слоёв
-         "whisper-small": 3.5, "whisper-base": 1.5, "whisper-tiny": 1.0, "whisper-large-v3": 18.0,
-         "whisper-large-v3-turbo": 12.0}
 PRIOR_TEXT = 84 / 420  # RNN-T на процессоре: секунд работы на секунду записи
 PRIOR_ROLES = 81 / 420  # разметка голосов с уточнением, число людей неизвестно
 KNOWN_PEOPLE = 0.85  # число людей известно: без уточнения голосов
@@ -67,8 +63,8 @@ def text_rate(tag: str, device: str, runs: list[dict]) -> tuple[float, str]:
     same = [r["text_sec"] / r["audio_sec"] for r in here if _tag(r) == tag]
     if same:
         return median(same), "runs"
-    other = [r["text_sec"] / r["audio_sec"] / SPEED[_tag(r)] for r in here if _tag(r) in SPEED]
-    k = SPEED.get(tag, 1.0)
+    other = [r["text_sec"] / r["audio_sec"] / k for r in here if (k := catalog.speed(_tag(r)))]  # скорости – catalog.py
+    k = catalog.speed(tag) or 1.0
     if other:
         return median(other) * k, "scaled"
     return PRIOR_TEXT * k, "prior"

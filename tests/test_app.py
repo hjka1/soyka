@@ -86,7 +86,7 @@ def test_default_model_goes_to_settings_and_idle_queue(api, monkeypatch):
     monkeypatch.setattr(app.places, "models", lambda: tmp)
     monkeypatch.setattr(app.places, "recordings", lambda: tmp)
     assert a.settings()["default_model"] == app.results.tag(app.asr.DEFAULT)
-    a._queue.set_options(device="intel", lang="kk")
+    a._queue.set_options(asr="gigaam-ml-v2", device="intel", lang="kk")
     assert a.set_default_model("whisper-medium")["default_model"] == "whisper-medium"
     o = a._queue.opts
     assert (o.asr, o.model, o.device, o.lang) == ("whisper", "medium", "cpu", "kk")  # Whisper не умеет Intel
@@ -193,28 +193,49 @@ def test_intel_without_openvino_can_be_chosen_but_start_sends_to_settings(api, m
     monkeypatch.setattr(devices, "_windows_adapters", lambda: ["AMD Radeon RX 7600"])
     assert devices.intel_gpu().setup == ""  # видеокарты Intel нет – ставить нечего
     a._downloading, a._dl_lock = "", app.threading.Lock()
-    a._queue.set_options(device="intel")
-    monkeypatch.setattr(app, "openvino_installed", lambda: False)
+    a._queue.set_options(device="intel", speakers=False)
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    from asr import ovruntime
+
+    monkeypatch.setattr(ovruntime, "installed", lambda d: False)
     assert "OpenVINO" in a.start() and not a._worker.busy
+    assert [x["field"] for x in a.snapshot()["missing"]] == ["device"]  # GigaAM на видеокарте докачает сборку сама
 
 
-def test_speakers_without_role_models_start_sends_to_settings(api, monkeypatch):
+def test_missing_downloads_block_start_and_are_listed_for_the_window(api, monkeypatch):
     a, tmp = api
     a._downloading, a._dl_lock = "", app.threading.Lock()
     monkeypatch.setattr(app.places, "models", lambda: tmp)
     a._queue.set_options(speakers=True, device="cpu", asr="gigaam-v4-rnnt", model=None)
     snap = a.snapshot()
-    assert snap["model_ready"] is False and snap["roles_ready"] is False
-    assert "Скачайте модель GigaAM v4 RNN-T" in a.start()  # сначала модель распознавания
-    a._queue.set_options(device="intel")
-    assert app.model_downloaded(a._queue.opts)  # GigaAM на видеокарте докачивает свою сборку сам
-    a._queue.set_options(device="cpu")
-    monkeypatch.setattr(app, "model_downloaded", lambda o: True)
-    assert a.snapshot()["roles_ready"] is False
-    assert "разметки голоса" in a.start() and not a._worker.busy
+    assert snap["model_key"] == "gigaam-v4-rnnt"
+    assert [(x["key"], x["field"]) for x in snap["missing"]] == [("gigaam-v4-rnnt", "model"), ("roles", "speakers")]
+    assert a.start() == "Скачайте модель GigaAM v4 RNN-T, модели разметки голоса: Настройки → Модели"
+    assert not a._worker.busy
+    monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: key != "roles")
+    assert "разметки голоса" in a.start()
     a._queue.set_options(speakers=False)
     monkeypatch.setattr(a._worker, "start", lambda: True)
-    assert a.start() == ""
+    assert a.snapshot()["missing"] == [] and a.start() == ""
+    monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: False)
+    a._queue.set_options(asr="whisper", model="tiny")  # не из окна: скачать там негде, скачает запуск
+    assert a.snapshot()["missing"] == []
+    a._queue.opts.asr = "gigaam-v3"  # старое имя в queue.json: окно всё равно рисуется
+    assert a.snapshot()["model_key"] == ""
+
+
+def test_choose_model_fits_device_and_language(api):
+    a, tmp = api
+    a._queue.set_options(asr="gigaam-v4-rnnt", model=None, device="intel", lang="ru")  # язык v4 – «Автоматически»
+    assert a.choose_model("whisper-small") == ""
+    o = a._queue.opts
+    assert (o.asr, o.model, o.device, o.lang) == ("whisper", "small", "cpu", "auto")  # Whisper не на Intel
+    a._queue.set_options(lang="ja")
+    a.choose_model("gigaam-ml-v2")
+    assert a._queue.opts.lang == "auto"  # японского нет – первый язык модели
+    a.choose_model("gigaam-v4-ctc")
+    assert (a._queue.opts.asr, a._queue.opts.lang) == ("gigaam-v4-ctc", "auto")
+    assert a.choose_model("whisper-tiny") == "Нет такой модели"  # только командной строкой
 
 
 def test_openvino_row_only_with_intel_graphics(api, monkeypatch):

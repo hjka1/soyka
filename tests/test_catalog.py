@@ -10,13 +10,13 @@ import catalog  # noqa: E402
 from asr import gigaam  # noqa: E402
 
 
-def test_every_window_model_has_a_known_tag_and_speed():
-    import estimate
+def test_every_model_has_a_known_tag_and_speed():
     import results
 
     for m in catalog.MODELS:
         assert results.tag(m.asr, m.size) == m.key
-        assert m.key in estimate.SPEED
+        assert catalog.speed(m.key) == m.speed > 0
+    assert "whisper-tiny" not in [m.key for m in catalog.window_models()]
 
 
 def test_gigaam_downloaded_only_with_all_cpu_files(tmp_path):

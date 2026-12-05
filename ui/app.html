@@ -473,9 +473,13 @@ function renderEstimate() {   // итог внизу – только когда
 }
 
 // ---------------------------------------------------------------- общие настройки
-function curModel() {
-  const o = snap.options;
-  return info.models.find(m => m.asr === o.asr && (m.asr !== "whisper" || (o.model || "medium") === m.model)) || info.models[0];
+function curModel() { return info.models.find(m => m.key === snap.model_key) || info.models[0]; }
+// чего не хватает для запуска (catalog.missing): подсказка у своего поля со ссылкой в настройки
+function need(field) { return (snap.missing || []).find(x => x.field === field && x.key !== downloading); }
+function needHtml(x) { return `Нужно скачать ${esc(x.what)} <button class="link" data-go="row-${x.key}">Перейти в настройки</button>`; }
+function setNote(el, html, warn) {   // innerHTML – только если изменился: перестройка сбивает нажатие на ссылку
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+  el.classList.toggle("warn", warn);
 }
 function renderOptions() {
   if (!snap) return;
@@ -485,32 +489,20 @@ function renderOptions() {
   $("prosodyBox").style.opacity = o.speakers ? "" : ".45";
   if (info) { $("threads").value = String(o.threads); threadsNote(); }
   $("threshold").value = o.threshold; $("voiceSim").value = o.voice_sim;
-  // спикеры без моделей разметки: как с OpenVINO; пока они качаются – молчать
-  const noRoles = o.speakers && snap.roles_ready === false && downloading !== "roles";
-  const note = busy ? "Меняются, когда очередь стоит"
-    : noRoles ? `Нужно скачать модели разметки голоса <button class="link" id="goRoles">Перейти в настройки</button>` : "";
-  if ($("optsNote")._html !== note) { $("optsNote").innerHTML = note; $("optsNote")._html = note; }   // не сбивать нажатие
-  $("optsNote").classList.toggle("warn", !busy && noRoles);
-  if ($("goRoles")) $("goRoles").onclick = () => goSettings("row-roles");
+  const roles = need("speakers");
+  setNote($("optsNote"), busy ? "Меняются, когда очередь стоит" : roles ? needHtml(roles) : "", !busy && !!roles);
   if (!info) { $("model").disabled = $("device").disabled = $("lang").disabled = true; $("modelNote").innerHTML = `<span class="loading">Проверяю устройства…</span>`; $("modelNote")._html = null; return; }
   const m = curModel();
   fill($("model"), info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join(""));
   $("model").value = m.key; $("model").disabled = busy;
-  const noModel = snap.model_ready === false && downloading !== m.key;   // как с моделями разметки
-  const mnote = noModel ? `Нужно скачать модель <button class="link" id="goModel">Перейти в настройки</button>` : "";
-  if ($("modelNote")._html !== mnote) { $("modelNote").innerHTML = mnote; $("modelNote")._html = mnote; }
-  $("modelNote").classList.toggle("warn", noModel);
-  if ($("goModel")) $("goModel").onclick = () => goSettings("row-" + m.key);
+  const nm = need("model");
+  setNote($("modelNote"), nm ? needHtml(nm) : "", !!nm);
   const threads = o.threads || info.cpu_threads;   // «Потоков процессора» в настройках; 0 – авто
   fill($("device"), m.devices.map(d => `<option value="${d.key}" ${d.ok || d.setup ? "" : "disabled"}>${esc(d.title)}${
     d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : ""}</option>`).join(""));
   $("device").value = o.device; $("device").disabled = busy;
-  const dev = m.devices.find(d => d.key === o.device);
-  const setup = dev && dev.setup === "openvino";   // видеокарта Intel есть, OpenVINO нет: выбрать можно
-  $("deviceNote").innerHTML = setup ? `Нужно скачать OpenVINO <button class="link" id="goSetup">Перейти в настройки</button>`
-    : esc(dev && dev.note ? dev.note : "");
-  $("deviceNote").classList.toggle("warn", !!(dev && (dev.note || setup)));
-  if (setup) $("goSetup").onclick = () => goSettings("row-openvino");
+  const dev = m.devices.find(d => d.key === o.device), nd = need("device");   // видеокарта Intel без OpenVINO
+  setNote($("deviceNote"), nd ? needHtml(nd) : esc(dev && dev.note ? dev.note : ""), !!(nd || (dev && dev.note)));
   const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
   fill($("lang"), langs.map(c => `<option value="${c}">${esc(LANG_NAMES[c] || c)}</option>`).join(""));
   $("lang").value = langs.includes(o.lang) ? o.lang : langs[0];   // GigaAM v4: только «Автоматически»
@@ -548,13 +540,11 @@ function renderDefaultModel(key) {
   fill($("defModel"), info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join(""));
   if (key) $("defModel").value = key;
 }
-$("model").onchange = () => {
-  const m = info.models.find(x => x.key === $("model").value);
-  const dev = m.devices.find(d => d.key === snap.options.device && (d.ok || d.setup)) ? snap.options.device : "cpu";
-  const cur = $("lang").value || snap.options.lang;   // что видно в списке (у GigaAM v4 – «Автоматически»)
-  const lang = !m.languages || m.languages.includes(cur) ? cur : m.languages[0];
-  setOptions({asr: m.asr, model: m.model, device: dev, lang});
-};
+// устройство и язык под модель подбирает catalog.fit_options – то же правило, что у модели по умолчанию
+$("model").onchange = async () => { toast(await api.choose_model($("model").value)); refresh(); };
+document.querySelector(".side").addEventListener("click", e => {   // «Перейти в настройки» у подсказок
+  const b = e.target.closest("[data-go]"); if (b) goSettings(b.dataset.go);
+});
 $("device").onchange = () => setOptions({device: $("device").value});
 $("lang").onchange = () => setOptions({lang: $("lang").value});
 $("roles").onchange = () => setOptions({speakers: $("roles").checked});

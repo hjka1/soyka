@@ -166,7 +166,7 @@ class Api:
 
                 seen, models = {}, []
                 titles = {"cpu": "Процессор", **devices.gpu_titles()}
-                for m in catalog.MODELS:
+                for m in catalog.window_models():
                     cls = asr.backend_class(m.asr)
                     dk = (cls.devices, cls.cuda_runtime)
                     if dk not in seen:
@@ -179,7 +179,18 @@ class Api:
             return self._info
 
     def snapshot(self) -> dict:
-        return {**self._worker.snapshot(), "roles_ready": roles_downloaded(), "model_ready": model_downloaded(self._queue.opts)}
+        """Очередь для окна, ключ её модели и чего не хватает для запуска (окно скажет, что скачать)."""
+        try:
+            key = catalog.key_of(self._queue.opts)
+        except SaysoError:  # неизвестная модель в настройках: окно покажет первую, ошибку скажет очередь
+            key = ""
+        return {**self._worker.snapshot(), "model_key": key, "missing": self._missing()}
+
+    def _missing(self) -> list[dict]:
+        try:
+            return catalog.missing(self._queue.opts, places.models())
+        except (SaysoError, OSError):  # испорченные настройки, недоступный диск: скажет сам запуск
+            return []
 
     def people(self) -> list[dict]:
         return [{"name": n, "n": k} for n, k in speakers.list_profiles()]
@@ -193,8 +204,8 @@ class Api:
 
     # ---------------------------------------------------------------- модель по умолчанию
     def _default_key(self) -> str:
-        """Ключ из catalog.MODELS: из настроек, а если там пусто или не из списка – встроенная модель."""
-        keys = [m.key for m in catalog.MODELS]
+        """Ключ модели окна: из настроек, а если там пусто или не из списка – встроенная модель."""
+        keys = [m.key for m in catalog.window_models()]
         try:
             key = places.default_model()
         except SaysoError:
@@ -207,17 +218,27 @@ class Api:
         if self._worker.busy or any(r["state"] in ("paused", "unknown") for r in self._worker.snapshot()["items"]):
             return False
         key = self._default_key()
-        m = catalog.get(key)
-        cls, o = asr.backend_class(m.asr), self._queue.opts
-        self._queue.set_options(
-            asr=m.asr, model=m.size, device=o.device if o.device in cls.devices else "cpu",
-            lang="auto" if cls.language_free else o.lang if cls.languages is None or o.lang in cls.languages
-            else cls.languages[0])  # как в окне при смене модели
+        self._queue.set_options(**catalog.fit_options(key, self._queue.opts, self._usable(key)))
         return True
+
+    def _usable(self, key: str) -> list[str] | None:
+        """Устройства модели, которые можно выбрать на этой машине; None – ещё не проверены."""
+        info = self._info
+        m = next((m for m in info["models"] if m["key"] == key), None) if info else None
+        return [d["key"] for d in m["devices"] if d["ok"] or d["setup"]] if m else None
+
+    def choose_model(self, key: str) -> str:
+        """Модель для очереди из списка справа: устройство и язык подбираются под неё (catalog.fit_options)."""
+        if self._worker.busy:
+            return "Настройки меняются, когда очередь стоит"
+        if key not in [m.key for m in catalog.window_models()]:
+            return "Нет такой модели"
+        self._queue.set_options(**catalog.fit_options(key, self._queue.opts, self._usable(key)))
+        return ""
 
     def set_default_model(self, key: str) -> dict:
         """Сохранить и сразу поставить очереди, если она стоит и никто не ждёт продолжения на паузе."""
-        if key not in [m.key for m in catalog.MODELS]:
+        if key not in [m.key for m in catalog.window_models()]:
             return {"error": "Нет такой модели"}
         places.save_settings(default_model=key)
         later = not self._use_default_model()
@@ -294,13 +315,9 @@ class Api:
         with self._dl_lock:
             if self._downloading:
                 return "Дождитесь, пока скачается модель"
-            o = self._queue.opts
-            if not model_downloaded(o):
-                return f"Скачайте модель {catalog.get(results.tag(o.asr, o.model)).title}: Настройки → Модели"
-            if self._queue.opts.device == "intel" and not openvino_installed():
-                return "Для видеокарты Intel скачайте OpenVINO: Настройки → Модели"
-            if self._queue.opts.speakers and not roles_downloaded():
-                return "Для спикеров скачайте модели разметки голоса: Настройки → Модели"
+            need = self._missing()
+            if need:
+                return f"Скачайте {', '.join(x['title'] for x in need)}: Настройки → Модели"
             return "" if self._worker.start() else "Очередь уже идёт"
 
     def pause(self) -> None:
@@ -560,32 +577,6 @@ def _device(d, titles: dict[str, str]) -> dict:
     чтобы заработало (видеокарта Intel без OpenVINO: выбрать можно, окно отправит в настройки)."""
     return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else "",
             "setup": d.setup}
-
-
-def model_downloaded(o) -> bool:
-    """Скачана ли модель распознавания очереди. GigaAM на видеокарте берёт свою сборку и докачивает её
-    сама при запуске (кнопка в настройках качает сборку для процессора) – тут не мешаем."""
-    try:
-        key = results.tag(o.asr, o.model)
-        if o.device != "cpu" and o.asr != "whisper":
-            return True
-        return catalog.downloaded(key, places.models())
-    except (SaysoError, OSError, KeyError):  # модели нет в каталоге или настройки испорчены: решит запуск
-        return True
-
-
-def roles_downloaded() -> bool:
-    try:
-        return catalog.downloaded(catalog.ROLES, places.models())
-    except (SaysoError, OSError):  # испорченные настройки, недоступный диск: очередь всё равно рисуется
-        return False
-
-
-def openvino_installed() -> bool:
-    try:
-        return catalog.downloaded(catalog.OPENVINO, places.models())
-    except SaysoError:
-        return False
 
 
 def _open(p: Path) -> str:

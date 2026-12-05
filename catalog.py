@@ -1,7 +1,12 @@
-"""Модели в окне: список для выбора, что скачано и сколько весит, «Скачать» и «Удалить».
+"""Каталог моделей: всё, что программа знает о модели, кроме самого распознавания (оно в asr/).
 
-Сами модели по-прежнему скачиваются при первой нужде (asr/, speakers.py); здесь – то же самое
-заранее, по кнопке в настройках, и удаление папки модели, чтобы освободить место.
+- Карточка модели (Model): ключ, название, сколько качать, скорость относительно GigaAM v4 RNN-T
+  (оценка времени, estimate.py), показывать ли в окне. Языки и устройства – у класса модели в asr/.
+- fit_options: настройки очереди под выбранную модель (устройство, язык) – одно правило для окна
+  и для модели по умолчанию.
+- missing: чего не хватает для запуска при этих настройках (модель, OpenVINO, модели разметки
+  голоса) – «Старт» не идёт, окно показывает, что скачать.
+- Настройки → Модели: что скачано и сколько весит, «Скачать» и «Удалить» (rows, fetch, delete).
 """
 from __future__ import annotations
 
@@ -9,8 +14,10 @@ import os
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Iterable
 
 import asr
+from errors import SaysoError
 
 
 @dataclass(frozen=True)
@@ -20,16 +27,22 @@ class Model:
     size: str | None  # размер Whisper
     title: str
     mb: int  # сколько скачивать для процессора, МБ (десятичные, как на Hugging Face)
+    speed: float  # время текста относительно GigaAM v4 RNN-T на том же устройстве (оценка времени)
+    window: bool = True  # в окне; tiny и base – только командной строкой
 
 
+# скорость: 7 минут встречи, процессор, 8 потоков – RNN-T 84 с, CTC 94, ml-v2 172, Whisper medium 782;
+# остальные размеры Whisper не мерили – прикидка по числу слоёв
 MODELS = [
-    Model("gigaam-v4-rnnt", "gigaam-v4-rnnt", None, "GigaAM v4 RNN-T", 255),
-    Model("gigaam-v4-ctc", "gigaam-v4-ctc", None, "GigaAM v4 CTC", 243),
-    Model("gigaam-ml-v2", "gigaam-ml-v2", None, "GigaAM Multilingual-v2", 811),
-    Model("whisper-small", "whisper", "small", "Whisper small", 484),
-    Model("whisper-medium", "whisper", "medium", "Whisper medium", 1530),
-    Model("whisper-large-v3-turbo", "whisper", "large-v3-turbo", "Whisper large-v3-turbo", 1620),
-    Model("whisper-large-v3", "whisper", "large-v3", "Whisper large-v3", 3090),
+    Model("gigaam-v4-rnnt", "gigaam-v4-rnnt", None, "GigaAM v4 RNN-T", 255, 1.0),
+    Model("gigaam-v4-ctc", "gigaam-v4-ctc", None, "GigaAM v4 CTC", 243, 1.12),
+    Model("gigaam-ml-v2", "gigaam-ml-v2", None, "GigaAM Multilingual-v2", 811, 2.05),
+    Model("whisper-small", "whisper", "small", "Whisper small", 484, 3.5),
+    Model("whisper-medium", "whisper", "medium", "Whisper medium", 1530, 9.3),
+    Model("whisper-large-v3-turbo", "whisper", "large-v3-turbo", "Whisper large-v3-turbo", 1620, 12.0),
+    Model("whisper-large-v3", "whisper", "large-v3", "Whisper large-v3", 3090, 18.0),
+    Model("whisper-tiny", "whisper", "tiny", "Whisper tiny", 75, 1.0, window=False),
+    Model("whisper-base", "whisper", "base", "Whisper base", 145, 1.5, window=False),
 ]
 ROLES = "roles"  # модели разметки голосов (спикеры): сегментация и голосовые отпечатки
 ROLES_TITLE = "pyannote segmentation 3.0 и TitaNet-small"  # кто когда говорит; голосовой отпечаток
@@ -43,6 +56,61 @@ def get(key: str) -> Model:
         if m.key == key:
             return m
     raise KeyError(key)
+
+
+def window_models() -> list[Model]:
+    return [m for m in MODELS if m.window]
+
+
+def speed(key: str) -> float | None:
+    """Скорость модели относительно GigaAM v4 RNN-T; None – модели нет в каталоге."""
+    m = next((m for m in MODELS if m.key == key), None)
+    return m.speed if m else None
+
+
+def key_of(opts) -> str:
+    """Ключ модели очереди (asr и размер Whisper из настроек)."""
+    import results
+
+    return results.tag(opts.asr, opts.model)
+
+
+def fit_options(key: str, opts, usable: Iterable[str] | None = None) -> dict:
+    """Настройки очереди под модель key. Устройство – прежнее, если модель на нём работает (и, когда
+    известно, usable – оно есть на этой машине или его можно доставить), иначе процессор. Язык –
+    «Автоматически» у моделей, которым язык не задаётся; прежний, если модель его знает; иначе её
+    первый. Прежний язык модели без языка – тоже «Автоматически» (его и видно в окне)."""
+    m = get(key)
+    cls = asr.backend_class(m.asr)
+    devices = [d for d in cls.devices if usable is None or d in usable]
+    try:
+        was_free = asr.backend_class(opts.asr).language_free
+    except SaysoError:
+        was_free = False
+    cur = "auto" if was_free else opts.lang
+    lang = "auto" if cls.language_free else cur if cls.languages is None or cur in cls.languages else cls.languages[0]
+    return {"asr": m.asr, "model": m.size, "device": opts.device if opts.device in devices else "cpu", "lang": lang}
+
+
+def missing(opts, models_dir: Path) -> list[dict]:
+    """Чего не хватает, чтобы начать: [{key – строка в Настройки → Модели, field – где в окне сказать
+    (model, device, speakers), what – что скачать, title – то же для сообщения «Старт»}]."""
+    out = []
+    key = key_of(opts)
+    m = next((m for m in MODELS if m.key == key), None)
+    # GigaAM на видеокарте берёт свою сборку и докачивает её сама при запуске (кнопка качает сборку
+    # для процессора); Whisper один на все устройства. Модель не из окна (Whisper tiny, base) скачать
+    # в окне негде – её скачает сам запуск
+    if m and m.window and (opts.device == "cpu" or m.asr == "whisper") and not downloaded(key, models_dir):
+        out.append({"key": key, "field": "model", "what": "модель", "title": f"модель {m.title}"})
+    if opts.device == "intel":
+        from asr import ovruntime
+
+        if not ovruntime.installed(models_dir):
+            out.append({"key": OPENVINO, "field": "device", "what": "OpenVINO", "title": "OpenVINO"})
+    if opts.speakers and not downloaded(ROLES, models_dir):
+        out.append({"key": ROLES, "field": "speakers", "what": "модели разметки голоса", "title": "модели разметки голоса"})
+    return out
 
 
 def _role_files(models_dir: Path) -> list[Path]:
@@ -99,7 +167,7 @@ def rows(models_dir: Path, intel: bool = False) -> list[dict]:
         return {"key": key, "title": title, "group": group, "downloaded": have, "present": have or on_disk > 0,
                 "mb": on_disk if have or on_disk else mb}
 
-    out = [row(m.key, m.title, m.mb, "asr") for m in MODELS]
+    out = [row(m.key, m.title, m.mb, "asr") for m in window_models()]
     if intel:  # есть видеокарта Intel: OpenVINO для неё (стоящий в окружении – «скачан», удалять нечего)
         from asr import ovruntime
 
