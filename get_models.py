@@ -1,6 +1,7 @@
 """Скачать модели заранее, например перед работой без интернета. Сами по себе они скачиваются при
 первой нужде; здесь – то же самое разом: модели ролей (47 МБ) и детектор речи (0,6 МБ), а с
-ключом --asr ещё и модель распознавания. Папка – models\\ программы (places.py).
+ключом --asr ещё и модель распознавания, с --device intel – и OpenVINO (87 МБ), если его нет.
+Папка – models\\ программы (places.py).
 
     get_models.bat
     get_models.bat --asr gigaam-v4-rnnt
@@ -26,6 +27,10 @@ def main() -> int:
     speakers.seg_model(d)
     speakers.emb_model(d)
     chunks.vad_model(d)
+    if args.device == "intel":
+        from asr import ovruntime
+        if not ovruntime.installed(d):
+            ovruntime.fetch(d)
     if args.asr:
         asr.create(args.asr, device=args.device, models_dir=d)  # загрузка модели скачивает её файлы
     print("Готово: модели на месте")

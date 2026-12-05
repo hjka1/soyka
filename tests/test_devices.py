@@ -15,6 +15,11 @@ def test_cpu_threads_hybrid_takes_fast_core_threads():
     assert devices.cpu_threads([(1, 2)] * 4 + [(0, 1)] * 8) == 8
 
 
+def test_cpu_hybrid_only_with_two_core_classes():
+    assert devices.cpu_hybrid([(1, 2)] * 4 + [(0, 1)] * 8)
+    assert not devices.cpu_hybrid([(0, 2)] * 8) and not devices.cpu_hybrid([])
+
+
 def test_cpu_threads_plain_cpu_one_per_physical_core():
     assert devices.cpu_threads([(0, 2)] * 8) == 8  # Ryzen 7 5800H: 8 cores, 16 threads
     assert devices.cpu_threads([(0, 1)] * 4) == 4

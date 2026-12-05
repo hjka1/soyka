@@ -30,7 +30,8 @@ from typing import Callable
 import estimate
 import places
 import rename
-from pipeline import MEDIA_EXT, Job, Options, Runner, Stop
+import results
+from pipeline import MEDIA_EXT, Job, Options, Runner, Stop, text_complete
 
 QUEUE_VERSION = 1
 OPTION_KEYS = ("asr", "device", "model", "lang", "speakers", "prosody", "threads", "threshold", "voice_sim")
@@ -280,6 +281,17 @@ class _Events:
         self.file.fail(err)
 
 
+def recognized(recording: Path) -> list[str]:
+    """Метки моделей, у которых для записи есть законченный текст (для карточки: «распознано: …»)."""
+    if not recording.exists():
+        return []
+    try:
+        return [r.tag for r in results.find(recording.parent, recording.stem, results.TEXT)
+                if text_complete(r.path(results.TEXT))]
+    except (OSError, ValueError):
+        return []
+
+
 class Worker:
     """Распознаёт записи очереди по порядку в своём потоке. emit(событие) зовётся из этого потока."""
 
@@ -440,7 +452,7 @@ class Worker:
         out, total = [], 0.0
         for it in items:
             st = self.status(it, runner)
-            row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st}
+            row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st, "recognized": recognized(Path(it.path))}
             if st["state"] in ("queued", "paused") and it.duration:
                 done = st["pos"] / st["total"] if st["state"] == "paused" and st["total"] else 0.0
                 e = estimate.estimate(it.duration, runner.tag, o.device, o.speakers, it.clusters, done, runs)

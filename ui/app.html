@@ -99,8 +99,11 @@
 
     <section>
       <h2>Модели</h2>
+      <h3 class="group-head">Модели распознавания речи</h3>
       <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div></div></div>
-      <div id="models"></div>
+      <div id="models-asr"></div>
+      <h3 class="group-head next">Модели разметки голоса</h3>
+      <div id="models-roles"></div>
     </section>
 
     <section>
@@ -110,7 +113,7 @@
 
     <section>
       <h2>Дополнительно</h2>
-      <div class="srow"><div>Потоков процессора</div><div><select id="threads"><option value="0">Авто</option></select></div><div></div></div>
+      <div class="srow"><div>Потоков процессора</div><div><select id="threads"><option value="0">Авто</option></select> <span class="mute small warn-text" id="threadsNote"></span></div><div></div></div>
       <div class="srow"><div>Порог голосов</div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"> <span class="mute small">выше – меньше людей, если число участников «Авто»</span></div><div></div></div>
       <div class="srow"><div>Сходство с голосом</div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"> <span class="mute small">с какого сходства подписывать человека по имени</span></div><div></div></div>
     </section>
@@ -172,7 +175,7 @@ window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   await Promise.all([refresh(), loadPeople(), loadSettings(), loadModels(), loadRec()]);
   info = await api.info();   // проверка видеокарт – несколько секунд
-  renderThreads(); renderDefaultModel(); renderOptions();
+  renderThreads(); renderDefaultModel(); renderOptions(); render();   // названия моделей в карточках
 });
 
 async function refresh() {
@@ -224,7 +227,7 @@ function itemEl(it) {
       <div class="grip" title="Перетащите, чтобы поменять порядок" draggable="${it.state !== "running"}">⋮⋮</div>
       <div style="min-width:0">
         ${nameHtml(it)}
-        <div class="sub">${it.duration ? hms(it.duration) : "длина неизвестна"}</div>
+        <div class="sub">${it.duration ? hms(it.duration) : "длина неизвестна"}${recognizedText(it)}</div>
         <div class="who">${who}</div>
       </div>
       <div class="ppl ${roles ? "" : "off"}">
@@ -243,6 +246,12 @@ function itemEl(it) {
   return el;
 }
 
+function recognizedText(it) {   // на каких моделях запись уже распознана
+  const tags = it.recognized || [];
+  if (!tags.length) return "";
+  const title = t => ((info && info.models.find(m => m.key === t)) || {}).title || t;
+  return ` · распознано: ${esc(tags.map(title).join(", "))}`;
+}
 function statusHtml(it) {
   const s = it.state;
   if (s === "done") return `<span class="badge b-done">Готово</span>`;
@@ -451,7 +460,7 @@ function renderOptions() {
   $("roles").checked = o.speakers; $("prosody").checked = o.prosody && o.speakers;
   $("roles").disabled = busy; $("prosody").disabled = busy || !o.speakers;
   $("prosodyBox").style.opacity = o.speakers ? "" : ".45";
-  if (info) $("threads").value = String(o.threads);
+  if (info) { $("threads").value = String(o.threads); threadsNote(); }
   $("threshold").value = o.threshold; $("voiceSim").value = o.voice_sim;
   $("optsNote").textContent = busy ? "Меняются, когда очередь стоит" : "";
   if (!info) { $("model").disabled = $("device").disabled = $("lang").disabled = true; $("modelNote").innerHTML = `<span class="loading">Проверяю устройства…</span>`; return; }
@@ -465,7 +474,7 @@ function renderOptions() {
   $("device").value = o.device; $("device").disabled = busy;
   const dev = m.devices.find(d => d.key === o.device);
   const setup = dev && dev.setup === "openvino";   // видеокарта Intel есть, OpenVINO нет: выбрать можно
-  $("deviceNote").innerHTML = setup ? `Нужно установить OpenVINO <button class="link" id="goSetup">Перейти в настройки</button>`
+  $("deviceNote").innerHTML = setup ? `Нужно скачать OpenVINO <button class="link" id="goSetup">Перейти в настройки</button>`
     : esc(dev && dev.note ? dev.note : "");
   $("deviceNote").classList.toggle("warn", !!(dev && (dev.note || setup)));
   if (setup) $("goSetup").onclick = async () => {
@@ -492,6 +501,11 @@ function renderThreads() {   // авто – сколько выбрал бы с
   $("threads").innerHTML = `<option value="0">Авто – ${info.cpu_threads}</option>` +
     n.sort((a, b) => a - b).map(v => `<option value="${v}">${v}</option>`).join("");
   if (snap) $("threads").value = String(snap.options.threads);
+  threadsNote();
+}
+function threadsNote() {
+  const more = info && info.cpu_hybrid && +$("threads").value > info.cpu_threads;   // auto = потоки производительных ядер
+  $("threadsNote").textContent = more ? "При задействовании энергоэффективных ядер распознавание может значительно замедлиться" : "";
 }
 function renderDefaultModel(key) {
   if (!info) return;
@@ -509,7 +523,7 @@ $("device").onchange = () => setOptions({device: $("device").value});
 $("lang").onchange = () => setOptions({lang: $("lang").value});
 $("roles").onchange = () => setOptions({speakers: $("roles").checked});
 $("prosody").onchange = () => setOptions({prosody: $("prosody").checked});
-$("threads").onchange = () => setOptions({threads: +$("threads").value});
+$("threads").onchange = () => { threadsNote(); setOptions({threads: +$("threads").value}); };
 $("threshold").onchange = () => { const v = +$("threshold").value; if (v >= 0.5 && v <= 0.99) setOptions({threshold: v}); else refresh(); };
 $("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 && v <= 0.95) setOptions({voice_sim: v}); else refresh(); };
 
@@ -532,7 +546,8 @@ function renderRec() {
   $("clock").textContent = hms(rec.recording ? rec.sec : 0);
   const b = $("recBtn");
   b.classList.toggle("on", rec.recording);
-  b.textContent = recBusy ? "…" : rec.recording ? "Стоп" : "Запись";
+  b.textContent = recBusy ? (rec.recording ? "Сохранение" : "…") : rec.recording ? "Стоп" : "Запись";
+  b.classList.toggle("long", b.textContent.length > 6);
   b.disabled = recBusy || (none && !rec.recording);
 }
 async function loadRec() { rec = await api.rec_info(); renderRec(); }
@@ -558,7 +573,6 @@ $("recBtn").onclick = async () => {
       recTimer = setInterval(pollRec, 100);
     } else {
       clearInterval(recTimer); recTimer = null;
-      $("recBtn").textContent = "Сохраняю…";
       const r = await api.rec_stop($("autoQueue").checked);
       if (r.error) toast(r.error);
       else {
@@ -574,42 +588,34 @@ $("recBtn").onclick = async () => {
 
 // ---------------------------------------------------------------- настройки программы: модели
 let modelRows = [], downloading = "";
-const MODEL_GROUPS = {asr: "Модели распознавания речи", roles: "Модели разметки голоса"};
 async function loadModels() {
   const r = await api.models();
   if (r.error) return toast(r.error);
   modelRows = r.rows; downloading = r.downloading; renderModels();
 }
 const sizeText = mb => mb >= 1000 ? `${(mb / 1000).toFixed(1).replace(".", ",")} ГБ` : `${mb} МБ`;
+function modelRow(r) {
+  const [yes, part, no] = r.tool ? ["Скачан", "Скачан не весь", "Не скачан"] : ["Скачана", "Скачана не вся", "Не скачана"];
+  const state = r.key === downloading ? esc(consoleText || "Скачивается…")
+    : r.pending ? "Удалится при следующем запуске" : r.cache ? sizeText(r.mb) : r.tool && r.downloaded && !r.present ? yes   // стоит в окружении: размер не наш
+    : `${r.downloaded ? yes : r.present ? part : no}, ${sizeText(r.mb)}`;
+  const btn = r.key === downloading || r.pending ? "" :
+    (r.downloaded ? "" : `<button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button> `) +
+    (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
+  return `<div class="srow" id="row-${r.key}"><div>${esc(r.title)}</div><div class="mute small">${state}</div><div>${btn}</div></div>`;
+}
 function renderModels() {
-  $("models").innerHTML = modelRows.map((r, i) => {
-    const state = r.key === downloading ? esc(consoleText || (r.tool ? "Устанавливается…" : "Скачивается…"))
-      : r.tool ? (r.downloaded ? "Установлен" : `Не установлен, ${sizeText(r.mb)}`)
-      : r.cache ? sizeText(r.mb) : `${r.downloaded ? "Скачана" : r.present ? "Скачана не вся" : "Не скачана"}, ${sizeText(r.mb)}`;
-    const btn = r.key === downloading ? "" : r.tool
-      ? (r.downloaded ? "" : `<button class="small" data-install ${downloading ? "disabled" : ""}>Установить</button>`)
-      : (r.downloaded ? "" : `<button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button> `) +
-        (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
-    const head = !i || r.group !== modelRows[i - 1].group
-      ? `<h3 class="group-head ${i ? "next" : ""}">${MODEL_GROUPS[r.group] || ""}</h3>` : "";
-    return `${head}<div class="srow" id="row-${r.key}"><div>${esc(r.title)}</div><div class="mute small">${state}</div><div>${btn}</div></div>`;
-  }).join("");
-  const inst = $("models").querySelector("[data-install]");
-  if (inst) inst.onclick = async () => {
-    downloading = "openvino"; consoleText = ""; renderModels();
-    const msg = await api.install_openvino();
-    if (msg) { toast(msg); loadModels(); }
-  };
-  $("models").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
+  for (const g of ["asr", "roles"]) $("models-" + g).innerHTML = modelRows.filter(r => r.group === g).map(modelRow).join("");
+  $("t-settings").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
     downloading = b.dataset.get; consoleText = ""; renderModels();   // до вызова: конец может прийти раньше ответа
     const msg = await api.download_model(b.dataset.get);
     if (msg) { toast(msg); loadModels(); }
   });
-  $("models").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
+  $("t-settings").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const r = modelRows.find(x => x.key === b.dataset.del);
     if (!confirm(`Удалить «${r.title}» (${sizeText(r.mb)})? ${r.cache ? "При следующем запуске на видеокарте они подготовятся заново." : "Понадобится – скачается снова."}`)) return;
     const s = await api.delete_model(r.key);
-    if (s.error) toast(s.error); else { modelRows = s.rows; renderModels(); }
+    if (s.error) toast(s.error); else { modelRows = s.rows; renderModels(); if (s.message) toast(s.message); }
   });
 }
 

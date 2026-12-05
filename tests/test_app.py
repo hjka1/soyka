@@ -204,26 +204,12 @@ def test_openvino_row_only_with_intel_graphics(api, monkeypatch):
 
     a._downloading = ""
     monkeypatch.setattr(app.places, "models", lambda: tmp)
-    monkeypatch.setattr(app, "openvino_installed", lambda: False)
+    from asr import ovruntime
+
+    monkeypatch.setattr(ovruntime, "installed", lambda d: False)
     monkeypatch.setattr(devices, "_windows_adapters", lambda: ["Intel(R) Arc(TM) A770 Graphics"])  # и дискретная Arc
     rows = a.models()["rows"]
     keys = [r["key"] for r in rows]
     assert keys.index("openvino") == keys.index("whisper-large-v3") + 1 and not rows[keys.index("openvino")]["downloaded"]
     monkeypatch.setattr(devices, "_windows_adapters", lambda: ["AMD Radeon(TM) Graphics"])
     assert "openvino" not in [r["key"] for r in a.models()["rows"]]
-
-
-def test_pip_refused_when_it_would_replace_loaded_packages(monkeypatch, tmp_path):
-    import json as _json
-
-    report = {"install": [{"metadata": {"name": "openvino"}}, {"metadata": {"name": "numpy"}},
-                          {"metadata": {"name": "openvino-telemetry"}}]}
-
-    class R:
-        returncode, stdout, stderr = 0, _json.dumps(report), ""
-
-    monkeypatch.setattr(app.subprocess, "run", lambda *a, **k: R())
-    assert app._pip_would_touch_loaded(["pip"], tmp_path / "r.txt") == ["numpy"]  # numpy загружен, openvino – нет
-    report["install"] = report["install"][::2]
-    R.stdout = _json.dumps(report)
-    assert app._pip_would_touch_loaded(["pip"], tmp_path / "r.txt") == []

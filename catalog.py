@@ -36,9 +36,10 @@ MODELS = [
           "Самая точная Whisper, вдвое медленнее medium; лучше с видеокартой NVIDIA", 3090),
 ]
 ROLES = "roles"  # модели разметки голосов (спикеры): сегментация и голосовые отпечатки
-ROLES_TITLE = "Разметка голосов: pyannote segmentation 3.0 и TitaNet-small"  # кто когда говорит; голосовой отпечаток
+ROLES_TITLE = "pyannote segmentation 3.0 и TitaNet-small"  # кто когда говорит; голосовой отпечаток
 ROLES_MB = 44
 OV_CACHE = "openvino-cache"  # подготовленные для видеокарты Intel модели: удалить можно, соберутся заново
+OPENVINO = "openvino"  # сам OpenVINO (asr/ovruntime.py): скачивается, как модель
 
 
 def get(key: str) -> Model:
@@ -56,6 +57,10 @@ def _role_files(models_dir: Path) -> list[Path]:
 
 
 def folder(key: str, models_dir: Path) -> Path:
+    if key == OPENVINO:
+        from asr import ovruntime
+
+        return ovruntime.folder(models_dir)
     if key == ROLES:
         return models_dir / "diar"
     if key == OV_CACHE:
@@ -65,6 +70,10 @@ def folder(key: str, models_dir: Path) -> Path:
 
 
 def downloaded(key: str, models_dir: Path) -> bool:
+    if key == OPENVINO:
+        from asr import ovruntime
+
+        return ovruntime.installed(models_dir)
     if key == ROLES:
         return all(p.exists() for p in _role_files(models_dir))
     if key == OV_CACHE:
@@ -85,7 +94,7 @@ def disk_mb(path: Path) -> int:
     return round(total / 10 ** 6)
 
 
-def rows(models_dir: Path) -> list[dict]:
+def rows(models_dir: Path, intel: bool = False) -> list[dict]:
     """Для настроек: скачана ли (для процессора), есть ли что удалить (хоть что-то в папке модели – например,
     только вариант для видеокарты) и сколько весит (на диске, а если пусто – сколько качать)."""
     def row(key: str, title: str, mb: int, group: str) -> dict:
@@ -95,6 +104,14 @@ def rows(models_dir: Path) -> list[dict]:
                 "mb": on_disk if have or on_disk else mb}
 
     out = [row(m.key, m.title, m.mb, "asr") for m in MODELS]
+    if intel:  # есть видеокарта Intel: OpenVINO для неё (стоящий в окружении – «скачан», удалять нечего)
+        from asr import ovruntime
+
+        mine = ovruntime.downloaded(models_dir)
+        out.append({"key": OPENVINO, "title": "OpenVINO", "group": "asr", "tool": True,
+                    "downloaded": ovruntime.installed(models_dir), "present": mine,
+                    "pending": ovruntime.pending(models_dir),
+                    "mb": disk_mb(ovruntime.folder(models_dir)) if mine else ovruntime.MB})
     cache = models_dir / OV_CACHE
     if cache.exists():
         out.append({"key": OV_CACHE, "title": "Кэш OpenVINO", "group": "asr",
@@ -104,6 +121,11 @@ def rows(models_dir: Path) -> list[dict]:
 
 
 def fetch(key: str, models_dir: Path) -> None:
+    if key == OPENVINO:
+        from asr import ovruntime
+
+        ovruntime.fetch(models_dir)
+        return
     if key == ROLES:
         import speakers
 
@@ -114,8 +136,13 @@ def fetch(key: str, models_dir: Path) -> None:
     asr.backend_class(m.asr).fetch_files(models_dir, m.size)
 
 
-def delete(key: str, models_dir: Path) -> None:
-    """Удалить папку модели. Только из папки моделей: чужое по ошибке не тронуть."""
+def delete(key: str, models_dir: Path) -> str | None:
+    """Удалить папку модели. Только из папки моделей: чужое по ошибке не тронуть.
+    Строка – удаление отложено (OpenVINO, загруженный программой), что сказать об этом."""
+    if key == OPENVINO:
+        from asr import ovruntime
+
+        return ovruntime.delete(models_dir)
     d = folder(key, models_dir).resolve()
     if models_dir.resolve() not in d.parents:
         raise ValueError(f"{d} не в папке моделей")

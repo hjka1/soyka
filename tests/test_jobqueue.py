@@ -292,3 +292,16 @@ def test_damaged_queue_file_and_settings_do_not_break_the_window(env, tmp_path, 
     monkeypatch.setattr(jobqueue, "Runner", lambda *a, **k: (_ for _ in ()).throw(SystemExit("settings.json не читается")))
     snap = w2.snapshot()
     assert "settings.json" in snap["settings_error"] and snap["items"][0]["state"] == "unknown"
+
+
+def test_recognized_lists_models_with_finished_text(tmp_path):
+    import pipeline
+
+    rec = tmp_path / "встреча.m4a"
+    rec.write_bytes(b"x")
+    (tmp_path / "встреча.gigaam-v4-rnnt.txt").write_text("текст\n", encoding="utf-8")
+    (tmp_path / "встреча.whisper-medium.txt").write_text(f"текст\n{pipeline.STOP_MARK} 00:10\n", encoding="utf-8")
+    (tmp_path / "встреча.whisper-small.speakers.txt").write_text("роли\n", encoding="utf-8")  # роли без текста – не в счёт
+    (tmp_path / "встреча 2.gigaam-v4-ctc.txt").write_text("другая запись\n", encoding="utf-8")
+    assert jobqueue.recognized(rec) == ["gigaam-v4-rnnt"]
+    assert jobqueue.recognized(tmp_path / "нет.m4a") == []

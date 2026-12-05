@@ -171,9 +171,13 @@ def stages(with_speakers: bool, clusters: int = -1, with_prosody: bool = True) -
 
 def text_complete(path: Path) -> bool:
     """Есть .txt и распознавание не было прервано (последняя строка без пометки об остановке)."""
-    if not path.exists():
+    try:
+        with open(path, "rb") as f:  # только хвост: файл бывает большим, а окно спрашивает часто
+            f.seek(max(0, f.seek(0, 2) - 4096))
+            tail = f.read().decode("utf-8", errors="replace")
+    except OSError:
         return False
-    lines = path.read_text(encoding="utf-8").rstrip("\n").splitlines()
+    lines = tail.rstrip("\n").splitlines()
     return not (lines and lines[-1].startswith(STOP_MARK))
 
 

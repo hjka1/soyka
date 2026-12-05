@@ -89,20 +89,29 @@ def _physical_cores() -> int:
     return 0
 
 
+def _cores() -> list[tuple[int, int]]:
+    try:
+        return _windows_cores() if sys.platform == "win32" else []
+    except (OSError, AttributeError):
+        return []
+
+
+def cpu_hybrid(cores: list[tuple[int, int]] | None = None) -> bool:
+    """Есть ли энергоэффективные ядра (Intel 12-го поколения и новее; Windows помечает их классом ниже)."""
+    cores = _cores() if cores is None else cores
+    return len({e for e, _ in cores}) > 1
+
+
 def cpu_threads(cores: list[tuple[int, int]] | None = None) -> int:
     """Сколько потоков давать распознаванию. Все логические – не быстрее: на i5-13500H энкодер
     GigaAM на 16 потоках считал 13,8 с, на 8 – 7,6 с.
     Гибридный процессор: все потоки самых быстрых ядер (там E-ядра тормозят остальных).
     Обычный: по потоку на физическое ядро, второй поток ядра вычислениям почти не помогает."""
-    if cores is None:
-        try:
-            cores = _windows_cores() if sys.platform == "win32" else []
-        except (OSError, AttributeError):
-            cores = []
+    cores = _cores() if cores is None else cores
     if not cores:
         return _physical_cores() or min(8, os.cpu_count() or 8)
-    top = max(e for e, _ in cores)
-    if any(e != top for e, _ in cores):
+    if cpu_hybrid(cores):
+        top = max(e for e, _ in cores)
         return sum(n for e, n in cores if e == top)
     return len(cores)
 
@@ -145,11 +154,18 @@ def _windows_adapters() -> list[str]:
 
 
 def intel_gpu() -> Device:
+    from . import ovruntime
+    from .base import default_models
+
+    try:
+        ovruntime.activate(default_models())  # скачанный в models/openvino (окно: Настройки → Модели)
+    except SystemExit:
+        pass  # испорченный settings.json: остаётся OpenVINO из окружения, если он есть
     try:
         import openvino as ov
     except ImportError:
         adapters = _windows_adapters()
-        install = "venv\\Scripts\\pip install -r requirements-intel.txt (OpenVINO, около 250 МБ)"
+        install = "скачайте его в окне (Настройки → Модели) или get_models.bat --device intel (87 МБ)"
         if not adapters:  # не Windows или список не получен: про видеокарту ничего не известно
             why = f"не установлен OpenVINO: {install}"
         elif any("intel" in a.lower() for a in adapters):
@@ -157,12 +173,18 @@ def intel_gpu() -> Device:
         else:
             why = "видеокарты Intel нет"
         return Device(INTEL, TITLES[INTEL], False, why)
-    core = ov.Core()
-    for dev in core.available_devices:
-        if dev.startswith("GPU"):
-            name = core.get_property(dev, "FULL_DEVICE_NAME")
-            if "intel" in name.lower():
-                return Device(INTEL, TITLES[INTEL], True, name, INTEL_NOTE)
+    except Exception as e:  # noqa: BLE001 – скачанный повреждён или не грузятся его библиотеки
+        return Device(INTEL, TITLES[INTEL], False, f"OpenVINO не загрузился ({e}): удалите и скачайте его заново",
+                      setup="openvino")
+    try:
+        core = ov.Core()
+        for dev in core.available_devices:
+            if dev.startswith("GPU"):
+                name = core.get_property(dev, "FULL_DEVICE_NAME")
+                if "intel" in name.lower():
+                    return Device(INTEL, TITLES[INTEL], True, name, INTEL_NOTE)
+    except Exception as e:  # noqa: BLE001 – ошибка библиотеки, а не отсутствие устройства
+        return Device(INTEL, TITLES[INTEL], False, f"OpenVINO не смог опросить видеокарту: {e}")
     return Device(INTEL, TITLES[INTEL], False, "OpenVINO не видит видеокарту Intel: обновите её драйвер")
 
 
