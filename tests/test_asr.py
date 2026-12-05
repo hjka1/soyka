@@ -57,7 +57,7 @@ def test_apply_review_finds_json_of_any_model(tmp_path):
 
 def test_whisper_shift_moves_segment_and_words_to_record_time():
     from asr.base import Segment, Word
-    from asr.whisper import shift
+    from asr.base import shift
 
     seg = Segment(1.0, 2.0, "да нет", [Word(1.0, 1.4, " да"), Word(1.5, 2.0, " нет")])
     out = shift(seg, 30.0)

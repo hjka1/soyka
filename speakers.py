@@ -37,6 +37,13 @@ STAGE_PROSODY = "Интонация"
 STAGES = [STAGE_DIAR, STAGE_MERGE, STAGE_PROSODY]
 
 
+def stages(clusters: int = -1) -> list[str]:
+    """Этапы ролей: число людей известно – без уточнения голосов; один человек – и без разметки."""
+    if clusters == 1:
+        return [STAGE_PROSODY]
+    return [s for s in STAGES if clusters < 0 or s != STAGE_MERGE]
+
+
 def ts(s: float) -> str:
     m, s = divmod(int(s), 60)
     h, m = divmod(m, 60)
@@ -65,6 +72,7 @@ def span_embedding(ext, samples: np.ndarray, sr: int, spans: list[tuple[float, f
     for a, b in sorted(spans, key=lambda p: p[0] - p[1]):
         if b - a < 0.2:
             continue
+        b = min(b, a + EMB_MAX_SEC - acc + 1.0)  # один длинный отрезок тоже не длиннее предела TitaNet
         chunks.append(samples[int(a * sr): int(b * sr)])
         acc += b - a
         if acc > EMB_MAX_SEC:
@@ -389,7 +397,10 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
 
     samples, sr = sf.read(str(wav), dtype="float32")
     t0 = time.time()
-    segs = diarize(samples, sr, threads, clusters, threshold, progress=progress)
+    if clusters == 1:  # один человек: размечать голоса незачем, речь – его (отрезки по словам, без тишины)
+        segs = [{"start": t["start"], "end": t["end"], "spk": 0} for t in to_turns([{**w, "spk": 0} for w in words])]
+    else:
+        segs = diarize(samples, sr, threads, clusters, threshold, progress=progress)
     t_diar = time.time() - t0
     n = len({s["spk"] for s in segs})
     named = {}

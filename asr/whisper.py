@@ -9,9 +9,8 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Iterator
 
-from .base import MODELS, THREADS, Backend, Segment, Word
+from .base import THREADS, Backend, Segment, Word
 
 
 def convert(seg) -> Segment:
@@ -45,35 +44,18 @@ class WhisperBackend(Backend):
         self.whisper = WhisperModel(self.model, device=device, compute_type=compute, cpu_threads=threads,
                                     download_root=str(models_dir) if models_dir else None)
 
-    def transcribe(self, wav: Path, lang: str, words: bool) -> tuple[Iterator[Segment], float]:
-        import soundfile as sf
+    def start(self, lang: str | None = None) -> None:
+        self.language = lang  # без --lang язык определяется один раз, по первому куску
 
-        from . import chunks
-
-        samples, sr = sf.read(str(wav), dtype="float32")
-        if sr != chunks.SR:
-            raise ValueError(f"Ожидается 16 кГц, а в {wav} {sr} Гц")
-        total = len(samples) / sr
-        spans = chunks.group(chunks.speech_spans(samples, chunks.vad_model(self.models_dir or MODELS)), total)
-
-        def run() -> Iterator[Segment]:
-            language = lang
-            for lo, hi in spans:
-                segments, info = self.whisper.transcribe(
-                    samples[int(lo * sr):int(hi * sr)],
-                    language=language,
-                    beam_size=5,
-                    vad_filter=False,  # кусок уже вырезан по речи, см. начало файла
-                    condition_on_previous_text=False,  # меньше «зацикливаний»
-                    word_timestamps=words,
-                )
-                language = language or info.language  # язык определяется один раз, по первому куску
-                for seg in segments:
-                    yield shift(convert(seg), lo)
-
-        return run(), total
-
-
-def shift(seg: Segment, by: float) -> Segment:
-    """Время куска -> время записи."""
-    return Segment(seg.start + by, seg.end + by, seg.text, [Word(w.start + by, w.end + by, w.text) for w in seg.words])
+    def recognize(self, samples, lang: str, words: bool) -> list[Segment]:
+        segments, info = self.whisper.transcribe(
+            samples,
+            language=self.language,
+            beam_size=5,
+            vad_filter=False,  # кусок уже вырезан по речи, см. начало файла
+            condition_on_previous_text=False,  # меньше «зацикливаний»
+            word_timestamps=words,
+        )
+        out = [convert(seg) for seg in segments]
+        self.language = self.language or info.language
+        return out

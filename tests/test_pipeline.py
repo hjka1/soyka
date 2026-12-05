@@ -12,7 +12,7 @@ sys.path.insert(0, str(ROOT))
 import pipeline  # noqa: E402
 import rename_whisper_results as rename  # noqa: E402
 import results  # noqa: E402
-from asr.base import Segment, Word  # noqa: E402
+from asr.base import Chunk, Segment, Transcript, Word  # noqa: E402
 
 
 # ---------------------------------------------------------------- names
@@ -50,15 +50,19 @@ class Fake:
     name, model, device, label = "gigaam-v4-rnnt", None, "cpu", "gigaam-v4-rnnt"
 
     def __init__(self, segs, hook=None):
-        self.segs, self.hook = segs, hook
+        self.segs, self.hook, self.calls = segs, hook, []
 
-    def transcribe(self, wav, lang, words):
+    def transcribe(self, wav, lang, words, spans=None, first=0):
+        """One chunk per segment; hook(i) runs while chunk i is being recognised."""
+        self.calls.append((spans, first))
+        spans = spans or [(s.start, s.end) for s in self.segs]
+
         def gen():
-            for i, s in enumerate(self.segs):
+            for i in range(first, len(spans)):
                 if self.hook:
                     self.hook(i)
-                yield s
-        return gen(), 60.0
+                yield Chunk(i, *spans[i], [self.segs[i]])
+        return Transcript(60.0, spans, gen())
 
 
 class Rec:
@@ -110,13 +114,58 @@ def test_run_writes_named_results_and_skips_when_done(setup):
 def test_stop_now_keeps_text_so_far_and_run_is_not_done(setup):
     make, job, progs, tmp = setup
     stop = pipeline.Stop()
-    runner = make(hook=lambda i: i == 3 and stop.now())  # pressed while the 4th segment is recognised
+    runner = make(hook=lambda i: i == 2 and stop.now())  # pressed while the 3rd chunk is recognised
     out = runner.run(job, stop)
     lines = (tmp / "встреча.gigaam-v4-rnnt.txt").read_text(encoding="utf-8").splitlines()
     assert lines[:2] == ["[00:00:00] Раз.", "[00:00:06] Два."] and lines[-1].startswith(pipeline.STOP_MARK)
     assert "00:00:10" in out.stopped and not runner.done(job)
     assert progs[0].calls[-1][0] == "stopped"
     assert not (tmp / "runs.jsonl").exists()  # an interrupted run says nothing about speed
+
+
+def test_stopped_run_continues_where_it_stopped(setup):
+    make, job, progs, tmp = setup
+    stop = pipeline.Stop()
+    make(hook=lambda i: i == 2 and stop.now(), speakers=False).run(job, stop)
+    partial = tmp / "встреча.gigaam-v4-rnnt.partial.json"
+    assert json.loads(partial.read_text(encoding="utf-8"))["next"] == 3
+    runner = make()
+    out = runner.run(job)  # same model, same recording: from chunk 4 on
+    assert runner.model.calls[-1] == ([[0, 5], [5, 6], [6, 10], [10, 20]], 3) and out.resumed_from == 10
+    assert runner_text(tmp).splitlines() == ["[00:00:00] Раз.", "[00:00:06] Два.", "[00:00:10] Три."]
+    assert not partial.exists() and runner.done(job)
+    assert not (tmp / "runs.jsonl").exists()  # a resumed run says nothing about speed either
+
+
+def test_resume_refused_when_recording_changed_or_restart(setup):
+    make, job, progs, tmp = setup
+    stop = pipeline.Stop()
+    make(hook=lambda i: i == 1 and stop.now()).run(job, stop)
+    runner = make()
+    assert runner.resumable(job)[0] is not None
+    assert runner.resumable(pipeline.Job(job.recording, restart=True)) == (None, "")
+    assert "без времени слов" in make(speakers=True).resumable(job)[1]
+    job.recording.write_bytes(b"other")
+    assert "изменился" in runner.resumable(job)[1]
+    runner.run(job)
+    assert runner.model.calls[-1] == (None, 0)  # from the start
+
+
+def test_pause_holds_until_resumed_from_another_thread():
+    import threading
+    stop = pipeline.Stop()
+    stop.pause()
+    assert stop.paused
+    threading.Timer(0.05, stop.resume).start()
+    assert stop.wait() is False and not stop.paused
+    stop.pause()
+    threading.Timer(0.05, stop.now).start()
+    assert stop.wait() is True  # stop also releases a pause
+
+
+def test_one_person_skips_voice_segmentation():
+    assert pipeline.stages(True, 1) == [pipeline.STAGE_AUDIO, pipeline.STAGE_TEXT, "Интонация"]
+    assert "Роли: разметка голосов" in pipeline.stages(True, 2)
 
 
 def test_ctrl_c_saves_text_and_stops_the_queue(setup):
@@ -148,7 +197,7 @@ def test_stop_during_roles_keeps_text(setup, monkeypatch):
     stop_in_roles(monkeypatch, stop)
     runner = make(speakers=True)
     out = runner.run(job, stop)
-    assert "текст сохранён" in out.stopped and runner_text(tmp).endswith("Три.")
+    assert "текст готов" in out.stopped and runner_text(tmp).endswith("Три.")
     assert not (tmp / "встреча.gigaam-v4-rnnt.speakers.txt").exists() and not runner.done(job)
 
 
@@ -220,3 +269,41 @@ def test_rename_old_whisper_results(tmp_path, capsys, monkeypatch):
     assert auto["stem"] == "встреча.whisper-small"
     page = (tmp_path / "встреча.whisper-small.review.html").read_text(encoding="utf-8")
     assert '"stem": "встреча.whisper-small"' in page and "<\\/script>" in page
+
+
+def test_after_stop_in_roles_only_roles_are_done_next_time(setup, monkeypatch):
+    import speakers
+
+    make, job, progs, tmp = setup
+    stop = pipeline.Stop()
+    stop_in_roles(monkeypatch, stop)
+    make(speakers=True).run(job, stop)
+    partial = tmp / "встреча.gigaam-v4-rnnt.partial.json"
+    assert json.loads(partial.read_text(encoding="utf-8"))["next"] == 4  # the whole text, with word times
+    got = {}
+
+    def roles(wav, words, *a, **k):
+        got["words"] = [w["word"] for w in words]
+        return {"txt": "роли\n", "md": "", "html": "", "data": {}, "n": 1, "named": {}}
+    monkeypatch.setattr(speakers, "run", roles)
+    runner = make(speakers=True)
+    runner.run(job)
+    assert runner.model.calls[-1][1] == 4  # no chunk recognised again
+    assert got["words"] == [" Раз.", " Два.", " Три."] and runner.done(job) and not partial.exists()
+
+
+def test_pause_after_stop_does_not_hang():
+    stop = pipeline.Stop()
+    stop.now()
+    stop.pause()
+    assert stop.wait() is True and not stop.paused
+
+
+def test_damaged_partial_starts_over(setup):
+    make, job, progs, tmp = setup
+    st = {"version": pipeline.PARTIAL_VERSION, **pipeline._fingerprint(job.recording), "lang": "ru"}
+    (tmp / "встреча.gigaam-v4-rnnt.partial.json").write_text(json.dumps(st), encoding="utf-8")
+    runner = make()
+    assert "повреждён" in runner.resumable(job)[1]
+    runner.run(job)
+    assert runner.model.calls[-1] == (None, 0) and runner.done(job)

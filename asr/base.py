@@ -25,6 +25,22 @@ class Segment:
     words: list[Word] = field(default_factory=list)
 
 
+@dataclass
+class Chunk:
+    """Распознанный кусок записи: номер, границы и фразы (время – от начала записи)."""
+    index: int
+    start: float
+    end: float
+    segments: list[Segment]
+
+
+@dataclass
+class Transcript:
+    duration: float  # длина записи, с
+    spans: list[tuple[float, float]]  # границы всех кусков: по ним прогон продолжается после паузы
+    chunks: Iterator[Chunk]  # с первого запрошенного куска
+
+
 # Потоков процессора на распознавание. Больше – не быстрее: на i5-13500H энкодер GigaAM на 8 потоках
 # считал 7,6 с, на всех 16 – 13,8 с, Whisper 76 с против 123 с на 4 потоках по умолчанию
 # (медленные E-ядра гибридных процессоров тормозят остальные потоки).
@@ -70,10 +86,43 @@ class Backend:
         """Как подписать модель в логе и в params результата: «whisper medium»."""
         return f"{self.name} {self.model}" if self.model else self.name
 
-    def transcribe(self, wav: Path, lang: str, words: bool) -> tuple[Iterator[Segment], float]:
-        """wav 16 кГц моно -> (фразы по мере готовности, длина записи в секундах).
+    def transcribe(self, wav: Path, lang: str, words: bool, spans: list[tuple[float, float]] | None = None,
+                   first: int = 0) -> Transcript:
+        """wav 16 кГц моно -> куски по паузам (до 25 с, asr/chunks.py), распознанные по одному.
 
-        Фразы отдаются генератором, чтобы прогресс шёл по ходу распознавания.
-        words=False разрешает не считать время слов, если без него быстрее.
-        """
+        Куски независимы, поэтому распознавание можно продолжить с любого: spans – границы кусков
+        прошлого прогона (иначе их найдёт детектор речи), first – с какого куска начать.
+        Куски отдаются генератором, чтобы прогресс шёл по ходу распознавания.
+        words=False разрешает не считать время слов, если без него быстрее."""
+        import soundfile as sf
+
+        from . import chunks
+
+        lang = self.check_lang(lang)
+        samples, sr = sf.read(str(wav), dtype="float32")
+        if sr != chunks.SR:
+            raise ValueError(f"Ожидается 16 кГц, а в {wav} {sr} Гц")
+        total = len(samples) / sr
+        if spans is None:
+            spans = chunks.group(chunks.speech_spans(samples, chunks.vad_model(self.models_dir or MODELS)), total)
+        self.start(lang)
+
+        def run() -> Iterator[Chunk]:
+            for i in range(first, len(spans)):
+                lo, hi = spans[i]
+                segs = self.recognize(samples[int(lo * sr):int(hi * sr)], lang, words)
+                yield Chunk(i, lo, hi, [shift(s, lo) for s in segs])
+
+        return Transcript(total, list(spans), run())
+
+    def start(self, lang: str | None = None) -> None:
+        """Перед каждой записью (сбросить то, что модель помнит о прошлой)."""
+
+    def recognize(self, samples, lang: str, words: bool) -> list[Segment]:
+        """Кусок до 30 с (numpy float32, 16 кГц) -> фразы со временем от начала куска."""
         raise NotImplementedError
+
+
+def shift(seg: Segment, by: float) -> Segment:
+    """Время куска -> время записи."""
+    return Segment(seg.start + by, seg.end + by, seg.text, [Word(w.start + by, w.end + by, w.text) for w in seg.words])

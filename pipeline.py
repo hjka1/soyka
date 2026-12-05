@@ -4,10 +4,14 @@
 (общее на очередь: модель, устройство, язык, роли) и Job (своё у каждой записи: участники)
 и вызывают Runner.run. Модель загружается один раз на очередь.
 
-Остановка – Stop.now(): текст, распознанный до этого места, сохраняется с пометкой, где
-остановлено (такая запись не считается готовой и при следующем прогоне делается заново);
-если текст уже готов, прерываются роли. Полный результат прошлого прогона (--force) обрывком
-не затирается. «Остановить после текущей» – дело очереди, не прогона.
+Пауза и остановка (Stop, кнопки окна; Ctrl+C в терминале = now()):
+- pause()/resume() – пауза на месте: всё посчитанное остаётся в памяти, роли тоже.
+- now() – остановить. Распознанный текст пишется в .txt с пометкой, где остановлено, а в
+  <запись>.<модель>.partial.json – куски и слова со временем: следующий прогон этой записи той же
+  моделью продолжит со следующего куска (куски по паузам до 25 с и не зависят друг от друга).
+  Если текст уже был готов, прерываются роли: следующий прогон возьмёт текст из того же файла,
+  а разметку голосов начнёт заново (с середины её продолжить нельзя). Полный результат прошлого прогона (--force) обрывком не затирается.
+«Остановить после текущей» – дело очереди, не прогона.
 """
 from __future__ import annotations
 
@@ -23,7 +27,8 @@ from typing import Callable
 
 import asr
 import results
-from results import AUTO, PAGE, PROSODY, SPEAKERS, SRT, TEXT, Result
+from asr.base import Segment, Word
+from results import AUTO, PAGE, PARTIAL, PROSODY, SPEAKERS, SRT, TEXT, Result
 
 MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
 MODELS_DIR = Path(__file__).resolve().parent / "models"
@@ -31,6 +36,7 @@ RUNS = Path(__file__).resolve().parent / "calibration" / "runs.jsonl"
 STAGE_AUDIO = "Подготовка аудио"
 STAGE_TEXT = "Текст"
 STOP_MARK = "[остановлено на "  # начало последней строки .txt, если распознавание прервали
+PARTIAL_VERSION = 1
 
 
 @dataclass
@@ -44,22 +50,24 @@ class Options:
     threads: int = 0  # 0 – по устройству процессора (asr.devices.cpu_threads)
     threshold: float = 0.9
     voice_sim: float = 0.6
-    force: bool = False  # делать заново, даже если результат уже есть
+    force: bool = False  # делать заново, даже если результат уже есть или прогон остановлен посередине
 
 
 @dataclass
 class Job:
     """Одна запись очереди и то, что у неё своё."""
     recording: Path
-    clusters: int = -1  # число участников, -1 – определить само
+    clusters: int = -1  # число участников, -1 – определить само; 1 – без разметки голосов
     names: list[str] = field(default_factory=list)
+    restart: bool = False  # «Начать заново»: не продолжать с места остановки
 
 
 @dataclass
 class Outcome:
     result: Result
     skipped: bool = False  # уже было готово
-    stopped: str = ""  # где остановили кнопкой «Стоп»; пусто – дошло до конца
+    stopped: str = ""  # где остановили; пусто – дошло до конца
+    resumed_from: float | None = None  # продолжено с этой секунды записи
     people: int | None = None
     named: dict = field(default_factory=dict)  # номер говорящего -> имя, узнанное по голосу
     audio_sec: float = 0.0
@@ -68,32 +76,54 @@ class Outcome:
 
 
 class Stop:
-    """Кнопка «Стоп сейчас». now() можно звать из другого потока (окно)."""
+    """Кнопки «Пауза», «Продолжить» и «Стоп». Звать можно из другого потока (окно)."""
 
     def __init__(self):
-        self._event = threading.Event()
+        self._stop = threading.Event()
+        self._go = threading.Event()
+        self._go.set()
+
+    def pause(self) -> None:
+        if not self._stop.is_set():  # пауза после «Стоп» не должна держать остановку
+            self._go.clear()
+
+    def resume(self) -> None:
+        self._go.set()
 
     def now(self) -> None:
-        self._event.set()
+        self._stop.set()
+        self._go.set()  # с паузы тоже
+
+    @property
+    def paused(self) -> bool:
+        return not self._go.is_set()
 
     @property
     def requested(self) -> bool:
-        return self._event.is_set()
+        return self._stop.is_set()
+
+    def wait(self) -> bool:
+        """Подождать, если на паузе. True – надо останавливаться."""
+        while not self._go.wait(0.5):
+            if self._stop.is_set():
+                break
+        return self._stop.is_set()
 
 
 class Stopped(Exception):
-    """Остановлено кнопкой во время ролей."""
+    """Остановлено во время ролей."""
 
 
 class _Watch:
-    """Прогресс для ролей, который проверяет «Стоп». Исключение из обратного вызова sherpa-onnx
-    прерывает разметку голосов (ненулевой ответ она не замечает – проверено)."""
+    """Прогресс для ролей, который держит паузу и проверяет «Стоп». Обратный вызов sherpa-onnx
+    идёт в том же потоке: пока он ждёт, разметка голосов стоит; исключение из него прерывает
+    разметку (ненулевой ответ она не замечает – проверено)."""
 
     def __init__(self, prog, stop: Stop):
         self.prog, self.stop = prog, stop
 
     def _check(self) -> None:
-        if self.stop.requested:
+        if self.stop.wait():
             raise Stopped
 
     def stage(self, name: str) -> None:
@@ -128,8 +158,7 @@ def stages(with_speakers: bool, clusters: int = -1) -> list[str]:
     if not with_speakers:
         return [STAGE_AUDIO, STAGE_TEXT]
     import speakers
-    roles = [s for s in speakers.STAGES if clusters < 0 or s != speakers.STAGE_MERGE]
-    return [STAGE_AUDIO, STAGE_TEXT, *roles]
+    return [STAGE_AUDIO, STAGE_TEXT, *speakers.stages(clusters)]
 
 
 def text_complete(path: Path) -> bool:
@@ -138,6 +167,50 @@ def text_complete(path: Path) -> bool:
         return False
     lines = path.read_text(encoding="utf-8").rstrip("\n").splitlines()
     return not (lines and lines[-1].startswith(STOP_MARK))
+
+
+def _fingerprint(recording: Path) -> dict:
+    st = recording.stat()
+    return {"media": recording.name, "size": st.st_size, "mtime": round(st.st_mtime, 3)}
+
+
+class _Text:
+    """Текст записи по мере распознавания: строки .txt и .srt, слова для ролей, сделанные куски."""
+
+    def __init__(self):
+        self.segments: list[Segment] = []
+        self.next = 0  # первый ещё не распознанный кусок
+        self.pos = 0.0  # до какой секунды записи распознано
+        self.spans: list = []  # границы всех кусков записи
+
+    def take(self, chunk) -> None:
+        """Кусок целиком, одним присваиванием: Ctrl+C не оставит половину фраз куска при старом next."""
+        new = [s for s in chunk.segments if s.text]
+        self.segments, self.next, self.pos = self.segments + new, chunk.index + 1, chunk.end
+
+    def words(self) -> list[dict]:
+        return [{"start": w.start, "end": w.end, "word": w.text} for s in self.segments for w in s.words]
+
+    def files(self, mark: str = "") -> dict[str, str]:
+        txt = [f"[{ts(s.start)}] {s.text}" for s in self.segments]
+        srt = [f"{i}\n{ts(s.start, True)} --> {ts(s.end, True)}\n{s.text}\n" for i, s in enumerate(self.segments, 1)]
+        if mark:
+            txt.append(mark)
+            srt.append(f"{len(srt) + 1}\n{ts(self.pos, True)} --> {ts(self.pos + 2, True)}\n{mark}\n")
+        return {TEXT: "\n".join(txt) + "\n", SRT: "\n".join(srt)}
+
+    def state(self, spans, fingerprint: dict, tag: str, lang: str, words: bool) -> dict:
+        return {"version": PARTIAL_VERSION, **fingerprint, "tag": tag, "lang": lang, "words": words,
+                "spans": spans, "next": self.next, "pos": self.pos,
+                "segments": [[s.start, s.end, s.text, [[w.start, w.end, w.text] for w in s.words]]
+                             for s in self.segments]}
+
+    @classmethod
+    def restore(cls, state: dict) -> _Text:
+        t = cls()
+        t.segments = [Segment(a, b, text, [Word(*w) for w in ws]) for a, b, text, ws in state["segments"]]
+        t.next, t.pos = state["next"], state["pos"]
+        return t
 
 
 def _progress(recording: Path, stage_names: list[str]):
@@ -170,6 +243,31 @@ class Runner:
         res = self.result(job)
         return text_complete(res.path(TEXT)) and (not self.opts.speakers or res.path(SPEAKERS).exists())
 
+    def resumable(self, job: Job) -> tuple[dict | None, str]:
+        """(сохранённое место остановки, почему продолжить нельзя). Для окна: «на паузе, 00:12:30»."""
+        p = self.result(job).path(PARTIAL)
+        if not p.exists() or job.restart or self.opts.force:
+            return None, ""
+        try:
+            state = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None, "файл места остановки не читается"
+        if state.get("version") != PARTIAL_VERSION:
+            return None, "место остановки записано другой версией sayso"
+        if {k: state.get(k) for k in ("media", "size", "mtime")} != _fingerprint(job.recording):
+            return None, "файл записи изменился после остановки"
+        if state.get("lang") != self.opts.lang:
+            return None, f"язык был «{state.get('lang')}», теперь «{self.opts.lang}»"
+        if self.opts.speakers and not state.get("words"):
+            return None, "текст распознан без времени слов, а оно нужно для ролей"
+        try:
+            _Text.restore(state)
+            if not 0 <= state["next"] <= len(state["spans"]):
+                raise ValueError
+        except (KeyError, TypeError, ValueError):
+            return None, "файл места остановки повреждён"
+        return state, ""
+
     def load(self) -> asr.Backend:
         """Загрузить модель (один раз на очередь). Ошибки устройства и языка – до скачивания."""
         if self.model is None:
@@ -180,7 +278,7 @@ class Runner:
 
     def run(self, job: Job, stop: Stop | None = None) -> Outcome:
         res = self.result(job)
-        if not self.opts.force and self.done(job):
+        if not self.opts.force and not job.restart and self.done(job):
             return Outcome(res, skipped=True)
         model = self.load()
         stop = stop or Stop()
@@ -194,45 +292,47 @@ class Runner:
             prog.stopped(out.stopped)
         else:
             prog.finish()
-        if interrupted:  # Ctrl+C в терминале: текст сохранён, очередь дальше не идёт
+        if interrupted:  # Ctrl+C в терминале: место сохранено, очередь дальше не идёт
             raise interrupted
         return out
 
     def _run(self, model: asr.Backend, job: Job, res: Result, prog, stop: Stop):
-        """-> (итог, KeyboardInterrupt, если текст прервали из терминала).
-
-        Полный результат этой модели (повторный прогон, --force) заменяется только полным:
-        при остановке остаётся прежний, обрывок не пишется поверх."""
+        """-> (итог, KeyboardInterrupt, если текст прервали из терминала)."""
         o = self.opts
         out = Outcome(res)
-        had = text_complete(res.path(TEXT))
+        had = text_complete(res.path(TEXT))  # полный результат прошлого прогона: заменяется только полным
+        state, why = self.resumable(job)
+        if why:
+            prog.note(f"  Продолжить с места остановки нельзя ({why}), распознаю сначала")
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "audio.wav"
             prog.stage(STAGE_AUDIO)
             extract_audio(job.recording, wav)
             prog.stage(STAGE_TEXT)
             t_text = time.time()  # без извлечения звука: время самого распознавания
-            text, words, interrupted = self._text(model, wav, prog, stop, out)
+            text, interrupted = self._text(model, wav, job, res, prog, stop, out, state, had)
             out.text_sec = time.time() - t_text
             if out.stopped:
-                if had:
-                    out.stopped += ", прежний полный результат не тронут"
-                else:
-                    self._write(res, text)
-                    out.stopped += ", текст до этого места сохранён"
                 return out, interrupted
             hold = had and o.speakers  # новый текст ляжет поверх прежнего вместе с ролями
             if not hold:
-                self._write(res, text)
+                self._write(res, text.files())
             prog.note(f"  Текст ({model.label}, {model.device}) за {out.text_sec:.0f} с -> {res.path(TEXT)}")
             if o.speakers:
+                # до конца ролей место остановки хранит весь текст со временем слов: «Стоп» на ролях
+                # не заставит распознавать текст заново. Не при --force поверх готового результата.
+                keep = not (had and o.force)
+                if keep:
+                    st = text.state(text.spans, _fingerprint(job.recording), self.tag, o.lang, True)
+                    res.path(PARTIAL).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
                 try:
-                    roles = self._roles(model, job, res, wav, words, _Watch(prog, stop), out)
+                    roles = self._roles(model, job, res, wav, text.words(), _Watch(prog, stop), out)
                 except Stopped:
-                    out.stopped = ("на ролях: прежний полный результат не тронут, новый отброшен" if hold
-                                   else "на ролях: текст сохранён, роли и интонация не посчитаны")
+                    out.stopped = ("на ролях: текст готов, при следующем запуске посчитаются только роли и интонация"
+                                   if keep else "на ролях: прежний полный результат не тронут, новый отброшен")
                     return out, None
-                self._write(res, {**text, **roles} if hold else roles)
+                self._write(res, {**text.files(), **roles} if hold else roles)
+            res.path(PARTIAL).unlink(missing_ok=True)
         self._log(out)
         return out, None
 
@@ -241,31 +341,46 @@ class Runner:
         for kind, content in files.items():
             res.path(kind).write_text(content, encoding="utf-8")
 
-    def _text(self, model, wav: Path, prog, stop: Stop, out: Outcome):
-        """-> ({вид файла: содержимое}, слова, KeyboardInterrupt или None). Файлы не пишет."""
-        segments, duration = model.transcribe(wav, self.opts.lang, words=self.opts.speakers)
-        out.audio_sec = duration
-        txt, srt, words, pos, broke, interrupted = [], [], [], 0.0, False, None
+    def _text(self, model, wav: Path, job: Job, res: Result, prog, stop: Stop, out: Outcome, state: dict | None,
+              had: bool) -> tuple[_Text, KeyboardInterrupt | None]:
+        o = self.opts
+        text = _Text.restore(state) if state else _Text()
+        broke, interrupted, tr = False, None, None
         try:
-            for seg in segments:
-                if stop.requested:
+            tr = model.transcribe(wav, o.lang, words=o.speakers, spans=state["spans"] if state else None,
+                                  first=text.next)
+            out.audio_sec = tr.duration
+            if state:
+                out.resumed_from = text.pos
+                if text.next < len(tr.spans):
+                    prog.note(f"  Продолжаю с {ts(text.pos)} (кусок {text.next + 1} из {len(tr.spans)})")
+                else:
+                    prog.note("  Текст уже распознан до конца, остались роли")
+            while text.next < len(tr.spans):  # «Стоп» во время последнего куска – уже не остановка
+                if stop.wait():
                     broke = True
                     break
-                if not seg.text:
-                    continue
-                txt.append(f"[{ts(seg.start)}] {seg.text}")
-                srt.append(f"{len(srt) + 1}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{seg.text}\n")
-                words += [{"start": w.start, "end": w.end, "word": w.text} for w in seg.words]
-                pos = seg.end
-                prog.update(seg.end, duration, f"{ts(seg.end)} / {ts(duration)}")
+                chunk = next(tr.chunks, None)
+                if chunk is None:
+                    break
+                text.take(chunk)
+                prog.update(chunk.end, tr.duration, f"{ts(chunk.end)} / {ts(tr.duration)}")
         except KeyboardInterrupt as e:
             interrupted = e
+        if interrupted and tr is None:  # ещё до первого куска (чтение звука, поиск речи): сохранять нечего
+            out.stopped = "до начала распознавания"
+            return text, interrupted
         if broke or interrupted:
-            out.stopped = f"на {ts(pos)} из {ts(duration)}"
-            mark = f"{STOP_MARK}{ts(pos)}: дальше запись не распознана]"
-            txt.append(mark)
-            srt.append(f"{len(srt) + 1}\n{ts(pos, True)} --> {ts(pos + 2, True)}\n{mark}\n")
-        return {TEXT: "\n".join(txt) + "\n", SRT: "\n".join(srt)}, words, interrupted
+            where = f"на {ts(text.pos)} из {ts(tr.duration)}"
+            if had:
+                out.stopped = f"{where}, прежний полный результат не тронут"
+            else:
+                self._write(res, text.files(f"{STOP_MARK}{ts(text.pos)}: дальше запись пока не распознана]"))
+                st = text.state(tr.spans, _fingerprint(job.recording), self.tag, o.lang, o.speakers)
+                res.path(PARTIAL).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+                out.stopped = f"{where}: распознанное сохранено, следующий запуск продолжит с этого места"
+        text.spans = tr.spans
+        return text, interrupted
 
     def _roles(self, model, job: Job, res: Result, wav: Path, words: list, prog, out: Outcome) -> dict[str, str]:
         """-> {вид файла: содержимое} ролей и интонации. Файлы не пишет."""
@@ -290,8 +405,9 @@ class Runner:
 
     def _log(self, out: Outcome) -> None:
         """Строка в журнал прогонов этой машины: по нему окно оценивает время следующего прогона.
-        Только числа, без имён записей; прерванные прогоны не пишутся."""
-        if self.runs is None or out.stopped or not out.audio_sec:
+        Только числа, без имён записей. Остановленные и продолженные прогоны не пишутся: их время
+        не говорит о скорости."""
+        if self.runs is None or out.stopped or out.resumed_from is not None or not out.audio_sec:
             return
         m = self.model
         rec = {"date": datetime.now().isoformat(timespec="seconds"), "asr": m.name, "model": m.model,

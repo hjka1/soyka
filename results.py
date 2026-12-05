@@ -19,8 +19,9 @@ import asr
 TEXT, SRT = ".txt", ".srt"
 SPEAKERS, PROSODY = ".speakers.txt", ".prosody.md"
 PAGE, REVIEW, AUTO = ".review.html", ".review.json", ".auto.json"
+PARTIAL = ".partial.json"  # место остановки распознавания, чтобы продолжить (pipeline.py)
 # длинные раньше коротких: «.speakers.txt» тоже кончается на «.txt»
-KINDS = (SPEAKERS, PROSODY, PAGE, REVIEW, AUTO, TEXT, SRT)
+KINDS = (SPEAKERS, PROSODY, PAGE, REVIEW, AUTO, PARTIAL, TEXT, SRT)
 WHISPER_TAG = re.compile(r"whisper-[\w-]+")
 
 

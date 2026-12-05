@@ -15,7 +15,6 @@ from __future__ import annotations
 import difflib
 import json
 from pathlib import Path
-from typing import Iterator
 
 import numpy as np
 
@@ -149,38 +148,18 @@ class GigaAMBackend(Backend):
             raise SystemExit(f"Ключ --model только для Whisper, у {self.title} размер один")
         super().__init__(device, models_dir or MODELS, None, threads)
         self.cache = self.models_dir / "openvino-cache"
-        self.vad = chunks.vad_model(self.models_dir)
         print(f"Загрузка модели {self.title}...")
         self.load()
 
     def load(self) -> None:
         raise NotImplementedError
 
-    def recognize(self, samples: np.ndarray, lang: str) -> list[Word]:
-        """Отрезок до 30 с -> слова со временем от начала отрезка."""
+    def recognize_words(self, samples: np.ndarray, lang: str) -> list[Word]:
+        """Кусок до 30 с -> слова со временем от начала куска."""
         raise NotImplementedError
 
-    def start(self) -> None:
-        """Перед каждой записью."""
-
-    def transcribe(self, wav: Path, lang: str, words: bool) -> tuple[Iterator[Segment], float]:
-        import soundfile as sf
-
-        lang = self.check_lang(lang)
-        self.start()
-        samples, sr = sf.read(str(wav), dtype="float32")
-        if sr != chunks.SR:
-            raise ValueError(f"Ожидается 16 кГц, а в {wav} {sr} Гц")
-        total = len(samples) / sr
-        spans = chunks.group(chunks.speech_spans(samples, self.vad), total)
-
-        def run() -> Iterator[Segment]:
-            for lo, hi in spans:
-                piece = samples[int(lo * sr):int(hi * sr)]
-                ws = [Word(w.start + lo, w.end + lo, w.text) for w in self.recognize(piece, lang)]
-                yield from chunks.to_segments(ws)
-
-        return run(), total
+    def recognize(self, samples: np.ndarray, lang: str, words: bool) -> list[Segment]:
+        return chunks.to_segments(self.recognize_words(samples, lang))
 
 
 # ---------- CTC ----------
@@ -232,7 +211,7 @@ class CTCBackend(GigaAMBackend):
         if self.blank is None:
             raise SystemExit(f"{self.title}: в tokens.txt нет <blk>, нужна проверка asr/gigaam.py")
 
-    def recognize(self, samples: np.ndarray, lang: str) -> list[Word]:
+    def recognize_words(self, samples: np.ndarray, lang: str) -> list[Word]:
         feats, flen = self.front.run(None, {"waveforms": samples[None, :],
                                             "waveform_lengths": np.array([samples.size], dtype=np.int64)})
         logp, elen = self.asr.run(None, {"features": feats, "feature_lengths": flen})
@@ -391,7 +370,7 @@ class RNNTBackend(GigaAMBackend):
         self.sp = spm.SentencePieceProcessor(model_file=str(d / f"{p}_{self.HEAD}_tokenizer.model"))
         self.start()
 
-    def start(self) -> None:
+    def start(self, lang: str | None = None) -> None:
         self.checked = False  # сверка с графом заново для каждой записи
         self.check_tries = 0
 
@@ -408,7 +387,7 @@ class RNNTBackend(GigaAMBackend):
         return {self.enc_inputs[0].name: feats,
                 self.enc_inputs[1].name: np.array([feats.shape[-1]], dtype=np.int64)}
 
-    def recognize(self, samples: np.ndarray, lang: str) -> list[Word]:
+    def recognize_words(self, samples: np.ndarray, lang: str) -> list[Word]:
         feats = self.features(samples)
         lengths, projected = self.encoder.run(None, self.encoder_feed(feats, lang))
         n = int(lengths[0])
