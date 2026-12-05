@@ -27,3 +27,7 @@ recordings/
 kernel.errors.txt
 queue.json
 queue.json.tmp
+# ffmpeg рядом с программой (audio.py)
+ffmpeg/
+ffmpeg.exe
+ffprobe.exe

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import datetime as dt
 import queue
-import subprocess
 import sys
 import threading
 import time
@@ -23,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-import places
+import audio
 
 SR = 48000
 BLOCK = SR // 10  # 100 мс
@@ -169,23 +168,6 @@ def new_name(folder: Path, now: dt.datetime | None = None) -> Path:
     return p
 
 
-def mix(parts: list[Path], out: Path) -> None:
-    """Дорожки -> один моно .m4a (AAC). Источники складываются без ослабления, пики срезает лимитер."""
-    cmd = ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
-    for p in parts:
-        cmd += ["-i", str(p)]
-    if len(parts) > 1:
-        cmd += ["-filter_complex", f"amix=inputs={len(parts)}:duration=longest:normalize=0,alimiter=limit=0.97"]
-    cmd += ["-ac", "1", "-c:a", "aac", "-b:a", "96k", str(out)]
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-                           creationflags=places.NO_WINDOW)
-    except FileNotFoundError:
-        raise RecorderError("Не найден ffmpeg: он нужен, чтобы собрать запись в один файл") from None
-    if r.returncode:
-        raise RecorderError(f"ffmpeg не собрал запись: {r.stderr.strip()[-300:]}")
-
-
 class Recorder:
     """Одна запись за раз. start() -> путь будущего файла, stop() -> готовый файл."""
 
@@ -265,8 +247,8 @@ class Recorder:
             t.close()
         parts = [t.path for t in tracks.values()]
         try:
-            mix(parts, path)
-        except RecorderError as e:  # дорожки остаются рядом – записанное не пропало
+            audio.mix(parts, path)
+        except audio.AudioError as e:  # дорожки остаются рядом – записанное не пропало
             raise RecorderError(f"{e}. Записанное – в {', '.join(p.name for p in parts)} в {path.parent}") from None
         for p in parts:
             p.unlink(missing_ok=True)

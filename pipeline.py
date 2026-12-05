@@ -16,7 +16,6 @@
 from __future__ import annotations
 
 import json
-import subprocess
 import tempfile
 import threading
 import time
@@ -26,6 +25,7 @@ from pathlib import Path
 from typing import Callable
 
 import asr
+import audio
 import places
 import results
 from asr.base import Segment, Word
@@ -146,20 +146,6 @@ def ts(seconds: float, srt: bool = False) -> str:
     m, ms = divmod(ms, 60_000)
     s, ms = divmod(ms, 1000)
     return f"{h:02}:{m:02}:{s:02},{ms:03}" if srt else f"{h:02}:{m:02}:{s:02}"
-
-
-def extract_audio(src: Path, dst: Path) -> None:
-    """Звук записи -> wav 16 кГц моно. Ошибка ffmpeg – с его же объяснением (окну нечего показать иначе)."""
-    try:
-        r = subprocess.run(
-            ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-             "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)],
-            capture_output=True, text=True, errors="replace", creationflags=places.NO_WINDOW)
-    except FileNotFoundError as e:
-        raise RuntimeError("ffmpeg не найден: установите его (winget install Gyan.FFmpeg) и перезапустите") from e
-    if r.returncode:
-        why = (r.stderr.strip().splitlines() or [f"код {r.returncode}"])[-1]
-        raise RuntimeError(f"ffmpeg не смог прочитать звук из {src.name}: {why}")
 
 
 def stages(with_speakers: bool, clusters: int = -1, with_prosody: bool = True) -> list[str]:
@@ -337,7 +323,7 @@ class Runner:
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "audio.wav"
             prog.stage(STAGE_AUDIO)
-            extract_audio(job.recording, wav)
+            audio.to_wav(job.recording, wav)
             prog.stage(STAGE_TEXT)
             t_text = time.time()  # без извлечения звука: время самого распознавания
             text, interrupted = self._text(model, wav, job, res, prog, stop, out, state, had)

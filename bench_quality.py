@@ -12,15 +12,12 @@
 import argparse
 import itertools
 import json
-import subprocess
 import sys
-import tempfile
 import time
 from datetime import datetime
 from pathlib import Path
 
-import soundfile as sf
-
+import audio
 import errors
 import places
 import speakers as sp
@@ -163,11 +160,7 @@ def report(m: dict, stem: str) -> str:
 def sweep(truth: dict, media: Path, thresholds: list[float], clusters: list[int], threads: int) -> str:
     words = [{"start": w["s"], "end": w["e"], "word": w["w"]} for tr in truth["turns"] for w in tr["words"]]
     words.sort(key=lambda w: w["start"])
-    with tempfile.TemporaryDirectory() as tmp:
-        wav = Path(tmp) / "audio.wav"
-        subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(media),
-                        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)], check=True)
-        samples, sr = sf.read(str(wav), dtype="float32")
+    samples, sr = audio.read(media)
     rows = ["| вариант | людей (надо %d) | слова верно | ошибка по времени | границ пропущено / лишних | с |"
             % len({tr["spk"] for tr in truth["turns"]}), "|---|---|---|---|---|---|"]
     runs = [("threshold", t, -1) for t in thresholds] + [("clusters", c, c) for c in clusters]

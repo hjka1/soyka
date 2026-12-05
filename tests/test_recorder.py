@@ -10,6 +10,7 @@ import soundfile as sf
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+import audio  # noqa: E402
 import recorder  # noqa: E402
 
 SR = recorder.SR
@@ -66,7 +67,7 @@ def test_one_source_missing_records_the_other_and_mix_is_called(tmp_path, monkey
     mixed = []
     monkeypatch.setattr(recorder, "_Mic", FakeInput)
     monkeypatch.setattr(recorder, "_System", broken)
-    monkeypatch.setattr(recorder, "mix", lambda parts, out: (mixed.append([p.name for p in parts]), out.write_bytes(b"m4a")))
+    monkeypatch.setattr(audio, "mix", lambda parts, out: (mixed.append([p.name for p in parts]), out.write_bytes(b"m4a")))
     r = recorder.Recorder()
     r.set_source("sys", False)
     path = r.start(tmp_path)
@@ -93,9 +94,9 @@ def test_failed_mix_keeps_the_tracks(tmp_path, monkeypatch):
     monkeypatch.setattr(recorder, "_System", FakeInput)
 
     def fail(parts, out):
-        raise recorder.RecorderError("ffmpeg не собрал запись")
+        raise audio.AudioError("ffmpeg не собрал запись")
 
-    monkeypatch.setattr(recorder, "mix", fail)
+    monkeypatch.setattr(audio, "mix", fail)
     r = recorder.Recorder()
     path = r.start(tmp_path)
     with pytest.raises(recorder.RecorderError):
@@ -108,12 +109,8 @@ def test_mix_two_tracks_into_one_m4a(tmp_path):
     a, b = tmp_path / "a.wav", tmp_path / "b.wav"
     sf.write(a, np.full(SR, 0.2, dtype=np.float32), SR)
     sf.write(b, np.zeros(SR * 2, dtype=np.float32), SR)
-    recorder.mix([a, b], tmp_path / "out.m4a")
-    import subprocess
-
-    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                                str(tmp_path / "out.m4a")], capture_output=True, text=True).stdout)
-    assert abs(dur - 2.0) < 0.1  # по самой длинной дорожке (soundfile m4a не читает, длина – по ffprobe)
+    audio.mix([a, b], tmp_path / "out.m4a")
+    assert abs(audio.duration(tmp_path / "out.m4a") - 2.0) < 0.1  # по самой длинной дорожке
 
 
 def test_first_chunk_lands_where_it_was_heard(tmp_path):
@@ -130,7 +127,7 @@ def test_source_lost_midway_is_reported(tmp_path, monkeypatch):
 
     monkeypatch.setattr(recorder, "_Mic", FakeInput)
     monkeypatch.setattr(recorder, "_System", Dying)
-    monkeypatch.setattr(recorder, "mix", lambda parts, out: out.write_bytes(b"m4a"))
+    monkeypatch.setattr(audio, "mix", lambda parts, out: out.write_bytes(b"m4a"))
     r = recorder.Recorder()
     r.start(tmp_path)
     r.inputs["sys"].error = "устройство отключено"
@@ -145,3 +142,29 @@ def test_part_tracks_are_not_recordings(tmp_path):
     (tmp_path / "Диктофон.mic.part.wav").write_bytes(b"x")
     (tmp_path / "встреча.wav").write_bytes(b"x")
     assert [p.name for p in jobqueue.media_files([tmp_path])] == ["встреча.wav"]
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="ffmpeg.exe – имя на Windows")
+def test_ffmpeg_is_found_next_to_the_program_first(tmp_path, monkeypatch):
+    monkeypatch.setattr(audio.places, "HOME", tmp_path)
+    monkeypatch.setattr(audio.shutil, "which", lambda name: None)
+    assert audio.exe("ffmpeg") is None
+    with pytest.raises(audio.AudioError, match="ffmpeg не найден"):
+        audio.to_wav(tmp_path / "a.m4a", tmp_path / "a.wav")
+    assert audio.duration(tmp_path / "a.m4a") is None  # без ffprobe длина просто неизвестна
+    (tmp_path / "ffmpeg").mkdir()
+    (tmp_path / "ffmpeg" / "ffprobe.exe").write_bytes(b"")
+    assert audio.exe("ffprobe") == str(tmp_path / "ffmpeg" / "ffprobe.exe")
+    (tmp_path / "ffmpeg" / "bin").mkdir()
+    (tmp_path / "ffmpeg" / "bin" / "ffmpeg.exe").write_bytes(b"")  # архив gyan.dev
+    assert audio.exe("ffmpeg") == str(tmp_path / "ffmpeg" / "bin" / "ffmpeg.exe")
+    with pytest.raises(audio.AudioError, match="не запустился"):  # пустой файл – не программа
+        audio.to_wav(tmp_path / "a.m4a", tmp_path / "a.wav")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="нет ffmpeg")
+def test_ffmpeg_error_says_why(tmp_path):
+    bad = tmp_path / "битый.m4a"
+    bad.write_bytes(b"not audio")
+    with pytest.raises(audio.AudioError, match="битый.m4a"):
+        audio.to_wav(bad, tmp_path / "a.wav")

@@ -19,7 +19,6 @@ from __future__ import annotations
 
 import dataclasses
 import json
-import subprocess
 import threading
 import time
 import uuid
@@ -27,6 +26,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
+import audio
 import estimate
 import places
 import rename
@@ -59,7 +59,7 @@ class Item:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
     clusters: int = -1  # число участников; -1 – определить само, 1 – без разметки голосов
     people: list[str] = field(default_factory=list)  # кто на записи, из сохранённых голосов
-    duration: float | None = None  # секунд записи (ffprobe при добавлении)
+    duration: float | None = None  # секунд записи (audio.duration при добавлении)
     restart: bool = False  # «Заново»: не продолжать с места остановки
     pending_name: str = ""  # новое имя, когда распознавание этой записи закончится
     error: str = ""  # почему не получилось в прошлый раз
@@ -67,17 +67,6 @@ class Item:
 
     def job(self) -> Job:
         return Job(Path(self.path), self.clusters, [], list(self.people), self.restart)
-
-
-def duration(path: Path) -> float | None:
-    """Длина записи по ffprobe; None – не узнать (не медиа, нет ffprobe)."""
-    try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
-                              str(path)], capture_output=True, text=True, timeout=30, check=True,
-                             creationflags=places.NO_WINDOW).stdout
-        return float(out.strip())
-    except (OSError, subprocess.SubprocessError, ValueError):
-        return None
 
 
 def media_files(paths: list[str | Path]) -> list[Path]:
@@ -93,7 +82,7 @@ def media_files(paths: list[str | Path]) -> list[Path]:
 
 
 class Queue:
-    def __init__(self, file: Path | None = None, probe: Callable[[Path], float | None] = duration):
+    def __init__(self, file: Path | None = None, probe: Callable[[Path], float | None] = audio.duration):
         self.file = file or places.queue()
         self.probe = probe
         self.lock = threading.RLock()

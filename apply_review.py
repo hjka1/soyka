@@ -11,14 +11,12 @@
 """
 import argparse
 import json
-import subprocess
 import sys
-import tempfile
 from pathlib import Path
 
 import numpy as np
-import soundfile as sf
 
+import audio
 import errors
 import places
 import results
@@ -76,11 +74,7 @@ def update_voices(data: dict, media: Path, threads: int, log=print) -> None:
     if not media.exists():
         log(f"Голоса: запись {media} не найдена, профили не обновлены")
         return
-    with tempfile.TemporaryDirectory() as tmp:
-        wav = Path(tmp) / "audio.wav"
-        subprocess.run(["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(media),
-                        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(wav)], check=True)
-        samples, sr = sf.read(str(wav), dtype="float32")
+    samples, sr = audio.read(media)
     ext = sp.extractor(threads)
     old = sp.load_profiles()
     for k, v in todo.items():
