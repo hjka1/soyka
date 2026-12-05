@@ -40,6 +40,8 @@ from jobqueue import OPTION_KEYS, Queue, Worker
 from results import PAGE, REVIEW, SPEAKERS, TEXT
 
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
+OPENVINO_MB = 250  # сколько качает pip install -r requirements-intel.txt
+PIP_WAIT = 300  # секунд ждать при закрытии окна, пока ставится OpenVINO
 SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
 
 
@@ -109,6 +111,7 @@ class Api:
         self._info: dict | None = None
         self._info_lock = threading.Lock()
         self._rec = recorder.Recorder()
+        self._pip: subprocess.Popen | None = None  # установка OpenVINO из настроек
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
         self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
         self._reviews: dict[str, webview.Window] = {}  # открытые окна правок: путь .review.html -> окно
@@ -147,6 +150,11 @@ class Api:
             try:
                 self._rec.stop()  # записанное не теряется: сводится в файл, дорожки остаются при ошибке
             except Exception:  # noqa: BLE001 – что бы ни было, распознавание дальше надо остановить
+                pass
+        if self._pip is not None and self._pip.poll() is None:
+            try:
+                self._pip.wait(PIP_WAIT)  # оборванный посередине pip ломает окружение: дождаться
+            except subprocess.TimeoutExpired:
                 pass
         if self._worker.busy:
             self._worker.resume()
@@ -291,6 +299,8 @@ class Api:
         with self._dl_lock:
             if self._downloading:
                 return "Дождитесь, пока скачается модель"
+            if self._queue.opts.device == "intel" and not openvino_installed():
+                return "Для видеокарты Intel установите OpenVINO: Настройки → Модели"
             return "" if self._worker.start() else "Очередь уже идёт"
 
     def pause(self) -> None:
@@ -417,7 +427,62 @@ class Api:
             d = places.models()
         except SystemExit as e:
             return {"error": str(e), "rows": []}
-        return {"rows": catalog.rows(d), "downloading": self._downloading}
+        rows = catalog.rows(d)
+        from asr import devices
+
+        if any("intel" in a.lower() for a in devices._windows_adapters()):  # без видеокарты Intel OpenVINO не нужен
+            at = max(i for i, r in enumerate(rows) if r["group"] == "asr" and not r.get("cache")) + 1
+            rows.insert(at, {"key": "openvino", "title": "OpenVINO", "group": "asr", "tool": True,
+                             "downloaded": openvino_installed(), "present": False, "mb": OPENVINO_MB})
+        return {"rows": rows, "downloading": self._downloading}
+
+    def install_openvino(self) -> str:
+        """pip install -r requirements-intel.txt в фоне; ход – строками консоли, конец – событием models."""
+        if getattr(sys, "frozen", False):
+            return "В собранной программе OpenVINO ставится вместе с ней"
+        with self._dl_lock:
+            if self._downloading:
+                return "Уже что-то скачивается"
+            if self._worker.busy:
+                return "OpenVINO ставится, когда очередь стоит"
+            self._downloading = "openvino"
+        threading.Thread(target=self._install_openvino, daemon=True).start()
+        return ""
+
+    def _install_openvino(self) -> None:
+        text = ""
+        try:
+            req = Path(__file__).resolve().parent / "requirements-intel.txt"
+            exe = Path(sys.executable)
+            if exe.name.lower() == "pythonw.exe":  # pip из окна: тот же Python, но консольный
+                exe = exe.with_name("python.exe")
+            pip = [str(exe), "-m", "pip"]
+            busy = _pip_would_touch_loaded(pip, req)
+            if busy:
+                text = (f"OpenVINO меняет {', '.join(busy)}, а они заняты программой: закройте окно и выполните "
+                        f"venv\\Scripts\\pip install -r requirements-intel.txt")
+                return
+            self._pip = subprocess.Popen([*pip, "install", "--progress-bar", "off", "-r", str(req)],
+                                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8",
+                                         errors="replace", creationflags=places.NO_WINDOW)
+            tail = []
+            for line in self._pip.stdout:
+                if line.strip():
+                    print(line.rstrip())  # строка состояния и строка OpenVINO в настройках
+                    tail = (tail + [line.strip()])[-3:]
+            if self._pip.wait():
+                text = "OpenVINO не установился: " + " ".join(tail)
+        except Exception as e:  # noqa: BLE001 – страница должна узнать о любой ошибке
+            text = f"OpenVINO не установился: {e}"
+        finally:
+            import importlib
+
+            importlib.invalidate_caches()
+            with self._info_lock:
+                self._info = None  # устройства проверятся заново
+            self._downloading = ""
+            self._emit({"type": "models", "text": text or "OpenVINO установлен"})
+            self._emit({"type": "devices"})
 
     def download_model(self, key: str) -> str:
         """Скачать в фоне; ход скачивания – строками консоли (событие console), конец – событием models."""
@@ -534,8 +599,31 @@ def _with_hook(page: Path) -> None:
 
 
 def _device(d, titles: dict[str, str]) -> dict:
-    """Устройство для списка в окне: недоступное – просто серым, без объяснений."""
-    return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else ""}
+    """Устройство для списка в окне: недоступное – просто серым, без объяснений; setup – что поставить,
+    чтобы заработало (видеокарта Intel без OpenVINO: выбрать можно, окно отправит в настройки)."""
+    return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else "",
+            "setup": "" if getattr(sys, "frozen", False) else d.setup}  # в сборке поставить нечем – просто серым
+
+
+def openvino_installed() -> bool:
+    """Именно импортируется (как в asr.devices.intel_gpu), а не просто лежит в site-packages."""
+    try:
+        import openvino  # noqa: F401
+        return True
+    except Exception:  # noqa: BLE001 – не установлен или не грузятся его библиотеки
+        return False
+
+
+def _pip_would_touch_loaded(pip: list[str], req: Path) -> list[str]:
+    """Какие уже загруженные программой пакеты pip стал бы ставить или менять: их файлы заняты, такая
+    установка из окна сломала бы окружение. Пусто – можно ставить."""
+    r = subprocess.run([*pip, "install", "--dry-run", "--quiet", "--report", "-", "-r", str(req)],
+                       capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=places.NO_WINDOW)
+    if r.returncode:
+        raise RuntimeError(r.stderr.strip()[-300:] or "pip не смог проверить установку")
+    names = [i["metadata"]["name"] for i in json.loads(r.stdout or "{}").get("install", [])]
+    loaded = {m.split(".")[0].lower().replace("_", "-") for m in list(sys.modules)}
+    return [n for n in names if n.lower().replace("_", "-") in loaded and not n.lower().startswith("openvino")]
 
 
 def _open(p: Path) -> str:

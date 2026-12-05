@@ -100,7 +100,7 @@ def test_devices_named_by_kind_and_unavailable_ones_just_grey():
     from asr.devices import Device
     titles = {"cpu": "Процессор", "intel": "Встроенная видеокарта Intel", "cuda": "Дискретная видеокарта"}
     d = app._device(Device("cuda", "Видеокарта NVIDIA (CUDA)", False, "видеокарты NVIDIA нет"), titles)
-    assert d == {"key": "cuda", "title": "Дискретная видеокарта", "ok": False, "note": ""}
+    assert d == {"key": "cuda", "title": "Дискретная видеокарта", "ok": False, "note": "", "setup": ""}
     ok = app._device(Device("intel", "x", True, "Intel(R) Iris(R) Xe Graphics (iGPU)", "экспериментально"), titles)
     assert ok["title"] == "Встроенная видеокарта Intel" and ok["note"] == "экспериментально"
 
@@ -180,3 +180,50 @@ def test_gpu_titles_arc_and_apu():
     assert gpu_titles(["Intel(R) Arc(TM) Graphics"], False)["intel"] == "Встроенная видеокарта Intel"
     assert gpu_titles(["AMD Radeon RX Vega 11 Graphics"], False) == {
         "intel": "Встроенная видеокарта AMD", "cuda": "Дискретная видеокарта"}
+
+
+def test_intel_without_openvino_can_be_chosen_but_start_sends_to_settings(api, monkeypatch):
+    a, tmp = api
+    from asr import devices
+
+    monkeypatch.setitem(sys.modules, "openvino", None)  # import openvino -> ImportError
+    monkeypatch.setattr(devices, "_windows_adapters", lambda: ["Intel(R) Iris(R) Xe Graphics"])
+    d = devices.intel_gpu()
+    assert not d.ok and d.setup == "openvino"
+    monkeypatch.setattr(devices, "_windows_adapters", lambda: ["AMD Radeon RX 7600"])
+    assert devices.intel_gpu().setup == ""  # видеокарты Intel нет – ставить нечего
+    a._downloading, a._dl_lock = "", app.threading.Lock()
+    a._queue.set_options(device="intel")
+    monkeypatch.setattr(app, "openvino_installed", lambda: False)
+    assert "OpenVINO" in a.start() and not a._worker.busy
+
+
+def test_openvino_row_only_with_intel_graphics(api, monkeypatch):
+    a, tmp = api
+    from asr import devices
+
+    a._downloading = ""
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    monkeypatch.setattr(app, "openvino_installed", lambda: False)
+    monkeypatch.setattr(devices, "_windows_adapters", lambda: ["Intel(R) Arc(TM) A770 Graphics"])  # и дискретная Arc
+    rows = a.models()["rows"]
+    keys = [r["key"] for r in rows]
+    assert keys.index("openvino") == keys.index("whisper-large-v3") + 1 and not rows[keys.index("openvino")]["downloaded"]
+    monkeypatch.setattr(devices, "_windows_adapters", lambda: ["AMD Radeon(TM) Graphics"])
+    assert "openvino" not in [r["key"] for r in a.models()["rows"]]
+
+
+def test_pip_refused_when_it_would_replace_loaded_packages(monkeypatch, tmp_path):
+    import json as _json
+
+    report = {"install": [{"metadata": {"name": "openvino"}}, {"metadata": {"name": "numpy"}},
+                          {"metadata": {"name": "openvino-telemetry"}}]}
+
+    class R:
+        returncode, stdout, stderr = 0, _json.dumps(report), ""
+
+    monkeypatch.setattr(app.subprocess, "run", lambda *a, **k: R())
+    assert app._pip_would_touch_loaded(["pip"], tmp_path / "r.txt") == ["numpy"]  # numpy загружен, openvino – нет
+    report["install"] = report["install"][::2]
+    R.stdout = _json.dumps(report)
+    assert app._pip_would_touch_loaded(["pip"], tmp_path / "r.txt") == []

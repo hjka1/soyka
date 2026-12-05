@@ -29,12 +29,13 @@ class Device:
     ok: bool
     why: str = ""  # почему недоступно, или что это за устройство, если доступно
     note: str = ""  # оговорка к доступному устройству (например, о качестве)
+    setup: str = ""  # чего не хватает, чтобы заработало: "openvino" – видеокарта Intel есть, OpenVINO не установлен
 
 
 # Iris Xe с драйвером 31.0.101.5333: GigaAM v4 RNN-T на записи встречи дал WER 21,4% против 18,8% на
 # процессоре, и это не fp16 (fp32-модель на видеокарте тоже 21,4%, она же через OpenVINO на процессоре 18,7%):
 # ошибается компилятор драйвера (kernel.errors.txt от IGC). Пока не проверено на других драйверах – экспериментально.
-INTEL_NOTE = "экспериментально: на тестовой встрече ошибок в словах на 3 пункта больше, чем на процессоре"
+INTEL_NOTE = "На видеокартах Intel UHD и Iris распознавание может быть немного хуже, чем на процессоре"
 
 
 # ---------- процессор ----------
@@ -152,7 +153,7 @@ def intel_gpu() -> Device:
         if not adapters:  # не Windows или список не получен: про видеокарту ничего не известно
             why = f"не установлен OpenVINO: {install}"
         elif any("intel" in a.lower() for a in adapters):
-            why = f"нужен OpenVINO: {install}"
+            return Device(INTEL, TITLES[INTEL], False, f"нужен OpenVINO: {install}", setup="openvino")
         else:
             why = "видеокарты Intel нет"
         return Device(INTEL, TITLES[INTEL], False, why)

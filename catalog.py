@@ -97,7 +97,7 @@ def rows(models_dir: Path) -> list[dict]:
     out = [row(m.key, m.title, m.mb, "asr") for m in MODELS]
     cache = models_dir / OV_CACHE
     if cache.exists():
-        out.append({"key": OV_CACHE, "title": "Кэш OpenVINO для встроенной видеокарты Intel", "group": "asr",
+        out.append({"key": OV_CACHE, "title": "Кэш OpenVINO", "group": "asr",
                     "downloaded": True, "present": True, "mb": disk_mb(cache), "cache": True})
     out.append(row(ROLES, ROLES_TITLE, ROLES_MB, "roles"))
     return out

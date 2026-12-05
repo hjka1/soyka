@@ -160,6 +160,7 @@ window.sayso = {
       case "rename_error": toast(e.text); refresh(); break;
       case "queue": toast(e.message); refresh(); break;
       case "people": loadPeople(); break;
+      case "devices": api.info().then(i => { info = i; fill($("device"), ""); renderOptions(); }); break;
       case "models": downloading = ""; consoleText = ""; renderConsole(); toast(e.text); loadModels(); break;
       case "applied": refresh(); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
@@ -459,12 +460,19 @@ function renderOptions() {
   $("model").value = m.key; $("model").disabled = busy;
   $("modelNote").textContent = m.note;
   const threads = o.threads || info.cpu_threads;   // «Потоков процессора» в настройках; 0 – авто
-  fill($("device"), m.devices.map(d => `<option value="${d.key}" ${d.ok ? "" : "disabled"}>${esc(d.title)}${
+  fill($("device"), m.devices.map(d => `<option value="${d.key}" ${d.ok || d.setup ? "" : "disabled"}>${esc(d.title)}${
     d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : ""}</option>`).join(""));
   $("device").value = o.device; $("device").disabled = busy;
   const dev = m.devices.find(d => d.key === o.device);
-  $("deviceNote").textContent = dev && dev.note ? dev.note : "";
-  $("deviceNote").classList.toggle("warn", !!(dev && dev.note));
+  const setup = dev && dev.setup === "openvino";   // видеокарта Intel есть, OpenVINO нет: выбрать можно
+  $("deviceNote").innerHTML = setup ? `Нужно установить OpenVINO <button class="link" id="goSetup">Перейти в настройки</button>`
+    : esc(dev && dev.note ? dev.note : "");
+  $("deviceNote").classList.toggle("warn", !!(dev && (dev.note || setup)));
+  if (setup) $("goSetup").onclick = async () => {
+    document.querySelector("nav button[data-tab=t-settings]").click();
+    await loadModels();   // строки моделей приходят не сразу
+    const r = $("row-openvino"); if (r) r.scrollIntoView({block: "center"});
+  };
   const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
   fill($("lang"), langs.map(c => `<option value="${c}">${esc(LANG_NAMES[c] || c)}</option>`).join(""));
   $("lang").value = o.lang; $("lang").disabled = busy;
@@ -493,7 +501,7 @@ function renderDefaultModel(key) {
 }
 $("model").onchange = () => {
   const m = info.models.find(x => x.key === $("model").value);
-  const dev = m.devices.find(d => d.key === snap.options.device && d.ok) ? snap.options.device : "cpu";
+  const dev = m.devices.find(d => d.key === snap.options.device && (d.ok || d.setup)) ? snap.options.device : "cpu";
   const lang = !m.languages || m.languages.includes(snap.options.lang) ? snap.options.lang : "ru";
   setOptions({asr: m.asr, model: m.model, device: dev, lang});
 };
@@ -566,6 +574,7 @@ $("recBtn").onclick = async () => {
 
 // ---------------------------------------------------------------- настройки программы: модели
 let modelRows = [], downloading = "";
+const MODEL_GROUPS = {asr: "Модели распознавания речи", roles: "Модели разметки голоса"};
 async function loadModels() {
   const r = await api.models();
   if (r.error) return toast(r.error);
@@ -574,14 +583,23 @@ async function loadModels() {
 const sizeText = mb => mb >= 1000 ? `${(mb / 1000).toFixed(1).replace(".", ",")} ГБ` : `${mb} МБ`;
 function renderModels() {
   $("models").innerHTML = modelRows.map((r, i) => {
-    const state = r.key === downloading ? esc(consoleText || "Скачивается…")
+    const state = r.key === downloading ? esc(consoleText || (r.tool ? "Устанавливается…" : "Скачивается…"))
+      : r.tool ? (r.downloaded ? "Установлен" : `Не установлен, ${sizeText(r.mb)}`)
       : r.cache ? sizeText(r.mb) : `${r.downloaded ? "Скачана" : r.present ? "Скачана не вся" : "Не скачана"}, ${sizeText(r.mb)}`;
-    const btn = r.key === downloading ? "" :
-      (r.downloaded ? "" : `<button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button> `) +
-      (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
-    const line = i && r.group !== modelRows[i - 1].group ? `<div class="group-line"></div>` : "";   // распознавание | разметка голосов
-    return `${line}<div class="srow"><div>${esc(r.title)}</div><div class="mute small">${state}</div><div>${btn}</div></div>`;
+    const btn = r.key === downloading ? "" : r.tool
+      ? (r.downloaded ? "" : `<button class="small" data-install ${downloading ? "disabled" : ""}>Установить</button>`)
+      : (r.downloaded ? "" : `<button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button> `) +
+        (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
+    const head = !i || r.group !== modelRows[i - 1].group
+      ? `<h3 class="group-head ${i ? "next" : ""}">${MODEL_GROUPS[r.group] || ""}</h3>` : "";
+    return `${head}<div class="srow" id="row-${r.key}"><div>${esc(r.title)}</div><div class="mute small">${state}</div><div>${btn}</div></div>`;
   }).join("");
+  const inst = $("models").querySelector("[data-install]");
+  if (inst) inst.onclick = async () => {
+    downloading = "openvino"; consoleText = ""; renderModels();
+    const msg = await api.install_openvino();
+    if (msg) { toast(msg); loadModels(); }
+  };
   $("models").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
     downloading = b.dataset.get; consoleText = ""; renderModels();   // до вызова: конец может прийти раньше ответа
     const msg = await api.download_model(b.dataset.get);
