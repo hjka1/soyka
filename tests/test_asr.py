@@ -98,3 +98,13 @@ def test_contours_of_a_meeting_counted_once(tmp_path, monkeypatch):
     apply_review.update_contours(data, "встреча")
     db = json.loads((tmp_path / "contours.json").read_text(encoding="utf-8"))
     assert sorted(db) == ["встреча", "другая"]
+
+
+def test_default_model_from_window_settings():
+    import results
+
+    assert results.from_tag("whisper-small") == ("whisper", "small")
+    assert results.from_tag("gigaam-v4-ctc") == ("gigaam-v4-ctc", None)
+    assert results.from_tag("") is None and results.from_tag("whisper") is None
+    assert transcribe.pick_asr(None, None, default="gigaam-v4-ctc") == "gigaam-v4-ctc"
+    assert transcribe.pick_asr(None, None, "ja", "cpu", default="gigaam-v4-ctc") == "whisper"  # still falls back

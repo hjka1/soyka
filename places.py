@@ -21,6 +21,7 @@ HOME = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) el
 SETTINGS = "settings.json"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # ffmpeg и др. из окна – без чёрного окна консоли
 PATHS = ("models_dir", "recordings_dir")  # настройки-папки: строка; путь без диска – от папки программы
+STRINGS = (*PATHS, "default_model")  # default_model – метка модели: gigaam-v4-rnnt, whisper-medium
 
 
 def settings() -> dict:
@@ -29,7 +30,7 @@ def settings() -> dict:
         data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
         if not isinstance(data, dict):
             raise ValueError("ожидается {\"models_dir\": \"путь\"}")
-        bad = [k for k in PATHS if not isinstance(data.get(k, ""), str)]
+        bad = [k for k in STRINGS if not isinstance(data.get(k, ""), str)]
         if bad:
             raise ValueError(f"{bad[0]} должен быть строкой-путём")
         return data
@@ -53,6 +54,11 @@ def _folder(key: str, default: str | Path) -> Path:
     """Путь с диском (D:/sayso-models) – как есть, без диска – от папки программы, ~ – папка пользователя."""
     p = Path(settings().get(key) or default).expanduser()
     return p if p.is_absolute() else HOME / str(p).lstrip("\\/")
+
+
+def default_model() -> str:
+    """Метка модели по умолчанию (окно и transcribe.bat без --asr); пусто – встроенная (asr.DEFAULT)."""
+    return settings().get("default_model") or ""
 
 
 def models() -> Path:

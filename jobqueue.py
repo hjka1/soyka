@@ -136,17 +136,33 @@ class Queue:
 
     def add(self, paths: list[str | Path]) -> list[Item]:
         """Добавить в конец; то, что уже в очереди, второй раз не добавляется."""
-        added = []
-        for p in media_files(paths):
+        return self.add_report(paths)["added"]
+
+    def add_report(self, paths: list[str | Path]) -> dict:
+        """{"added": [Item], "duplicates": [имя], "unsupported": [имя], "missing": [имя]}: что добавлено, что уже
+        было в очереди, что не запись, чего нет на диске. Не записи внутри перетащенной папки не в счёт – папки с документами обычны."""
+        out: dict = {"added": [], "duplicates": [], "unsupported": [], "missing": []}
+        files = []
+        for p in map(Path, paths):
+            if p.is_dir():
+                files += media_files([p])
+            elif p.suffix.lower() not in MEDIA_EXT:
+                out["unsupported"].append(p.name)
+            elif p.is_file():
+                files.append(p)
+            else:
+                out["missing"].append(p.name)
+        for p in files:
             with self.lock:
                 if any(_same(p, Path(i.path)) for i in self.items):
+                    out["duplicates"].append(p.name)
                     continue
             item = Item(str(p.resolve()), duration=self.probe(p))
             with self.lock:
                 self.items.append(item)
-            added.append(item)
+            out["added"].append(item)
         self.save()
-        return added
+        return out
 
     def remove(self, id: str) -> None:
         with self.lock:
@@ -274,6 +290,9 @@ class Worker:
         self.stop_after = False
         self._paused = False  # «Пауза» держится и на следующую запись
         self._lock = threading.Lock()  # running и отложенное имя: окно и поток меняют их одновременно
+        # голоса (voices/) и калибровка: распознавание записи их читает, применение правок (окно правок)
+        # пишет – не одновременно; правки ждут конца записи в работе
+        self.files = threading.Lock()
         self._stop: Stop | None = None
         self._thread: threading.Thread | None = None
         self._runner: Runner | None = None
@@ -473,7 +492,8 @@ class Worker:
             self.emit({"type": "start", "id": item.id})
             event = {"type": "error", "id": item.id}
             try:
-                out = runner.run(item.job(), self._stop)
+                with self.files:
+                    out = runner.run(item.job(), self._stop)
                 item.error = ""
                 if not out.stopped:  # «Заново» и «Стоп»: прежний полный результат цел, заново – и в следующий раз
                     item.restart = False

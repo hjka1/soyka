@@ -232,6 +232,12 @@ function speakersTxt(){
   return lines.join("\n") + "\n";
 }
 function stem(){ return data.stem || (data.media || data.title).replace(/\.[^.]+$/, ""); }
+// в окне Sayso: сохраняет сама программа, рядом с записью, и сразу применяет правки
+const inApp = () => window.pywebview && window.pywebview.api && window.pywebview.api.save_review;
+function appliedStatus(text, done){
+  setStatus(text);
+  if (done) { try { localStorage.removeItem(KEY); } catch(e) {} document.getElementById("banner").innerHTML = ""; }
+}
 async function saveFile(name, body, mime){
   const blob = new Blob([body], {type: mime});
   if (window.showSaveFilePicker) {
@@ -247,16 +253,25 @@ async function saveFile(name, body, mime){
 document.getElementById("save").onclick = async () => {
   document.activeElement && document.activeElement.blur();
   const out = clone(data); out.saved = new Date().toISOString(); out.edits = edits;
+  if (inApp()) { const r = await window.pywebview.api.save_review("review", JSON.stringify(out, null, 1)); setStatus(r.text); return; }
   if (await saveFile(stem() + ".review.json", JSON.stringify(out, null, 1), "application/json"))
     setStatus(`сохранено ${new Date().toLocaleTimeString("ru")}, правок ${edits}. Дальше: перетащи .review.json на apply_review.bat`);
 };
-document.getElementById("savetxt").onclick = () => saveFile(stem() + ".speakers.txt", speakersTxt(), "text/plain");
+document.getElementById("savetxt").onclick = async () => {
+  if (inApp()) setStatus((await window.pywebview.api.save_review("speakers", speakersTxt())).text);
+  else saveFile(stem() + ".speakers.txt", speakersTxt(), "text/plain");
+};
 document.getElementById("reset").onclick = () => {
   if (!confirm("Убрать все правки и вернуть исходную расшифровку?")) return;
   localStorage.removeItem(KEY); data = clone(EMBEDDED); edits = 0; cur = -1;
   document.getElementById("banner").innerHTML = ""; setStatus(""); renderAll();
 };
 
+window.addEventListener("pywebviewready", () => {
+  if (!inApp()) return;
+  document.getElementById("save").textContent = "Сохранить и применить";
+  document.getElementById("savetxt").textContent = "Сохранить текст";
+});
 load();
 document.getElementById("title").textContent = data.title;
 document.title = "Правка: " + data.title;

@@ -41,7 +41,7 @@ def find_json(arg: Path) -> Path:
     raise SystemExit(f"Нет файла правок рядом с {arg.name}: {arg.stem}.<модель>.review.json")
 
 
-def rebuild(data: dict, base: Path) -> list[dict]:
+def rebuild(data: dict, base: Path, log=print) -> list[dict]:
     """base: путь без вида файла (C:/rec/встреча.gigaam-v4-rnnt)."""
     turns, f0, names = sp.import_turns(data)
     txt, md = sp.render(turns, f0, names, data["title"])
@@ -56,11 +56,11 @@ def rebuild(data: dict, base: Path) -> list[dict]:
     clean["stem"] = base.name  # страница сохранит правки под этим же именем
     out(results.PAGE).write_text(sp.review_html(clean), encoding="utf-8")
     kinds = ".speakers.txt / .prosody.md / .review.html" if with_prosody else ".speakers.txt / .review.html"
-    print(f"Пересобраны {base.name}{kinds}, реплик {len(turns)}, людей {len(names)}")
+    log(f"Пересобраны {base.name}{kinds}, реплик {len(turns)}, людей {len(names)}")
     return turns
 
 
-def update_voices(data: dict, media: Path, threads: int) -> None:
+def update_voices(data: dict, media: Path, threads: int, log=print) -> None:
     names = [s["name"].strip() for s in data["speakers"]]
     spans: dict[int, list] = {}
     for tr in data["turns"]:
@@ -69,10 +69,10 @@ def update_voices(data: dict, media: Path, threads: int) -> None:
     todo = {k: v for k, v in spans.items() if names[k] and not sp.GENERIC.match(names[k])
             and sum(b - a for a, b in v) >= MIN_VOICE_SEC}
     if not todo:
-        print("Голоса: настоящих имён нет, профили не обновлены (имена задаются в карточках сверху страницы)")
+        log("Голоса: настоящих имён нет, профили не обновлены (имена задаются в карточках сверху страницы)")
         return
     if not media.exists():
-        print(f"Голоса: запись {media} не найдена, профили не обновлены")
+        log(f"Голоса: запись {media} не найдена, профили не обновлены")
         return
     with tempfile.TemporaryDirectory() as tmp:
         wav = Path(tmp) / "audio.wav"
@@ -89,17 +89,17 @@ def update_voices(data: dict, media: Path, threads: int) -> None:
         if name in old:
             score = float((old[name] @ e).max())
             if score < SAME_PERSON:
-                print(f"Голоса: {name}: новый голос не похож на сохранённый (косинус {score:.2f}), "
+                log(f"Голоса: {name}: новый голос не похож на сохранённый (косинус {score:.2f}), "
                       f"не записан. Другой человек с тем же именем? Удали voices/{name}.npy, если профиль устарел")
                 continue
             n = sp.save_profile(name, e)
-            print(f"Голоса: {name}: добавлен образец (сходство со старыми {score:.2f}), всего {n}")
+            log(f"Голоса: {name}: добавлен образец (сходство со старыми {score:.2f}), всего {n}")
         else:
             sp.save_profile(name, e)
-            print(f"Голоса: {name}: новый профиль, {sum(b - a for a, b in v):.0f} с речи")
+            log(f"Голоса: {name}: новый профиль, {sum(b - a for a, b in v):.0f} с речи")
 
 
-def update_contours(data: dict, key: str) -> None:
+def update_contours(data: dict, key: str, log=print) -> None:
     """key – запись (не результат модели): правки одной встречи на страницах двух моделей
     не должны считаться дважды, последние заменяют прежние."""
     calib = places.calibration()
@@ -116,7 +116,7 @@ def update_contours(data: dict, key: str) -> None:
     store.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
     allrows = [r for v in db.values() for r in v]
     fixed = sum(r["fixed"] for r in allrows)
-    print(f"Контуры: {len(rows)} меток из этого файла ({sum(r['fixed'] for r in rows)} исправлено), всего {len(allrows)}")
+    log(f"Контуры: {len(rows)} меток из этого файла ({sum(r['fixed'] for r in rows)} исправлено), всего {len(allrows)}")
     if len(allrows) < MIN_LABELS or fixed == 0:
         return
     th0 = sp.contour_thresholds()
@@ -131,9 +131,9 @@ def update_contours(data: dict, key: str) -> None:
                     best, best_th = a, th
     if best_th is not th0:
         (calib / "contour_thresholds.json").write_text(json.dumps(best_th), encoding="utf-8")
-        print(f"Контуры: пороги подстроены {th0} -> {best_th}, совпадение с оператором {acc(th0):.0%} -> {best:.0%}")
+        log(f"Контуры: пороги подстроены {th0} -> {best_th}, совпадение с оператором {acc(th0):.0%} -> {best:.0%}")
     else:
-        print(f"Контуры: текущие пороги {th0} лучшие, совпадение с оператором {best:.0%}")
+        log(f"Контуры: текущие пороги {th0} лучшие, совпадение с оператором {best:.0%}")
 
 
 def main() -> int:
@@ -143,7 +143,12 @@ def main() -> int:
     ap.add_argument("--no-voices", action="store_true", help="не трогать профили голосов")
     args = ap.parse_args()
 
-    js = find_json(Path(args.path))
+    apply(find_json(Path(args.path)), args.threads, not args.no_voices)
+    return 0
+
+
+def apply(js: Path, threads: int = 8, voices: bool = True, log=print) -> None:
+    """Всё по одному .review.json: пересборка файлов, голоса, контуры. log – куда писать (окно: в страницу)."""
     if results.parse(js) is None:
         raise SystemExit(f"{js.name}: в имени нет модели (встреча.<модель>.review.json). Это правки старой версии: "
                          f"переименуйте старые результаты Whisper – venv\\Scripts\\python.exe rename_whisper_results.py "
@@ -151,12 +156,11 @@ def main() -> int:
     data = json.loads(js.read_text(encoding="utf-8"))
     base = js.with_name(js.name[: -len(results.REVIEW)])
     media = js.with_name(data.get("media") or "")
-    print(f"Правки: {js.name}, сохранены {data.get('saved', '?')}, правок на странице {data.get('edits', '?')}")
-    rebuild(data, base)
-    if not args.no_voices:
-        update_voices(data, media, args.threads)
-    update_contours(data, results.recording_stem(js, data))
-    return 0
+    log(f"Правки: {js.name}, сохранены {data.get('saved', '?')}, правок на странице {data.get('edits', '?')}")
+    rebuild(data, base, log)
+    if voices:
+        update_voices(data, media, threads, log)
+    update_contours(data, results.recording_stem(js, data), log)
 
 
 if __name__ == "__main__":

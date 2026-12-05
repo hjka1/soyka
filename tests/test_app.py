@@ -44,12 +44,119 @@ def test_options_change_only_while_idle_and_unknown_keys_dropped(api, monkeypatc
 
 def test_add_remove_rename_cancel(api):
     a, tmp = api
-    assert a.add_paths([str(tmp)]) == {"added": 1, "skipped": 0}
+    assert a.add_paths([str(tmp)]) == {"added": 1, "message": ""}
     it = a._queue.items[0]
-    assert a.rename(it.id, "a:b") == {"error": 'В имени файла нельзя \ / : * ? " < > |', "busy": False}
+    assert a.rename(it.id, "a:b") == {"error": r'В имени файла нельзя \ / : * ? " < > |', "busy": False}
     assert a.rename(it.id, "Планёрка") == {"path": str(tmp / "Планёрка.m4a")}
     it.pending_name, it.rename_error = "X", "занят"
     a.cancel_rename(it.id)
     assert it.pending_name == it.rename_error == ""
     a.remove(it.id)
     assert a._queue.items == []
+
+
+def test_add_messages_one_many_mixed_unsupported(api):
+    a, tmp = api
+    (tmp / "b.m4a").write_bytes(b"x")
+    (tmp / "doc.txt").write_text("x")
+    a.add_paths([str(tmp / "a.m4a")])
+    assert a.add_paths([str(tmp / "a.m4a")])["message"] == "Файл уже добавлен в очередь"
+    r = a.add_paths([str(tmp / "a.m4a"), str(tmp / "b.m4a")])
+    assert r == {"added": 1, "message": "Добавлены: b.m4a. Уже в очереди: a.m4a"}
+    assert a.add_paths([str(tmp / "a.m4a"), str(tmp / "b.m4a")])["message"] == "Файлы уже добавлены в очередь"
+    assert a.add_paths([str(tmp / "doc.txt")])["message"] == "Неподдерживаемый формат"
+    assert a.add_paths([str(tmp / "gone.m4a")])["message"] == "Не найден: gone.m4a"
+    assert a.add_paths([str(tmp)])["message"] == "Файлы уже добавлены в очередь"  # .txt внутри папки не в счёт
+
+
+def test_added_message_lists_and_limits_names():
+    m = app.added_message
+    assert m(["a", "b"], [], ["x.pdf"]) == "Добавлены: a, b. Неподдерживаемый формат: x.pdf"
+    assert m([], [], ["x.pdf", "y.doc"]) == "Неподдерживаемый формат: x.pdf, y.doc"
+    assert m(list("abcde"), ["z"], []) == "Добавлены: a, b, c и ещё 2. Уже в очереди: z"
+    assert m([], [], []) == "Записей не найдено"
+    assert m(["a"], [], [], ["b.m4a"]) == "Добавлены: a. Не найден: b.m4a"
+
+
+def test_default_model_goes_to_settings_and_idle_queue(api, monkeypatch):
+    a, tmp = api
+    saved = {}
+    monkeypatch.setattr(app.places, "default_model", lambda: saved.get("default_model", ""))
+    monkeypatch.setattr(app.places, "save_settings", lambda **kw: saved.update(kw))
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    monkeypatch.setattr(app.places, "recordings", lambda: tmp)
+    assert a.settings()["default_model"] == app.results.tag(app.asr.DEFAULT)
+    a._queue.set_options(device="intel", lang="kk")
+    assert a.set_default_model("whisper-medium")["default_model"] == "whisper-medium"
+    o = a._queue.opts
+    assert (o.asr, o.model, o.device, o.lang) == ("whisper", "medium", "cpu", "kk")  # Whisper не умеет Intel
+    assert "error" in a.set_default_model("nope")
+    monkeypatch.setattr(jobqueue.Worker, "busy", property(lambda self: True))
+    assert a.set_default_model("gigaam-v4-ctc")["message"]  # сказать, что очереди не досталось
+    assert saved["default_model"] == "gigaam-v4-ctc" and a._queue.opts.asr == "whisper"  # очередь идёт – не трогать
+
+
+def test_device_titles_say_which_model_does_not_run():
+    from asr.devices import Device
+    d = app._device(Device("intel", "Видеокарта Intel (OpenVINO)", False, "эта модель на ней не работает"), "Whisper medium", False)
+    assert d["title"] == "Видеокарта Intel" and d["why"] == "Whisper medium на ней не работает"
+    ok = app._device(Device("intel", "x", True, "Intel(R) Iris(R) Xe Graphics (iGPU)", "экспериментально"), "GigaAM", True)
+    assert ok["why"] == "" and ok["note"] == "экспериментально"
+
+
+def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch):
+    applied = []
+    monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log: applied.append(js))
+    host = app.Api.__new__(app.Api)
+    host._window = None
+    host._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
+    host._worker = jobqueue.Worker(host._queue)
+    host._queue.set_options(threads=4)
+    page = tmp_path / "встреча.gigaam-v4-rnnt.review.html"
+    r = app.Review(host, page)
+    assert r.save_review("speakers", "текст")["ok"]
+    assert (tmp_path / "встреча.gigaam-v4-rnnt.speakers.txt").read_text(encoding="utf-8") == "текст"
+    r._apply = lambda js: applied.append(js)  # без потока
+    assert r.save_review("review", "{}")["ok"]
+    assert applied == [tmp_path / "встреча.gigaam-v4-rnnt.review.json"]
+    assert r.save_review("../../evil", "x")["ok"]  # вид не из списка – это текст, путь из имени страницы
+    assert not (tmp_path.parent / "evil").exists()
+
+
+def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
+    host = app.Api.__new__(app.Api)
+    host._window = None
+    host._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
+    host._queue.set_options(threads=2)
+    host._worker = jobqueue.Worker(host._queue)
+    order, statuses = [], []
+    monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log: order.append("apply"))
+    r = app.Review(host, tmp_path / "a.gigaam-v4-rnnt.review.html")
+    r._status = lambda text, done=None: statuses.append(text)
+    host._worker.files.acquire()  # идёт распознавание
+    t = app.threading.Thread(target=r._apply, args=(tmp_path / "a.json",))
+    t.start()
+    t.join(0.3)
+    assert order == [] and "запись в работе" in statuses[0]
+    order.append("run done")
+    host._worker.files.release()
+    t.join(5)
+    assert order == ["run done", "apply"] and statuses[-1].startswith("Сохранено и применено")
+
+
+def test_old_review_page_gets_rebuilt_with_save_hook(tmp_path):
+    data = {"title": "t", "media": "a.m4a", "speakers": [], "turns": []}
+    page = tmp_path / "a.gigaam-v4-rnnt.review.html"
+    page.write_text("<script>\n" + app.rename.EMBED + app.json.dumps(data) + ";\n</script>", encoding="utf-8")
+    app._with_hook(page)
+    html = page.read_text(encoding="utf-8")
+    assert app.HOOK in html and app.rename.page_data(html)[0] == data
+
+
+def test_default_model_only_for_a_new_queue(tmp_path, monkeypatch):
+    monkeypatch.setattr(app.places, "default_model", lambda: "whisper-medium")
+    monkeypatch.setattr(app, "Queue", lambda: jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0))
+    assert app.Api()._queue.opts.asr == "whisper"  # новая очередь – с моделью по умолчанию
+    q = jobqueue.Queue(tmp_path / "queue.json")
+    q.set_options(asr="gigaam-v4-ctc", model=None)
+    assert app.Api()._queue.opts.asr == "gigaam-v4-ctc"  # выбранное в прошлый раз не сбрасывается

@@ -30,6 +30,8 @@ import sys
 from pathlib import Path
 
 import asr
+import places
+import results
 from pipeline import MEDIA_EXT, Job, Options, Runner
 
 
@@ -74,7 +76,16 @@ def main() -> int:
         return 0
     if not args.paths:
         ap.error("укажите файл или папку")
-    args.asr = pick_asr(args.asr, args.model, args.lang, args.device)
+    default = (asr.DEFAULT, None)
+    if args.asr is None and args.model is None:  # модель по умолчанию из настроек окна
+        try:
+            default = results.from_tag(places.default_model()) or default
+        except SystemExit:
+            pass  # испорченный settings.json: здесь хватит встроенной модели, папку моделей он остановит и так
+    picked = pick_asr(args.asr, args.model, args.lang, args.device, default=default[0])
+    if args.asr is None and picked == "whisper" and default[0] == "whisper" and args.model is None:
+        args.model = default[1]
+    args.asr = picked
     opts = Options(asr=args.asr, device=args.device, model=args.model, lang=args.lang, speakers=args.speakers,
                    prosody=not args.no_prosody, threads=args.threads or 0, threshold=args.threshold,
                    voice_sim=args.voice_sim, force=args.force)
@@ -116,7 +127,8 @@ def list_devices() -> None:
 FALLBACK = ("gigaam-ml-v2", "whisper")  # если модель по умолчанию не умеет язык или устройство
 
 
-def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru", device: str = "cpu") -> str:
+def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru", device: str = "cpu",
+             default: str = asr.DEFAULT) -> str:
     """Модель, если --asr не задан. «--model small» по-прежнему значит Whisper small. Если модель
     по умолчанию не знает язык или не работает на устройстве, берётся первая из FALLBACK, которая
     умеет и то и другое (--lang de --device intel -> Multilingual-v2, --device cuda -> Whisper)."""
@@ -125,16 +137,16 @@ def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru"
             print("Модель распознавания: Whisper (задан --model; выбрать явно – ключ --asr)")
             return "whisper"
         fits = lambda c: (c.languages is None or lang in c.languages) and device in c.devices  # noqa: E731
-        cls = asr.backend_class(asr.DEFAULT)
+        cls = asr.backend_class(default)
         if fits(cls):
-            return asr.DEFAULT
+            return default
         why = (f"{cls.title} не знает язык «{lang}»" if cls.languages is not None and lang not in cls.languages
                else f"{cls.title} не работает на «{device}»")
         for alt in FALLBACK:
             if fits(asr.backend_class(alt)):
                 print(f"Модель распознавания: {asr.backend_class(alt).title} ({why}; выбрать явно – ключ --asr)")
                 return alt
-        return asr.DEFAULT  # не подходит ничего: asr.create объяснит, что именно
+        return default  # не подходит ничего: asr.create объяснит, что именно
     if whisper_size and name != "whisper":
         raise SystemExit(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
                          f"Уберите --model или укажите --asr whisper")

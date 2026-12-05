@@ -86,15 +86,18 @@
     </section>
 
     <section>
+      <h2>Распознавание</h2>
+      <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div></div></div>
+    </section>
+
+    <section>
       <h2>Сохранённые голоса</h2>
       <div id="voices"></div>
     </section>
 
     <section>
       <h2>Дополнительно</h2>
-      <div class="srow"><div>Потоков процессора</div><div><select id="threads">
-        <option value="0">Авто (по процессору)</option><option>4</option><option>6</option><option>8</option><option>12</option><option>16</option>
-      </select></div><div></div></div>
+      <div class="srow"><div>Потоков процессора</div><div><select id="threads"><option value="0">Авто</option></select></div><div></div></div>
       <div class="srow"><div>Порог голосов</div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"> <span class="mute small">выше – меньше людей, если число участников «Авто»</span></div><div></div></div>
       <div class="srow"><div>Сходство с голосом</div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"> <span class="mute small">с какого сходства подписывать человека по имени</span></div><div></div></div>
     </section>
@@ -116,7 +119,7 @@ let api = null, info = null, snap = null, voices = [];
 let live = {};             // id -> {stages, index, frac, what}: прогресс записи в работе
 let consoleText = "";      // последняя строка вывода моделей (загрузка, скачивание)
 let renameErr = {};        // id -> {msg, busy, name}: ошибка переименования, пока её не закрыли
-let editing = null, dragId = null, dragPerson = null, shownSettingsError = "";
+let editing = null, dragId = null, dragPerson = null, shownSettingsError = "", defaultKey = "";
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const hms = s => { s = Math.max(0, Math.round(s || 0)); return [s / 3600 | 0, (s % 3600) / 60 | 0, s % 60].map(v => String(v).padStart(2, "0")).join(":"); };
@@ -142,7 +145,9 @@ window.sayso = {
       case "error": delete live[id]; toast("Ошибка: " + e.text); refresh(); break;
       case "fatal": consoleText = ""; renderConsole(); toast(e.text); refresh(); break;
       case "rename_error": toast(e.text); refresh(); break;
-      case "queue": if (e.skipped) toast(e.added ? `Добавлено: ${e.added}, уже были или не записи: ${e.skipped}` : "Эти файлы уже в очереди или это не записи"); refresh(); break;
+      case "queue": toast(e.message); refresh(); break;
+      case "people": loadPeople(); break;
+      case "applied": refresh(); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
   },
@@ -152,7 +157,7 @@ window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   await Promise.all([refresh(), loadPeople(), loadSettings()]);
   info = await api.info();   // проверка видеокарт – несколько секунд
-  renderOptions();
+  renderThreads(); renderDefaultModel(); renderOptions();
 });
 
 async function refresh() {
@@ -178,8 +183,7 @@ function render() {
   const items = snap.items, left = items.filter(x => TODO.has(x.state) || x.state === "running").length;
   $("qcount").textContent = items.length ? `${items.length} ${plural(items.length, "запись", "записи", "записей")}, к обработке ${left}` : "";
   const list = $("qlist");
-  list.innerHTML = `<div class="drop">${items.length ? "Перетащите файл сюда" :
-    `<div class="empty">Перетащите файл сюда<br><span class="small">или «Добавить файлы…» сверху</span></div>`}</div>`;
+  list.innerHTML = `<div class="drop">${items.length ? "Перетащите файлы сюда" : `<div class="empty">Перетащите файлы сюда</div>`}</div>`;
   for (const it of items) list.appendChild(itemEl(it));
   if (snap.settings_error && snap.settings_error !== shownSettingsError) toast(shownSettingsError = snap.settings_error);
 }
@@ -259,11 +263,11 @@ function renderRunning() {   // только ячейка записи в раб
 
 function actsHtml(it) {
   const s = it.state;
+  const rm = `<button class="small danger" data-act="remove" title="Убрать из очереди (файлы остаются)">✕</button>`;
   if (s === "done") return `<button class="small" data-act="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>
     <button class="small" data-act="text">Текст</button><button class="small" data-act="folder">Папка</button>
-    <button class="small" data-act="restart" title="Распознать заново: прежний результат заменится только полным">↻</button>`;
+    <button class="small" data-act="restart" title="Распознать заново: прежний результат заменится только полным">↻</button>${rm}`;
   if (s === "running") return "";
-  const rm = `<button class="small danger" data-act="remove" title="Убрать из очереди (файлы остаются)">✕</button>`;
   if (s === "paused") return `<button class="small" data-act="restart" title="Не продолжать с места остановки">Заново</button>${rm}`;
   if (s === "error") return `<button class="small" data-act="retry">Повторить</button>${rm}`;
   return rm;
@@ -348,7 +352,7 @@ const qlist = $("qlist");
 qlist.addEventListener("dragover", e => { if (dragId || dragPerson) return; e.preventDefault(); qlist.classList.add("over"); });
 qlist.addEventListener("dragleave", e => { if (!qlist.contains(e.relatedTarget)) qlist.classList.remove("over"); });
 qlist.addEventListener("drop", e => { if (dragId || dragPerson) return; e.preventDefault(); qlist.classList.remove("over"); });
-$("pick").onclick = async () => { const r = await api.pick_files(); if (r.added) toast(`Добавлено: ${r.added}`); refresh(); };
+$("pick").onclick = async () => { await api.pick_files(); refresh(); };   // что добавилось – событием queue
 $("clearDone").onclick = async () => { await api.clear_done(); refresh(); };
 
 // ---------------------------------------------------------------- люди: из стопки справа на запись
@@ -375,7 +379,7 @@ function personDrop(el, it) {
 function renderPool() {
   $("pool").innerHTML = voices.length
     ? voices.map(v => `<span class="chip" draggable="true" data-p="${esc(v.name)}" title="Образцов голоса: ${v.n}">${esc(v.name)}</span>`).join("")
-    : `<span class="mute small">Пока никого: имена даются на странице правок, голоса сохраняет apply_review</span>`;
+    : "";
   $("pool").querySelectorAll(".chip").forEach(c => {
     c.ondragstart = e => { dragPerson = c.dataset.p; c.classList.add("dragging"); e.dataTransfer.setData("text/plain", c.dataset.p); e.dataTransfer.effectAllowed = "copy"; };
     c.ondragend = () => { dragPerson = null; c.classList.remove("dragging"); document.querySelectorAll(".pdrop,.pdeny").forEach(x => x.classList.remove("pdrop", "pdeny")); };
@@ -429,14 +433,17 @@ function renderOptions() {
   $("roles").checked = o.speakers; $("prosody").checked = o.prosody && o.speakers;
   $("roles").disabled = busy; $("prosody").disabled = busy || !o.speakers;
   $("prosodyBox").style.opacity = o.speakers ? "" : ".45";
-  $("threads").value = String(o.threads); $("threshold").value = o.threshold; $("voiceSim").value = o.voice_sim;
+  if (info) $("threads").value = String(o.threads);
+  $("threshold").value = o.threshold; $("voiceSim").value = o.voice_sim;
   $("optsNote").textContent = busy ? "Меняются, когда очередь стоит" : "";
   if (!info) { $("model").disabled = $("device").disabled = $("lang").disabled = true; $("modelNote").innerHTML = `<span class="loading">Проверяю устройства…</span>`; return; }
   const m = curModel();
-  $("model").innerHTML = info.models.map(x => `<option value="${x.key}">${esc(x.title)}${x.asr === info.default ? " – по умолчанию" : ""}</option>`).join("");
+  $("model").innerHTML = info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join("");
   $("model").value = m.key; $("model").disabled = busy;
   $("modelNote").textContent = m.note;
-  $("device").innerHTML = m.devices.map(d => `<option value="${d.key}" ${d.ok ? "" : "disabled"} title="${esc(d.why)}">${esc(d.title)}${d.ok ? (d.why ? " – " + esc(d.why) : "") : " – " + esc(d.why)}</option>`).join("");
+  const threads = o.threads || info.cpu_threads;   // «Потоков процессора» в настройках; 0 – авто
+  $("device").innerHTML = m.devices.map(d => `<option value="${d.key}" ${d.ok ? "" : "disabled"}>${esc(d.title)}${
+    d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : d.ok ? "" : " – " + esc(d.why)}</option>`).join("");
   $("device").value = o.device; $("device").disabled = busy;
   const dev = m.devices.find(d => d.key === o.device);
   $("deviceNote").textContent = dev && dev.note ? dev.note : "";
@@ -446,6 +453,19 @@ function renderOptions() {
   $("lang").value = o.lang; $("lang").disabled = busy;
 }
 async function setOptions(changes) { toast(await api.set_options(changes)); refresh(); }
+function renderThreads() {   // авто – сколько выбрал бы сам процессор; дальше – до всех потоков машины
+  const n = [4, 6, 8, 12, 16, 24, 32].filter(v => v <= Math.max(info.cpu_total, info.cpu_threads));
+  for (const v of [info.cpu_threads, snap ? snap.options.threads : 0]) if (v && !n.includes(v)) n.push(v);
+  $("threads").innerHTML = `<option value="0">Авто – ${info.cpu_threads}</option>` +
+    n.sort((a, b) => a - b).map(v => `<option value="${v}">${v}</option>`).join("");
+  if (snap) $("threads").value = String(snap.options.threads);
+}
+function renderDefaultModel(key) {
+  if (!info) return;
+  key = key || defaultKey;
+  $("defModel").innerHTML = info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join("");
+  if (key) $("defModel").value = key;
+}
 $("model").onchange = () => {
   const m = info.models.find(x => x.key === $("model").value);
   const dev = m.devices.find(d => d.key === snap.options.device && d.ok) ? snap.options.device : "cpu";
@@ -466,7 +486,14 @@ async function loadSettings() {
   if (s.error) return toast(s.error);
   $("mdir").textContent = $("mdir").title = s.models_dir;
   $("rdir").textContent = $("rdir").title = s.recordings_dir;
+  defaultKey = s.default_model; renderDefaultModel(defaultKey);
 }
+
+$("defModel").onchange = async () => {
+  const s = await api.set_default_model($("defModel").value);
+  if (s.error) toast(s.error); else { defaultKey = s.default_model; toast(s.message); }
+  renderDefaultModel(defaultKey); refresh();
+};
 $("chModels").onclick = async () => { const s = await api.choose_dir("models"); if (s.error) toast(s.error); loadSettings(); refresh(); };
 $("chRec").onclick = async () => { const s = await api.choose_dir("recordings"); if (s.error) toast(s.error); loadSettings(); };
 $("openModels").onclick = async () => toast(await api.open_dir("models"));

@@ -30,6 +30,13 @@ def tag(asr_name: str, model: str | None = None) -> str:
     return asr.backend_class(asr_name).tag(model)
 
 
+def from_tag(t: str) -> tuple[str, str | None] | None:
+    """Метка -> (ключ --asr, размер Whisper): whisper-small -> ("whisper", "small"); не метка – None."""
+    if WHISPER_TAG.fullmatch(t):
+        return "whisper", t[len("whisper-"):]
+    return (t, None) if is_tag(t) else None
+
+
 def is_tag(s: str) -> bool:
     return bool(WHISPER_TAG.fullmatch(s)) or (s in asr.names() and s != "whisper")
 

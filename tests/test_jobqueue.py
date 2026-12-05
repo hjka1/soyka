@@ -47,6 +47,9 @@ def test_add_expands_folders_skips_other_files_and_duplicates(env, tmp_path):
     q, w, events, hooks, recs = env
     assert [Path(i.path).name for i in q.add([recs])] == ["a.m4a", "b.mp4", "c.wav"]
     assert q.add([recs / "a.m4a", recs / "notes.txt"]) == []
+    r = q.add_report([recs / "a.m4a", recs / "notes.txt", recs])
+    assert r["added"] == [] and r["unsupported"] == ["notes.txt"]  # не запись внутри папки – не в счёт
+    assert r["duplicates"] == ["a.m4a", "a.m4a", "b.mp4", "c.wav"]
     q.move(q.items[2].id, 0)
     assert q.set_clusters(q.items[0].id, 2) == "" and q.add_person(q.items[0].id, "Анна") == ""
     again = jobqueue.Queue(tmp_path / "queue.json")  # the window was closed and opened again

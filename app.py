@@ -10,6 +10,8 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
 - Файлы, перетащенные из Проводника, приходят сюда событием drop со своими полными путями.
 - Вывод моделей в консоль (загрузка, скачивание с процентами) показывается строкой внизу окна.
 - Закрытие окна во время распознавания: «Стоп» с сохранением места, запись потом продолжится.
+- «Правки» открывают страницу правок (.review.html) отдельным окном; «Сохранить» в нём пишет
+  .review.json рядом с записью и сразу применяет его (apply_review.apply): пересборка файлов, голоса.
 """
 from __future__ import annotations
 
@@ -18,17 +20,20 @@ import os
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 import webview
 from webview.dom import DOMEventHandler
 
+import apply_review
 import asr
 import places
 import rename
+import results
 import speakers
 from jobqueue import OPTION_KEYS, Queue, Worker
-from results import PAGE, SPEAKERS, TEXT
+from results import PAGE, REVIEW, SPEAKERS, TEXT
 
 # модели в окне: (ключ в списке, --asr, размер Whisper, подсказка)
 MODELS = [
@@ -38,6 +43,34 @@ MODELS = [
     ("whisper-medium", "whisper", "medium", "Лучше с латиницей и аббревиатурами, в 9 раз медленнее"),
 ]
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
+DEVICE_TITLES = {"cpu": "Процессор", "intel": "Видеокарта Intel", "cuda": "Видеокарта NVIDIA"}
+SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
+
+
+def _names(names: list[str]) -> str:
+    more = len(names) - SHOW_NAMES
+    return ", ".join(names[:SHOW_NAMES]) + (f" и ещё {more}" if more > 0 else "")
+
+
+def added_message(added: list[str], duplicates: list[str], unsupported: list[str], missing: list[str] = ()) -> str:
+    """Что сказать после добавления. Всё добавилось – ничего; иначе – что добавлено и что нет."""
+    if not added and not duplicates and not unsupported and not missing:
+        return "Записей не найдено"
+    parts = []
+    if duplicates and not added:
+        parts.append("Файл уже добавлен в очередь" if len(duplicates) == 1 else "Файлы уже добавлены в очередь")
+    elif duplicates:
+        parts.append(f"Добавлены: {_names(added)}. Уже в очереди: {_names(duplicates)}")
+    if unsupported:
+        if added and not duplicates:
+            parts.append(f"Добавлены: {_names(added)}")
+        many = len(unsupported) + len(added) + len(duplicates) > 1
+        parts.append(f"Неподдерживаемый формат: {_names(unsupported)}" if many else "Неподдерживаемый формат")
+    if missing:
+        if added and not duplicates and not unsupported:
+            parts.append(f"Добавлены: {_names(added)}")
+        parts.append(f"Не найден: {_names(missing)}" if len(missing) == 1 else f"Не найдены: {_names(missing)}")
+    return ". ".join(parts)
 
 
 class _Console:
@@ -79,6 +112,9 @@ class Api:
         self._worker = Worker(self._queue, self._emit)
         self._info: dict | None = None
         self._info_lock = threading.Lock()
+        self._reviews: dict[str, webview.Window] = {}  # открытые окна правок: путь .review.html -> окно
+        if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
+            self._use_default_model()
 
     # ---------------------------------------------------------------- связь со страницей
     def _emit(self, event: dict) -> None:
@@ -104,12 +140,7 @@ class Api:
         files = (event.get("dataTransfer") or {}).get("files") or []
         paths = [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]
         if paths:
-            self._added(self._queue.add(paths), len(paths))
-
-    def _added(self, added: list, asked: int) -> dict:
-        res = {"added": len(added), "skipped": asked - len(added)}
-        self._emit({"type": "queue", **res})
-        return res
+            self.add_paths(paths)
 
     def _on_closing(self) -> None:
         self._window = None  # событие в закрывающееся окно из его же потока повесило бы его
@@ -133,13 +164,12 @@ class Api:
                     cls = asr.backend_class(name)
                     dk = (cls.devices, cls.cuda_runtime)
                     if dk not in seen:
-                        seen[dk] = [{"key": d.key, "title": d.title, "ok": d.ok, "why": d.why, "note": d.note}
-                                    for d in devices.detect(cls.devices, cls.cuda_runtime)]
+                        seen[dk] = devices.detect(cls.devices, cls.cuda_runtime)
                     title = f"Whisper {size}" if name == "whisper" else cls.title
                     models.append({"key": key, "asr": name, "model": size, "title": title, "note": note,
                                    "languages": list(cls.languages) if cls.languages else None,
-                                   "devices": seen[dk]})
-                self._info = {"models": models, "default": asr.DEFAULT}
+                                   "devices": [_device(d, title, d.key in cls.devices) for d in seen[dk]]})
+                self._info = {"models": models, "cpu_threads": devices.cpu_threads(), "cpu_total": os.cpu_count() or 0}
             return self._info
 
     def snapshot(self) -> dict:
@@ -150,13 +180,50 @@ class Api:
 
     def settings(self) -> dict:
         try:
-            return {"models_dir": str(places.models()), "recordings_dir": str(places.recordings())}
+            return {"models_dir": str(places.models()), "recordings_dir": str(places.recordings()),
+                    "default_model": self._default_key()}
         except SystemExit as e:
             return {"error": str(e)}
 
+    # ---------------------------------------------------------------- модель по умолчанию
+    def _default_key(self) -> str:
+        """Ключ из MODELS: из настроек, а если там пусто или не из списка – встроенная модель."""
+        keys = [k for k, *_ in MODELS]
+        try:
+            key = places.default_model()
+        except SystemExit:
+            key = ""
+        return key if key in keys else results.tag(asr.DEFAULT)
+
+    def _use_default_model(self) -> bool:
+        """Модель по умолчанию – в общие настройки очереди, если очередь стоит и не ждёт продолжения
+        записи на паузе (её продолжают той же моделью)."""
+        if self._worker.busy or any(r["state"] in ("paused", "unknown") for r in self._worker.snapshot()["items"]):
+            return False
+        key = self._default_key()
+        _, name, size, _ = next(m for m in MODELS if m[0] == key)
+        cls, o = asr.backend_class(name), self._queue.opts
+        self._queue.set_options(
+            asr=name, model=size, device=o.device if o.device in cls.devices else "cpu",
+            lang=o.lang if cls.languages is None or o.lang in cls.languages else "ru")
+        return True
+
+    def set_default_model(self, key: str) -> dict:
+        """Сохранить и сразу поставить очереди, если она стоит и никто не ждёт продолжения на паузе."""
+        if key not in [k for k, *_ in MODELS]:
+            return {"error": "Нет такой модели"}
+        places.save_settings(default_model=key)
+        later = not self._use_default_model()
+        return {**self.settings(), "message": "Для очереди модель выбирается справа: сейчас её менять нельзя" if later else ""}
+
     # ---------------------------------------------------------------- очередь
     def add_paths(self, paths: list[str]) -> dict:
-        return self._added(self._queue.add(paths), len(paths))
+        r = self._queue.add_report(paths)
+        added = [Path(i.path).name for i in r["added"]]
+        msg = "" if added and not r["duplicates"] and not r["unsupported"] and not r["missing"] else \
+            added_message(added, r["duplicates"], r["unsupported"], r["missing"])
+        self._emit({"type": "queue", "message": msg})
+        return {"added": len(added), "message": msg}
 
     def pick_files(self) -> dict:
         got = self._window.create_file_dialog(
@@ -240,8 +307,29 @@ class Api:
         return p if p.exists() else None
 
     def open_page(self, id: str) -> str:
+        """Страница правок – окном программы; сохранение в нём сразу применяет правки."""
         p = self._result(id, PAGE)
-        return _open(p) if p else "Страницы правок нет: запись распознана без спикеров"
+        if not p:
+            return "Страницы правок нет: запись распознана без спикеров"
+        key = str(p)
+        w = self._reviews.get(key)
+        if w is not None:
+            try:
+                w.restore()
+                return ""
+            except Exception:  # noqa: BLE001 – окно уже закрыто
+                self._reviews.pop(key, None)
+        try:
+            _with_hook(p)
+        except (OSError, ValueError) as e:
+            return f"Страница правок не открылась: {e}"
+        review = Review(self, p)
+        w = webview.create_window(f"Правки: {p.name[: -len(PAGE)]}", url=p.as_uri(), js_api=review,
+                                  width=1200, height=820, background_color="#ffffff")
+        review._window = w
+        self._reviews[key] = w
+        w.events.closed += lambda: self._reviews.pop(key, None)
+        return ""
 
     def open_text(self, id: str) -> str:
         p = self._result(id, SPEAKERS) or self._result(id, TEXT)
@@ -284,6 +372,81 @@ class Api:
         if speakers.delete_profile(name):
             self._queue.forget_person(name)
         return self.people()
+
+
+class Review:
+    """Мост окна правок: «Сохранить» пишет .review.json (или .speakers.txt) рядом с записью и применяет правки."""
+
+    def __init__(self, app: Api, page: Path):
+        self._app, self._page, self._window = app, page, None
+        self._base = page.with_name(page.name[: -len(PAGE)])  # путь без вида файла: встреча.gigaam-v4-rnnt
+
+    def save_review(self, kind: str, body: str) -> dict:
+        """kind: "review" – правки (.review.json, затем применить), "speakers" – текст (.speakers.txt)."""
+        target = self._base.with_name(self._base.name + (REVIEW if kind == "review" else SPEAKERS))
+        try:
+            target.write_text(body, encoding="utf-8")
+        except OSError as e:
+            return {"ok": False, "text": f"Не сохранилось: {e}"}
+        if kind != "review":
+            return {"ok": True, "text": f"Сохранено в {target.name}"}
+        # не daemon: закрытие окна не должно оборвать запись голосов и калибровки на середине
+        threading.Thread(target=self._apply, args=(target,)).start()
+        return {"ok": True, "text": "Сохранено, применяю правки…"}
+
+    def _apply(self, js: Path) -> None:
+        def log(line: str) -> None:
+            print(line)
+            self._status(line)
+
+        files = self._app._worker.files
+        if not files.acquire(blocking=False):
+            self._status("Сохранено. Правки применятся, когда закончится или остановится запись в работе")
+            files.acquire()
+        try:  # под files – по одной и не во время распознавания: голоса и калибровка общие
+            threads = self._app._queue.opts.threads or 0
+            if not threads:
+                from asr.devices import cpu_threads
+                threads = cpu_threads()
+            apply_review.apply(js, threads, log=log)
+        except (Exception, SystemExit) as e:  # noqa: BLE001 – страница должна узнать о любой ошибке
+            self._status(f"Правки сохранены, но не применились: {e}", done=False)
+            return
+        finally:
+            files.release()
+        self._status(f"Сохранено и применено {time.strftime('%H:%M')}", done=True)
+        self._app._emit({"type": "people"})
+        self._app._emit({"type": "applied"})
+
+    def _status(self, text: str, done: bool | None = None) -> None:
+        w = self._window
+        if w is None:
+            return
+        try:
+            w.evaluate_js(f"window.appliedStatus && appliedStatus({json.dumps(text, ensure_ascii=False)}, "
+                          f"{json.dumps(done)})")
+        except Exception:  # noqa: BLE001 – окно правок закрыли
+            pass
+
+
+HOOK = "appliedStatus"  # есть в странице из нынешнего review_template.html
+
+
+def _with_hook(page: Path) -> None:
+    """Страница правок старой версии не умеет сохранять в окне: пересобрать её из её же данных."""
+    html = page.read_text(encoding="utf-8")
+    if HOOK in html:
+        return
+    found = rename.page_data(html)
+    if found is None:
+        raise ValueError("в странице нет данных расшифровки")
+    page.write_text(speakers.review_html(found[0]), encoding="utf-8")
+
+
+def _device(d, model_title: str, supported: bool) -> dict:
+    """Устройство для списка в окне: короткое название и, если недоступно, понятная причина."""
+    why = "" if d.ok else (f"{model_title} на ней не работает" if not supported else d.why)
+    return {"key": d.key, "title": DEVICE_TITLES.get(d.key, d.title), "ok": d.ok, "why": why, "note": d.note}
 
 
 def _open(p: Path) -> str:

@@ -188,7 +188,7 @@ def detect(backend_devices: tuple[str, ...], cuda_runtime: str) -> list[Device]:
     out = [Device(CPU, TITLES[CPU], True, f"{cpu_threads()} потоков")]
     for key in (INTEL, CUDA):
         if key not in backend_devices:
-            out.append(Device(key, TITLES[key], False, "эта модель на нём не работает"))
+            out.append(Device(key, TITLES[key], False, "эта модель на ней не работает"))
         else:
             out.append(intel_gpu() if key == INTEL else nvidia_gpu(cuda_runtime))
     return out

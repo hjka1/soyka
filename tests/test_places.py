@@ -104,3 +104,11 @@ def test_recordings_folder_from_settings_and_voice_list(home, monkeypatch):
     assert speakers.list_profiles() == [("анна", 1), ("Борис", 3)]
     assert speakers.delete_profile("Борис") and not speakers.delete_profile("Борис")
     assert not speakers.delete_profile("../settings") and (home / "settings.json").exists()
+
+
+def test_default_model_setting(home):
+    assert places.default_model() == ""
+    places.save_settings(default_model="whisper-medium")
+    assert places.default_model() == "whisper-medium"
+    places.save_settings(default_model=None)
+    assert places.default_model() == ""
