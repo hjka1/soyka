@@ -198,6 +198,18 @@ def test_intel_without_openvino_can_be_chosen_but_start_sends_to_settings(api, m
     assert "OpenVINO" in a.start() and not a._worker.busy
 
 
+def test_speakers_without_role_models_start_sends_to_settings(api, monkeypatch):
+    a, tmp = api
+    a._downloading, a._dl_lock = "", app.threading.Lock()
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    a._queue.set_options(speakers=True, device="cpu")
+    assert a.snapshot()["roles_ready"] is False
+    assert "разметки голоса" in a.start() and not a._worker.busy
+    a._queue.set_options(speakers=False)
+    monkeypatch.setattr(a._worker, "start", lambda: True)
+    assert a.start() == ""
+
+
 def test_openvino_row_only_with_intel_graphics(api, monkeypatch):
     a, tmp = api
     from asr import devices

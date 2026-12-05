@@ -19,21 +19,17 @@ class Model:
     asr: str  # ключ --asr
     size: str | None  # размер Whisper
     title: str
-    note: str  # подсказка под выбором модели
     mb: int  # сколько скачивать для процессора, МБ (десятичные, как на Hugging Face)
 
 
 MODELS = [
-    Model("gigaam-v4-rnnt", "gigaam-v4-rnnt", None, "GigaAM v4 RNN-T", "Быстрая, по точности как Whisper medium", 255),
-    Model("gigaam-v4-ctc", "gigaam-v4-ctc", None, "GigaAM v4 CTC", "Чуть медленнее RNN-T, точность та же", 243),
-    Model("gigaam-ml-v2", "gigaam-ml-v2", None, "GigaAM Multilingual-v2", "Для других языков; вдвое медленнее", 811),
-    Model("whisper-small", "whisper", "small", "Whisper small", "Втрое быстрее medium, ошибок заметно больше", 484),
-    Model("whisper-medium", "whisper", "medium", "Whisper medium",
-          "Лучше с латиницей и аббревиатурами, в 9 раз медленнее", 1530),
-    Model("whisper-large-v3-turbo", "whisper", "large-v3-turbo", "Whisper large-v3-turbo",
-          "Точнее medium, медленнее его; лучше с видеокартой NVIDIA", 1620),
-    Model("whisper-large-v3", "whisper", "large-v3", "Whisper large-v3",
-          "Самая точная Whisper, вдвое медленнее medium; лучше с видеокартой NVIDIA", 3090),
+    Model("gigaam-v4-rnnt", "gigaam-v4-rnnt", None, "GigaAM v4 RNN-T", 255),
+    Model("gigaam-v4-ctc", "gigaam-v4-ctc", None, "GigaAM v4 CTC", 243),
+    Model("gigaam-ml-v2", "gigaam-ml-v2", None, "GigaAM Multilingual-v2", 811),
+    Model("whisper-small", "whisper", "small", "Whisper small", 484),
+    Model("whisper-medium", "whisper", "medium", "Whisper medium", 1530),
+    Model("whisper-large-v3-turbo", "whisper", "large-v3-turbo", "Whisper large-v3-turbo", 1620),
+    Model("whisper-large-v3", "whisper", "large-v3", "Whisper large-v3", 3090),
 ]
 ROLES = "roles"  # модели разметки голосов (спикеры): сегментация и голосовые отпечатки
 ROLES_TITLE = "pyannote segmentation 3.0 и TitaNet-small"  # кто когда говорит; голосовой отпечаток

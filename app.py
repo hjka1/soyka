@@ -170,7 +170,7 @@ class Api:
                     dk = (cls.devices, cls.cuda_runtime)
                     if dk not in seen:
                         seen[dk] = devices.detect(cls.devices, cls.cuda_runtime)
-                    models.append({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title, "note": m.note,
+                    models.append({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title,
                                    "languages": list(cls.languages) if cls.languages else None,
                                    "devices": [_device(d, titles) for d in seen[dk]]})
                 self._info = {"models": models, "cpu_threads": devices.cpu_threads(),
@@ -178,7 +178,7 @@ class Api:
             return self._info
 
     def snapshot(self) -> dict:
-        return self._worker.snapshot()
+        return {**self._worker.snapshot(), "roles_ready": roles_downloaded()}
 
     def people(self) -> list[dict]:
         return [{"name": n, "n": k} for n, k in speakers.list_profiles()]
@@ -294,6 +294,8 @@ class Api:
                 return "Дождитесь, пока скачается модель"
             if self._queue.opts.device == "intel" and not openvino_installed():
                 return "Для видеокарты Intel скачайте OpenVINO: Настройки → Модели"
+            if self._queue.opts.speakers and not roles_downloaded():
+                return "Для спикеров скачайте модели разметки голоса: Настройки → Модели"
             return "" if self._worker.start() else "Очередь уже идёт"
 
     def pause(self) -> None:
@@ -553,6 +555,13 @@ def _device(d, titles: dict[str, str]) -> dict:
     чтобы заработало (видеокарта Intel без OpenVINO: выбрать можно, окно отправит в настройки)."""
     return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else "",
             "setup": d.setup}
+
+
+def roles_downloaded() -> bool:
+    try:
+        return catalog.downloaded(catalog.ROLES, places.models())
+    except (SystemExit, OSError):  # испорченные настройки, недоступный диск: очередь всё равно рисуется
+        return False
 
 
 def openvino_installed() -> bool:

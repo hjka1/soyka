@@ -100,9 +100,16 @@
     <section>
       <h2>Модели</h2>
       <h3 class="group-head">Модели распознавания речи</h3>
+      <div class="models-help">
+        <p><b>GigaAM</b> – для русского и английского. Быстрые и точные, подходят почти всегда; RNN-T и CTC почти одинаковы.</p>
+        <p><b>GigaAM Multilingual</b> – ещё языки СНГ и Европы (казахский, узбекский, немецкий, французский и другие), вдвое медленнее.</p>
+        <p><b>Whisper</b> – любые языки, лучше пишет английские названия и аббревиатуры, но в разы медленнее. Чем больше модель, тем она точнее и медленнее; большим лучше видеокарта NVIDIA.</p>
+        <p id="ovHelp" hidden><b>OpenVINO</b> и его кэш нужны только для встроенной видеокарты Intel.</p>
+      </div>
       <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div></div></div>
       <div id="models-asr"></div>
       <h3 class="group-head next">Модели разметки голоса</h3>
+      <div class="models-help"><p>Нужны, если включены «Спикеры»: делят запись по голосам и узнают сохранённых людей.</p></div>
       <div id="models-roles"></div>
     </section>
 
@@ -164,7 +171,7 @@ window.sayso = {
       case "queue": toast(e.message); refresh(); break;
       case "people": loadPeople(); break;
       case "devices": api.info().then(i => { info = i; fill($("device"), ""); renderOptions(); }); break;
-      case "models": downloading = ""; consoleText = ""; renderConsole(); toast(e.text); loadModels(); break;
+      case "models": downloading = ""; consoleText = ""; renderConsole(); toast(e.text); loadModels(); refresh(); break;
       case "applied": refresh(); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
@@ -227,7 +234,7 @@ function itemEl(it) {
       <div class="grip" title="Перетащите, чтобы поменять порядок" draggable="${it.state !== "running"}">⋮⋮</div>
       <div style="min-width:0">
         ${nameHtml(it)}
-        <div class="sub">${it.duration ? hms(it.duration) : "длина неизвестна"}${recognizedText(it)}</div>
+        <div class="sub">${it.duration ? hms(it.duration) : "длина неизвестна"}</div>
         <div class="who">${who}</div>
       </div>
       <div class="ppl ${roles ? "" : "off"}">
@@ -246,26 +253,26 @@ function itemEl(it) {
   return el;
 }
 
-function recognizedText(it) {   // на каких моделях запись уже распознана
-  const tags = it.recognized || [];
-  if (!tags.length) return "";
+function recognizedChips(it) {   // на каких моделях запись уже распознана: плашки справа от состояния
   const title = t => ((info && info.models.find(m => m.key === t)) || {}).title || t;
-  return ` · распознано: ${esc(tags.map(title).join(", "))}`;
+  return (it.recognized || []).map(t =>
+    `<span class="badge b-model" title="Уже распознана этой моделью">✓ ${esc(title(t))}</span>`).join("");
 }
 function statusHtml(it) {
-  const s = it.state;
-  if (s === "done") return `<span class="badge b-done">Готово</span>`;
+  const s = it.state, chips = recognizedChips(it);
+  const line = badge => `<div class="badges">${badge}${chips}</div>`;
+  if (s === "done") return line(`<span class="badge b-done">Готово</span>`);
   if (s === "missing") return `<span class="badge b-missing">Нет файла</span><div class="sub">перенесён или удалён</div>`;
-  if (s === "error") return `<span class="badge b-error">Ошибка</span><div class="errtext" title="${esc(it.error)}">${esc(it.error)}</div>`;
+  if (s === "error") return line(`<span class="badge b-error">Ошибка</span>`) + `<div class="errtext" title="${esc(it.error)}">${esc(it.error)}</div>`;
   if (s === "unknown") return `<span class="badge">?</span>`;
   if (s === "paused") {
     const frac = it.total ? it.pos / it.total : 0;
-    return `<span class="badge b-paused">На паузе, ${hms(it.pos)}</span><div class="bar"><i style="width:${frac * 100}%"></i></div>`
+    return line(`<span class="badge b-paused">На паузе, ${hms(it.pos)}</span>`) + `<div class="bar"><i style="width:${frac * 100}%"></i></div>`
       + (it.eta ? `<div class="sub">осталось ~${ms(it.eta)}</div>` : "");
   }
   if (s === "running") return runningHtml(it);
   const eta = it.eta ? `<div class="sub" title="${it.eta_basis === "prior" ? "Прикидка: на этой машине прогонов этой модели ещё не было" : ""}">~${ms(it.eta)}${it.eta_basis === "prior" ? " (примерно)" : ""}</div>` : "";
-  return `<span class="badge b-queued" title="${esc(it.note || "")}">В очереди</span>${eta}`;
+  return line(`<span class="badge b-queued" title="${esc(it.note || "")}">В очереди</span>`) + eta;
 }
 
 function runningHtml(it) {
@@ -462,12 +469,18 @@ function renderOptions() {
   $("prosodyBox").style.opacity = o.speakers ? "" : ".45";
   if (info) { $("threads").value = String(o.threads); threadsNote(); }
   $("threshold").value = o.threshold; $("voiceSim").value = o.voice_sim;
-  $("optsNote").textContent = busy ? "Меняются, когда очередь стоит" : "";
+  // спикеры без моделей разметки: как с OpenVINO; пока они качаются – молчать
+  const noRoles = o.speakers && snap.roles_ready === false && downloading !== "roles";
+  const note = busy ? "Меняются, когда очередь стоит"
+    : noRoles ? `Нужно скачать модели разметки голоса <button class="link" id="goRoles">Перейти в настройки</button>` : "";
+  if ($("optsNote")._html !== note) { $("optsNote").innerHTML = note; $("optsNote")._html = note; }   // не сбивать нажатие
+  $("optsNote").classList.toggle("warn", !busy && noRoles);
+  if ($("goRoles")) $("goRoles").onclick = () => goSettings("row-roles");
   if (!info) { $("model").disabled = $("device").disabled = $("lang").disabled = true; $("modelNote").innerHTML = `<span class="loading">Проверяю устройства…</span>`; return; }
   const m = curModel();
   fill($("model"), info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join(""));
   $("model").value = m.key; $("model").disabled = busy;
-  $("modelNote").textContent = m.note;
+  $("modelNote").textContent = "";
   const threads = o.threads || info.cpu_threads;   // «Потоков процессора» в настройках; 0 – авто
   fill($("device"), m.devices.map(d => `<option value="${d.key}" ${d.ok || d.setup ? "" : "disabled"}>${esc(d.title)}${
     d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : ""}</option>`).join(""));
@@ -477,14 +490,15 @@ function renderOptions() {
   $("deviceNote").innerHTML = setup ? `Нужно скачать OpenVINO <button class="link" id="goSetup">Перейти в настройки</button>`
     : esc(dev && dev.note ? dev.note : "");
   $("deviceNote").classList.toggle("warn", !!(dev && (dev.note || setup)));
-  if (setup) $("goSetup").onclick = async () => {
-    document.querySelector("nav button[data-tab=t-settings]").click();
-    await loadModels();   // строки моделей приходят не сразу
-    const r = $("row-openvino"); if (r) r.scrollIntoView({block: "center"});
-  };
+  if (setup) $("goSetup").onclick = () => goSettings("row-openvino");
   const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
   fill($("lang"), langs.map(c => `<option value="${c}">${esc(LANG_NAMES[c] || c)}</option>`).join(""));
   $("lang").value = o.lang; $("lang").disabled = busy;
+}
+async function goSettings(rowId) {   // в настройки, к строке модели, которую надо скачать
+  document.querySelector("nav button[data-tab=t-settings]").click();
+  await loadModels();   // строки моделей приходят не сразу
+  const r = $(rowId); if (r) r.scrollIntoView({block: "center"});
 }
 // варианты списка – только если они другие: перестройка сбивает набор названия с клавиатуры и фокус
 function fill(sel, html) { if (sel._html !== html) { sel.innerHTML = html; sel._html = html; } }
@@ -606,8 +620,9 @@ function modelRow(r) {
 }
 function renderModels() {
   for (const g of ["asr", "roles"]) $("models-" + g).innerHTML = modelRows.filter(r => r.group === g).map(modelRow).join("");
+  $("ovHelp").hidden = !modelRows.some(r => r.key === "openvino");
   $("t-settings").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
-    downloading = b.dataset.get; consoleText = ""; renderModels();   // до вызова: конец может прийти раньше ответа
+    downloading = b.dataset.get; consoleText = ""; renderModels(); renderOptions();   // до вызова: конец может прийти раньше ответа
     const msg = await api.download_model(b.dataset.get);
     if (msg) { toast(msg); loadModels(); }
   });
@@ -615,7 +630,7 @@ function renderModels() {
     const r = modelRows.find(x => x.key === b.dataset.del);
     if (!confirm(`Удалить «${r.title}» (${sizeText(r.mb)})? ${r.cache ? "При следующем запуске на видеокарте они подготовятся заново." : "Понадобится – скачается снова."}`)) return;
     const s = await api.delete_model(r.key);
-    if (s.error) toast(s.error); else { modelRows = s.rows; renderModels(); if (s.message) toast(s.message); }
+    if (s.error) toast(s.error); else { modelRows = s.rows; renderModels(); refresh(); if (s.message) toast(s.message); }
   });
 }
 
