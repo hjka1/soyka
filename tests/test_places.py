@@ -8,6 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from errors import SaysoError  # noqa: E402
 
 import places  # noqa: E402
 import speakers  # noqa: E402
@@ -34,7 +35,7 @@ def test_data_next_to_program_models_folder_from_settings(home, tmp_path_factory
 
 def test_broken_settings_say_what_to_do(home):
     (home / "settings.json").write_text("{oops", encoding="utf-8")
-    with pytest.raises(SystemExit, match="settings.json"):
+    with pytest.raises(SaysoError, match="settings.json"):
         places.models()
 
 
@@ -67,7 +68,7 @@ def test_role_models_download_once_and_only_the_model_is_unpacked(home, monkeypa
 
 def test_settings_shapes_and_paths(home):
     (home / "settings.json").write_text('{"models_dir": 5}', encoding="utf-8")
-    with pytest.raises(SystemExit, match="удалите"):
+    with pytest.raises(SaysoError, match="удалите"):
         places.models()
     places.save_settings(models_dir=None)  # the window can always reset a broken file
     assert places.settings() == {}
@@ -95,7 +96,7 @@ def test_recordings_folder_from_settings_and_voice_list(home, monkeypatch):
     places.save_settings(recordings_dir="D:/Диктофон")
     assert places.recordings() == Path("D:/Диктофон") and places.queue() == home / "queue.json"
     (home / "settings.json").write_text('{"recordings_dir": 5}', encoding="utf-8")
-    with pytest.raises(SystemExit, match="recordings_dir"):
+    with pytest.raises(SaysoError, match="recordings_dir"):
         places.recordings()
     (home / "voices").mkdir()
     np.save(home / "voices" / "Борис.npy", np.ones((3, 4), dtype=np.float32))

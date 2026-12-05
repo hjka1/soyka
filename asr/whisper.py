@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from errors import SaysoError
 from .base import THREADS, Backend, Segment, Word
 
 
@@ -41,7 +42,7 @@ class WhisperBackend(Backend):
 
         size = size or SIZE
         if size not in _MODELS:
-            raise SystemExit(f"Нет такого размера Whisper: {size}. Есть: {', '.join(_MODELS)}")
+            raise SaysoError(f"Нет такого размера Whisper: {size}. Есть: {', '.join(_MODELS)}")
         return _MODELS[size]
 
     @classmethod

@@ -16,6 +16,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+from errors import SaysoError
+
 CODE = Path(__file__).resolve().parent  # в .exe (PyInstaller) – папка сборки
 HOME = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else CODE
 SETTINGS = "settings.json"
@@ -35,7 +37,7 @@ def settings() -> dict:
             raise ValueError(f"{bad[0]} должен быть строкой-путём")
         return data
     except (OSError, ValueError) as e:
-        raise SystemExit(f"{p} не читается ({e}): исправьте или удалите его, тогда будут настройки по умолчанию")
+        raise SaysoError(f"{p} не читается ({e}): исправьте или удалите его, тогда будут настройки по умолчанию")
 
 
 def save_settings(**changes) -> None:
@@ -43,7 +45,7 @@ def save_settings(**changes) -> None:
     настроек при этом заменяется: окно должно уметь вернуть всё как было."""
     try:
         old = settings()
-    except SystemExit:
+    except SaysoError:
         old = {}
     data = {**old, **changes}
     data = {k: v for k, v in data.items() if v is not None}

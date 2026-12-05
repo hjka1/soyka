@@ -31,6 +31,7 @@ import estimate
 import places
 import rename
 import results
+from errors import SaysoError
 from pipeline import MEDIA_EXT, Job, Options, Runner, Stop, text_complete
 
 QUEUE_VERSION = 1
@@ -440,7 +441,7 @@ class Worker:
         """Всё для отрисовки окна: настройки, записи с состоянием и оценкой времени."""
         try:
             runner = self.probe()
-        except SystemExit as e:  # испорчен settings.json: окно покажет причину, а не закроется
+        except SaysoError as e:  # испорчен settings.json: окно покажет причину, а не закроется
             return {"options": {k: getattr(self.queue.opts, k) for k in OPTION_KEYS}, "settings_error": str(e),
                     "items": [{**dataclasses.asdict(i), "name": Path(i.path).name, "state": "unknown"}
                               for i in list(self.queue.items)],
@@ -478,7 +479,7 @@ class Worker:
         try:
             if self._runner is None or self._runner_opts != opts:  # модель – одна на очередь
                 self._runner, self._runner_opts = self.make_runner(dataclasses.replace(opts)), opts
-        except (Exception, SystemExit) as e:
+        except (Exception, SystemExit) as e:  # и sys.exit чужой библиотеки: окно должно узнать
             self.emit({"type": "fatal", "text": str(e)})
             self.emit({"type": "idle"})
             return

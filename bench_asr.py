@@ -20,9 +20,11 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
+import errors
 import places
 import results
 from bench_quality import best_mapping
+from errors import SaysoError
 
 WORD = re.compile(r"[^\W_]+")  # буквы и цифры любого алфавита: größer, қазақ – одно слово
 NEAR = 1.0  # слово модели дальше этого от слова эталона = говорящий не найден
@@ -143,7 +145,7 @@ def main() -> int:
     base = results.recording_stem(js, truth)
     autos = find_autos(js.parent, base)
     if not autos:
-        raise SystemExit(f"Рядом с {js.name} нет {base}.*.auto.json: их пишет transcribe.bat --speakers")
+        raise SaysoError(f"Рядом с {js.name} нет {base}.*.auto.json: их пишет transcribe.bat --speakers")
     times = {}
     if args.times:
         for line in Path(args.times).read_text(encoding="utf-8-sig").splitlines():
@@ -155,7 +157,7 @@ def main() -> int:
                     print(f"--times: строка не разобрана, нужно «модель<TAB>секунды»: {line!r}")
     words = [w for tr in truth["turns"] for w in tr["words"]]
     if not words:
-        raise SystemExit(f"В {js.name} нет ни одного слова: сравнивать не с чем")
+        raise SaysoError(f"В {js.name} нет ни одного слова: сравнивать не с чем")
     hi = min(args.hi, max(w["e"] for w in words) + 1)
     span = f"{args.lo:.0f}–{hi:.0f} с"
 
@@ -194,4 +196,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.cli(main))

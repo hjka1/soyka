@@ -22,5 +22,5 @@ jobs:
           python-version: ${{ matrix.python }}
           cache: pip
       - run: python -m pip install -r requirements.txt pytest
-      - run: python -m py_compile transcribe.py pipeline.py results.py places.py rename_whisper_results.py rename.py jobqueue.py estimate.py catalog.py recorder.py app.py speakers.py progress.py apply_review.py bench_quality.py bench_asr.py get_models.py asr/__init__.py asr/base.py asr/whisper.py asr/chunks.py asr/download.py asr/gigaam.py asr/devices.py asr/ovruntime.py
+      - run: python -m py_compile errors.py transcribe.py pipeline.py results.py places.py rename_whisper_results.py rename.py jobqueue.py estimate.py catalog.py recorder.py app.py speakers.py progress.py apply_review.py bench_quality.py bench_asr.py get_models.py asr/__init__.py asr/base.py asr/whisper.py asr/chunks.py asr/download.py asr/gigaam.py asr/devices.py asr/ovruntime.py
       - run: python -m pytest -q tests

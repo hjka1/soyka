@@ -14,6 +14,7 @@ import subprocess
 import sys
 from dataclasses import dataclass
 
+from errors import SaysoError
 from places import NO_WINDOW
 
 CPU, INTEL, CUDA = "cpu", "intel", "cuda"
@@ -159,7 +160,7 @@ def intel_gpu() -> Device:
 
     try:
         ovruntime.activate(default_models())  # скачанный в models/openvino (окно: Настройки → Модели)
-    except SystemExit:
+    except SaysoError:
         pass  # испорченный settings.json: остаётся OpenVINO из окружения, если он есть
     try:
         import openvino as ov

@@ -30,8 +30,10 @@ import sys
 from pathlib import Path
 
 import asr
+import errors
 import places
 import results
+from errors import SaysoError
 from pipeline import MEDIA_EXT, Job, Options, Runner
 
 
@@ -80,7 +82,7 @@ def main() -> int:
     if args.asr is None and args.model is None:  # модель по умолчанию из настроек окна
         try:
             default = results.from_tag(places.default_model()) or default
-        except SystemExit:
+        except SaysoError:
             pass  # испорченный settings.json: здесь хватит встроенной модели, папку моделей он остановит и так
     picked = pick_asr(args.asr, args.model, args.lang, args.device, default=default[0])
     if args.asr is None and picked == "whisper" and default[0] == "whisper" and args.model is None:
@@ -148,10 +150,10 @@ def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru"
                 return alt
         return default  # не подходит ничего: asr.create объяснит, что именно
     if whisper_size and name != "whisper":
-        raise SystemExit(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
+        raise SaysoError(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
                          f"Уберите --model или укажите --asr whisper")
     return name
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.cli(main))

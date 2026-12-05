@@ -13,6 +13,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from errors import SaysoError
+
 TIMEOUT = 30  # секунд без единого байта = связь зависла, переподключиться
 RETRIES = 8
 
@@ -75,12 +77,12 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
                 continue
             attempt += 1
             if attempt >= retries or e.code in (401, 403, 404):
-                raise SystemExit(f"Не удалось скачать {url}: HTTP {e.code}")
+                raise SaysoError(f"Не удалось скачать {url}: HTTP {e.code}")
             err = f"HTTP {e.code}"
         except (urllib.error.URLError, OSError) as e:
             attempt += 1
             if attempt >= retries:
-                raise SystemExit(f"Не удалось скачать {url}: {e}. Запустите ещё раз, скачанное не пропадёт")
+                raise SaysoError(f"Не удалось скачать {url}: {e}. Запустите ещё раз, скачанное не пропадёт")
             err = str(e)
         print(f"\n  связь прервалась ({err}), продолжаю с {have >> 20} МБ...", file=out, flush=True)
         time.sleep(min(2 * attempt, 10))
@@ -90,7 +92,7 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
         got = sha256_of(part)
         if got != sha256:
             part.unlink()
-            raise SystemExit(f"{dst.name}: файл не совпал с проверенным (sha256 {got[:12]}…, ждали {sha256[:12]}…). "
+            raise SaysoError(f"{dst.name}: файл не совпал с проверенным (sha256 {got[:12]}…, ждали {sha256[:12]}…). "
                              f"{mismatch}")
     part.replace(dst)
     return dst

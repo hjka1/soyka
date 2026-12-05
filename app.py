@@ -36,6 +36,7 @@ import recorder
 import rename
 import results
 import speakers
+from errors import SaysoError
 from jobqueue import OPTION_KEYS, Queue, Worker
 from results import PAGE, REVIEW, SPEAKERS, TEXT
 
@@ -187,7 +188,7 @@ class Api:
         try:
             return {"models_dir": str(places.models()), "recordings_dir": str(places.recordings()),
                     "default_model": self._default_key()}
-        except SystemExit as e:
+        except SaysoError as e:
             return {"error": str(e)}
 
     # ---------------------------------------------------------------- модель по умолчанию
@@ -196,7 +197,7 @@ class Api:
         keys = [m.key for m in catalog.MODELS]
         try:
             key = places.default_model()
-        except SystemExit:
+        except SaysoError:
             key = ""
         return key if key in keys else results.tag(asr.DEFAULT)
 
@@ -362,7 +363,7 @@ class Api:
         try:
             d = places.models() if which == "models" else places.recordings()
             d.mkdir(parents=True, exist_ok=True)
-        except (SystemExit, OSError) as e:
+        except (SaysoError, OSError) as e:
             return str(e)
         return _open(d)
 
@@ -374,7 +375,7 @@ class Api:
             return busy
         try:
             cur = places.models() if which == "models" else places.recordings()
-        except SystemExit:  # испорченный settings.json: выбор папки его и починит
+        except SaysoError:  # испорченный settings.json: выбор папки его и починит
             cur = Path.home()
         got = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(cur if cur.exists() else Path.home()))
         if not got:
@@ -424,7 +425,7 @@ class Api:
     def models(self) -> dict:
         try:
             d = places.models()
-        except SystemExit as e:
+        except SaysoError as e:
             return {"error": str(e), "rows": []}
         from asr import devices
 
@@ -435,7 +436,7 @@ class Api:
         """Скачать в фоне; ход скачивания – строками консоли (событие console), конец – событием models."""
         try:
             d = places.models()
-        except SystemExit as e:
+        except SaysoError as e:
             return str(e)
         with self._dl_lock:
             if self._downloading:
@@ -450,7 +451,7 @@ class Api:
         text = ""
         try:
             catalog.fetch(key, d)
-        except (Exception, SystemExit) as e:  # noqa: BLE001 – обрыв связи, место на диске
+        except (Exception, SystemExit) as e:  # noqa: BLE001 – обрыв связи, место; sys.exit чужой библиотеки
             text = f"Не скачалось: {e}"
         finally:
             if key == catalog.OPENVINO:
@@ -471,7 +472,7 @@ class Api:
         gc.collect()  # отпустить файлы только что выгруженной модели
         try:
             later = catalog.delete(key, places.models())
-        except (OSError, ValueError, KeyError, RuntimeError, SystemExit) as e:
+        except (OSError, ValueError, KeyError, RuntimeError, SaysoError) as e:
             return {"error": f"Не удалилась: {e}"}
         if key == catalog.OPENVINO and not later:
             with self._info_lock:
@@ -569,21 +570,21 @@ def model_downloaded(o) -> bool:
         if o.device != "cpu" and o.asr != "whisper":
             return True
         return catalog.downloaded(key, places.models())
-    except (SystemExit, OSError, KeyError):  # модели нет в каталоге или настройки испорчены: решит запуск
+    except (SaysoError, OSError, KeyError):  # модели нет в каталоге или настройки испорчены: решит запуск
         return True
 
 
 def roles_downloaded() -> bool:
     try:
         return catalog.downloaded(catalog.ROLES, places.models())
-    except (SystemExit, OSError):  # испорченные настройки, недоступный диск: очередь всё равно рисуется
+    except (SaysoError, OSError):  # испорченные настройки, недоступный диск: очередь всё равно рисуется
         return False
 
 
 def openvino_installed() -> bool:
     try:
         return catalog.downloaded(catalog.OPENVINO, places.models())
-    except SystemExit:
+    except SaysoError:
         return False
 
 

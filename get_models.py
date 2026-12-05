@@ -11,6 +11,7 @@ import argparse
 import sys
 
 import asr
+import errors
 import places
 import speakers
 from asr import chunks
@@ -38,4 +39,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.cli(main))

@@ -18,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
+from errors import SaysoError
 from . import chunks
 from .base import THREADS, Backend, Segment, Word, default_models
 
@@ -68,7 +69,7 @@ def fetch(source: tuple[str, str, str], files: list[str], models_dir: Path, titl
             if not want:  # без суммы файл не берём: список мог прийти обрезанным
                 for g in lists:
                     (dst / g).unlink(missing_ok=True)
-                raise SystemExit(f"{f}: нет в списке контрольных сумм сборки. Запустите ещё раз; "
+                raise SaysoError(f"{f}: нет в списке контрольных сумм сборки. Запустите ещё раз; "
                                  "если повторится, сборка модели поменялась и нужна проверка asr/gigaam.py")
             download(hf_url(repo, rev, f), dst / f, want)
     return dst
@@ -146,7 +147,7 @@ class GigaAMBackend(Backend):
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
                  threads: int = THREADS):
         if model:
-            raise SystemExit(f"Ключ --model только для Whisper, у {self.title} размер один")
+            raise SaysoError(f"Ключ --model только для Whisper, у {self.title} размер один")
         super().__init__(device, models_dir or default_models(), None, threads)
         self.cache = self.models_dir / "openvino-cache"
         print(f"Загрузка модели {self.title}...")
@@ -241,7 +242,7 @@ class CTCBackend(GigaAMBackend):
                 self.blank = int(idx)
             self.tokens[int(idx)] = tok.replace("▁", " ")
         if self.blank is None:
-            raise SystemExit(f"{self.title}: в tokens.txt нет <blk>, нужна проверка asr/gigaam.py")
+            raise SaysoError(f"{self.title}: в tokens.txt нет <blk>, нужна проверка asr/gigaam.py")
 
     def recognize_words(self, samples: np.ndarray, lang: str) -> list[Word]:
         feats, flen = self.front.run(None, {"waveforms": samples[None, :],
@@ -322,7 +323,7 @@ def advance_weights(path: Path, heads: list[str]) -> tuple[dict[str, dict[str, n
     unnamed = [raw[k] for k in sorted((k for k in raw if k.isdigit()), key=int)]
     nh = len(heads)
     if len(unnamed) != 3 * nh:
-        raise SystemExit(f"Неожиданное устройство {path.name}: безымянных матриц {len(unnamed)}, ждали {3 * nh}")
+        raise SaysoError(f"Неожиданное устройство {path.name}: безымянных матриц {len(unnamed)}, ждали {3 * nh}")
     out = {}
     for i, hd in enumerate(heads):
         p = f"step.heads.{hd}."
@@ -448,7 +449,7 @@ class RNNTBackend(GigaAMBackend):
             return
         ratio = difflib.SequenceMatcher(a=ref, b=got, autojunk=False).ratio()
         if enough and ratio < 0.9:
-            raise SystemExit(f"{self.title}: разбор токенов разошёлся с моделью (совпадение {ratio:.0%}). "
+            raise SaysoError(f"{self.title}: разбор токенов разошёлся с моделью (совпадение {ratio:.0%}). "
                              "Похоже, сборка модели поменялась; нужна проверка asr/gigaam.py")
         print(f"  {self.title}: на первом отрезке совпадение токенов с моделью {ratio:.1%} (почти равные варианты)")
 
@@ -480,7 +481,7 @@ class MultilingualBackend(RNNTBackend):
         # номера как в клиенте авторов сборки (multi_client.py): 0 = auto, дальше языки по порядку
         self.slots = {code: i for i, code in enumerate(["auto", *lang["languages"]])}
         if tuple(self.slots) != self.languages:
-            raise SystemExit(f"{self.title}: список языков в сборке другой, нужна проверка asr/gigaam.py")
+            raise SaysoError(f"{self.title}: список языков в сборке другой, нужна проверка asr/gigaam.py")
         self.num_slots = lang["num_slots"]
         return cfg["preprocessor"]
 

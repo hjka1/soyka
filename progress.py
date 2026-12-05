@@ -95,7 +95,11 @@ class Progress:
     def fail(self, err: BaseException) -> None:
         self._break()
         where = f" на этапе «{self.stages[self.idx]}»" if 0 <= self.idx < len(self.stages) else ""
-        what = "остановлено вручную" if isinstance(err, KeyboardInterrupt) else f"{type(err).__name__}: {err}"
+        from errors import SaysoError
+
+        what = ("остановлено вручную" if isinstance(err, KeyboardInterrupt)
+                else str(err) if isinstance(err, SaysoError)  # текст для человека, без имени класса
+                else f"{type(err).__name__}: {err}")
         self._write(force=True, final=f"Ошибка{where}: {what}")
 
     # ---------------------------------------------------------------- внутреннее

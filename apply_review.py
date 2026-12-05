@@ -19,9 +19,11 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+import errors
 import places
 import results
 import speakers as sp
+from errors import SaysoError
 
 MIN_LABELS = 30
 MIN_VOICE_SEC = 3.0
@@ -36,9 +38,9 @@ def find_json(arg: Path) -> Path:
     if len(found) == 1:
         return found[0].path(results.REVIEW)
     if found:
-        raise SystemExit("Рядом несколько файлов правок, укажите нужный:\n"
+        raise SaysoError("Рядом несколько файлов правок, укажите нужный:\n"
                          + "\n".join(f"  {r.path(results.REVIEW)}" for r in found))
-    raise SystemExit(f"Нет файла правок рядом с {arg.name}: {arg.stem}.<модель>.review.json")
+    raise SaysoError(f"Нет файла правок рядом с {arg.name}: {arg.stem}.<модель>.review.json")
 
 
 def rebuild(data: dict, base: Path, log=print) -> list[dict]:
@@ -150,7 +152,7 @@ def main() -> int:
 def apply(js: Path, threads: int = 8, voices: bool = True, log=print) -> None:
     """Всё по одному .review.json: пересборка файлов, голоса, контуры. log – куда писать (окно: в страницу)."""
     if results.parse(js) is None:
-        raise SystemExit(f"{js.name}: в имени нет модели (встреча.<модель>.review.json). Это правки старой версии: "
+        raise SaysoError(f"{js.name}: в имени нет модели (встреча.<модель>.review.json). Это правки старой версии: "
                          f"переименуйте старые результаты Whisper – venv\\Scripts\\python.exe rename_whisper_results.py "
                          f"\"{js.parent}\" --apply")
     data = json.loads(js.read_text(encoding="utf-8"))
@@ -164,4 +166,4 @@ def apply(js: Path, threads: int = 8, voices: bool = True, log=print) -> None:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.cli(main))

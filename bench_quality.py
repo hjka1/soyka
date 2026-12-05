@@ -21,8 +21,10 @@ from pathlib import Path
 
 import soundfile as sf
 
+import errors
 import places
 import speakers as sp
+from errors import SaysoError
 
 
 # ---------------------------------------------------------------- сравнение двух разметок
@@ -206,7 +208,7 @@ def main() -> int:
     if args.sweep or args.sweep_clusters:
         media = js.with_name(truth.get("media") or "")
         if not media.exists():
-            raise SystemExit(f"Запись не найдена рядом: {media}")
+            raise SaysoError(f"Запись не найдена рядом: {media}")
         th = [float(x) for x in args.sweep.split(",") if x.strip()]
         cl = [int(x) for x in args.sweep_clusters.split(",") if x.strip()]
         print(f"Перебор на {media.name}: каждый вариант = полная диаризация, это минуты")
@@ -223,4 +225,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(errors.cli(main))
