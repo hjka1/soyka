@@ -333,7 +333,7 @@ def render(turns: list[dict], base: dict, names: list[str], title: str) -> tuple
 def export(turns: list[dict], base: dict, names: list[str], title: str, media: str, params: dict | None = None,
            stem: str = "") -> dict:
     """Данные для страницы правок, apply_review.py и bench_quality.py.
-    stem: основа имён файлов результата (встреча или встреча.<модель>), с ней страница сохраняет .review.json."""
+    stem: основа имён файлов результата (встреча.<модель>, см. results.py), с ней страница сохраняет .review.json."""
     n = max([tr["spk"] for tr in turns] + [len(names) - 1]) + 1
     speakers = []
     for k in range(n):

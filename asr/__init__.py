@@ -18,9 +18,6 @@ BACKENDS: dict[str, tuple[str, str]] = {
     "gigaam-ml-v2": ("gigaam", "MultilingualBackend"),
 }
 DEFAULT = "gigaam-v4-rnnt"  # по точности наравне с Whisper medium, в 9 раз быстрее (calibration/bench.md)
-# модель, у которой результаты без суффикса: так они назывались до появления выбора моделей.
-# Не путать с DEFAULT: если по умолчанию станет другая модель, имена старых файлов не поменяются.
-PLAIN = "whisper"
 
 
 def names() -> list[str]:
@@ -53,10 +50,4 @@ def create(name: str, device: str = "cpu", models_dir: Path | None = None, model
     return cls(device=device, models_dir=models_dir, model=model, threads=threads)
 
 
-def out_stem(src: Path, name: str) -> Path:
-    """Основа имён результатов. У Whisper прежняя (встреча.txt), у остальных моделей
-    с суффиксом (встреча.gigaam-v4-ctc.txt), чтобы прогоны разных моделей не затирали друг друга."""
-    return src.with_name(src.stem if name == PLAIN else f"{src.stem}.{name}")
-
-
-__all__ = ["THREADS", "Backend", "Segment", "Word", "BACKENDS", "DEFAULT", "PLAIN", "names", "backend_class", "create", "out_stem"]
+__all__ = ["THREADS", "Backend", "Segment", "Word", "BACKENDS", "DEFAULT", "names", "backend_class", "create"]

@@ -4,7 +4,7 @@
     bench_asr.bat "C:\\path\\meeting.review.json" --from 60 --to 360 --times times.txt
 
 Эталон = .review.json, выправленный на странице правок (любой модели). Сравниваются все
-.auto.json этой записи рядом с ним: <запись>.auto.json (Whisper) и <запись>.<модель>.auto.json.
+.auto.json этой записи рядом с ним: <запись>.<модель>.auto.json (results.py).
 Слова разных моделей не совпадают по времени, поэтому:
 - текст: WER по нормализованным словам (без регистра, знаков, ё = е) в окне --from..--to;
 - роли: каждое слово эталона получает говорящего по ближайшему слову модели во времени,
@@ -20,7 +20,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-import asr
+import results
 from bench_quality import best_mapping
 
 WORD = re.compile(r"[^\W_]+")  # буквы и цифры любого алфавита: größer, қазақ – одно слово
@@ -117,10 +117,8 @@ def compare(truth_data: dict, data: dict, lo: float, hi: float) -> dict:
 
 
 def find_autos(folder: Path, base: str) -> list[Path]:
-    """.auto.json всех моделей этой записи. Имена строятся по списку моделей: шаблон «base.*»
-    захватил бы и результаты записи «base.v2»."""
-    stems = [asr.out_stem(folder / f"{base}.m4a", name) for name in asr.names()]
-    return [p for p in (st.with_name(st.name + ".auto.json") for st in stems) if p.exists()]
+    """.auto.json всех моделей записи base (без «base.v2» и других записей с тем же началом)."""
+    return [r.path(results.AUTO) for r in results.find(folder, base, results.AUTO)]
 
 
 def label(data: dict) -> str:
@@ -141,8 +139,7 @@ def main() -> int:
 
     js = Path(args.review)
     truth = json.loads(js.read_text(encoding="utf-8"))
-    rec = truth.get("media") or js.name.split(".")[0]
-    base = Path(rec).stem
+    base = results.recording_stem(js, truth)
     autos = find_autos(js.parent, base)
     if not autos:
         raise SystemExit(f"Рядом с {js.name} нет {base}.*.auto.json: их пишет transcribe.bat --speakers")

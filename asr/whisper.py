@@ -7,6 +7,7 @@
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from typing import Iterator
 
@@ -19,15 +20,24 @@ def convert(seg) -> Segment:
                    [Word(w.start, w.end, w.word) for w in (seg.words or [])])
 
 
+SIZE = "medium"  # размер по умолчанию
+
+
 class WhisperBackend(Backend):
     name = "whisper"
     title = "Whisper (faster-whisper)"
     devices = ("cpu", "cuda")
     cuda_runtime = "ctranslate2"
 
+    @classmethod
+    def tag(cls, model: str | None = None) -> str:
+        """whisper-medium; --model может быть и папкой модели – берётся её имя, только буквы, цифры и «-»."""
+        size = re.sub(r"[^\w-]+", "-", Path(model or SIZE).resolve().name.lower()).strip("-") or "model"
+        return f"whisper-{size}"
+
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
                  threads: int = THREADS):
-        super().__init__(device, models_dir, model or "medium", threads)
+        super().__init__(device, models_dir, model or SIZE, threads)
         from faster_whisper import WhisperModel
 
         print(f"Загрузка модели {self.model}... (первый раз она скачивается)")

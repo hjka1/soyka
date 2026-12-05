@@ -10,7 +10,6 @@
    подбирает пороги (calibration/contour_thresholds.json), которые лучше сходятся с оператором.
 """
 import argparse
-import glob
 import json
 import subprocess
 import sys
@@ -20,6 +19,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+import results
 import speakers as sp
 
 MIN_LABELS = 30
@@ -28,31 +28,31 @@ SAME_PERSON = 0.55  # ниже этого новый голос под стар�
 
 
 def find_json(arg: Path) -> Path:
-    if arg.name.endswith(".review.json"):
+    """Сам .review.json или запись, рядом с которой лежат правки одной из моделей."""
+    if arg.name.endswith(results.REVIEW):
         return arg
-    cand = arg.with_suffix(".review.json")
-    if cand.exists():
-        return cand
-    # правки к расшифровке другой модели: <запись>.<модель>.review.json
-    other = sorted(arg.parent.glob(f"{glob.escape(arg.stem)}.*.review.json"))
-    if len(other) == 1:
-        return other[0]
-    if other:
-        raise SystemExit("Рядом несколько файлов правок, укажите нужный:\n" + "\n".join(f"  {p}" for p in other))
-    raise SystemExit(f"Нет файла правок рядом: {cand}")
+    found = results.find(arg.parent, arg.stem, results.REVIEW)
+    if len(found) == 1:
+        return found[0].path(results.REVIEW)
+    if found:
+        raise SystemExit("Рядом несколько файлов правок, укажите нужный:\n"
+                         + "\n".join(f"  {r.path(results.REVIEW)}" for r in found))
+    raise SystemExit(f"Нет файла правок рядом с {arg.name}: {arg.stem}.<модель>.review.json")
 
 
-def rebuild(data: dict, out_stem: Path) -> list[dict]:
-    turns, base, names = sp.import_turns(data)
-    txt, md = sp.render(turns, base, names, data["title"])
-    out = lambda ext: out_stem.with_name(out_stem.name + ext)  # noqa: E731
-    out(".speakers.txt").write_text(txt, encoding="utf-8")
-    out(".prosody.md").write_text(md, encoding="utf-8")
+def rebuild(data: dict, base: Path) -> list[dict]:
+    """base: путь без вида файла (C:/rec/встреча.gigaam-v4-rnnt)."""
+    turns, f0, names = sp.import_turns(data)
+    txt, md = sp.render(turns, f0, names, data["title"])
+    out = lambda kind: base.with_name(base.name + kind)  # noqa: E731
+    out(results.SPEAKERS).write_text(txt, encoding="utf-8")
+    out(results.PROSODY).write_text(md, encoding="utf-8")
     clean = dict(data)
     clean.pop("saved", None)
     clean.pop("edits", None)
-    out(".review.html").write_text(sp.review_html(clean), encoding="utf-8")
-    print(f"Пересобраны {out_stem.name}.speakers.txt / .prosody.md / .review.html, реплик {len(turns)}, людей {len(names)}")
+    clean["stem"] = base.name  # страница сохранит правки под этим же именем
+    out(results.PAGE).write_text(sp.review_html(clean), encoding="utf-8")
+    print(f"Пересобраны {base.name}.speakers.txt / .prosody.md / .review.html, реплик {len(turns)}, людей {len(names)}")
     return turns
 
 
@@ -95,14 +95,19 @@ def update_voices(data: dict, media: Path, threads: int) -> None:
             print(f"Голоса: {name}: новый профиль, {sum(b - a for a, b in v):.0f} с речи")
 
 
-def update_contours(data: dict, stem: str) -> None:
+def update_contours(data: dict, key: str) -> None:
+    """key – запись (не результат модели): правки одной встречи на страницах двух моделей
+    не должны считаться дважды, последние заменяют прежние."""
     sp.CALIB.mkdir(exist_ok=True)
     store = sp.CALIB / "contours.json"
     db = json.loads(store.read_text(encoding="utf-8")) if store.exists() else {}
     rows = [{"k": tr["slope"], "end": tr["end_semi"], "label": tr.get("contour_fix") or tr["contour"],
              "fixed": bool(tr.get("contour_fix"))}
             for tr in data["turns"] if tr.get("slope") is not None and tr.get("end_semi") is not None]
-    db[stem] = rows
+    # прежде ключом было имя результата (встреча.gigaam-v4-ctc): такие строки этой же записи заменяются
+    for old in [k for k in db if k != key and results.recording_stem(Path(k + results.REVIEW)) == key]:
+        del db[old]
+    db[key] = rows
     store.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
     allrows = [r for v in db.values() for r in v]
     fixed = sum(r["fixed"] for r in allrows)
@@ -134,14 +139,18 @@ def main() -> int:
     args = ap.parse_args()
 
     js = find_json(Path(args.path))
+    if results.parse(js) is None:
+        raise SystemExit(f"{js.name}: в имени нет модели (встреча.<модель>.review.json). Это правки старой версии: "
+                         f"переименуйте старые результаты Whisper – venv\\Scripts\\python.exe rename_whisper_results.py "
+                         f"\"{js.parent}\" --apply")
     data = json.loads(js.read_text(encoding="utf-8"))
-    stem = js.with_name(js.name[: -len(".review.json")])
+    base = js.with_name(js.name[: -len(results.REVIEW)])
     media = js.with_name(data.get("media") or "")
     print(f"Правки: {js.name}, сохранены {data.get('saved', '?')}, правок на странице {data.get('edits', '?')}")
-    rebuild(data, stem)
+    rebuild(data, base)
     if not args.no_voices:
         update_voices(data, media, args.threads)
-    update_contours(data, stem.name)
+    update_contours(data, results.recording_stem(js, data))
     return 0
 
 

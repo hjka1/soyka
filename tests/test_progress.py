@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import progress as pg  # noqa: E402
-import transcribe as tr  # noqa: E402
+import pipeline as tr  # noqa: E402
 
 
 class Clock:

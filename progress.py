@@ -85,6 +85,13 @@ class Progress:
         self.idx = len(self.stages)
         self._write(force=True, final="Готово")
 
+    def stopped(self, msg: str) -> None:
+        """Остановлено кнопкой «Стоп»: msg – что успели и что нет."""
+        self._close_stage()
+        self._line = ""
+        self.idx = len(self.stages)
+        self._write(force=True, final=f"Остановлено: {msg}")
+
     def fail(self, err: BaseException) -> None:
         self._break()
         where = f" на этапе «{self.stages[self.idx]}»" if 0 <= self.idx < len(self.stages) else ""

@@ -3,9 +3,11 @@
 Работает офлайн, ничего никуда не отправляет. Модель распознавания выбирается ключом --asr
 (список в asr/__init__.py, по умолчанию GigaAM v4 RNN-T; --model без --asr выбирает Whisper
 этого размера), устройство ключом --device.
-Результат кладётся рядом с исходным файлом. Уже расшифрованные файлы пропускаются.
-У Whisper имена файлов прежние (lecture.txt), у других моделей с суффиксом модели
-(lecture.<модель>.txt), так что прогоны разных моделей не затирают друг друга.
+Результат кладётся рядом с исходным файлом: lecture.<модель>.txt (lecture.gigaam-v4-rnnt.txt,
+lecture.whisper-medium.txt), так что прогоны разных моделей не затирают друг друга (results.py).
+Уже расшифрованные файлы пропускаются. Сам прогон записи – pipeline.py, здесь только командная
+строка: разобрать ключи, собрать файлы и пройти их по очереди. Ctrl+C сохраняет распознанный
+до этого места текст с пометкой, где остановлено.
 
 Примеры:
     transcribe.bat "C:\\path\\lecture.mp4"
@@ -24,33 +26,11 @@ apply_review.bat). Число людей определяется само, --cl
 осталось); его можно держать открытым в редакторе, он обновляется сам.
 """
 import argparse
-import json
-import subprocess
 import sys
-import tempfile
-import time
 from pathlib import Path
 
 import asr
-
-MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
-MODELS_DIR = Path(__file__).resolve().parent / "models"
-
-
-def ts(seconds: float, srt: bool = False) -> str:
-    ms = int(round(seconds * 1000))
-    h, ms = divmod(ms, 3_600_000)
-    m, ms = divmod(ms, 60_000)
-    s, ms = divmod(ms, 1000)
-    return f"{h:02}:{m:02}:{s:02},{ms:03}" if srt else f"{h:02}:{m:02}:{s:02}"
-
-
-def extract_audio(src: Path, dst: Path) -> None:
-    subprocess.run(
-        ["ffmpeg", "-nostdin", "-hide_banner", "-loglevel", "error", "-y",
-         "-i", str(src), "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)],
-        check=True,
-    )
+from pipeline import MEDIA_EXT, Job, Options, Runner
 
 
 def collect(paths: list[str]) -> list[Path]:
@@ -94,44 +74,25 @@ def main() -> int:
     if not args.paths:
         ap.error("укажите файл или папку")
     args.asr = pick_asr(args.asr, args.model, args.lang, args.device)
-    if args.threads is None:
-        from asr.devices import cpu_threads
-
-        args.threads = cpu_threads()
-
-    def done(f: Path) -> bool:
-        out = outputs(f, args.asr)
-        if not out(".txt").exists():
-            return False
-        return not args.speakers or out(".speakers.txt").exists()
-
-    files = collect(args.paths)
-    todo = [f for f in files if args.force or not done(f)]
-    for f in files:
-        if f not in todo:
-            print(f"Пропуск (уже готово): {f.name}")
-    if not todo:
-        return 0
-
-    model = asr.create(args.asr, device=args.device, models_dir=MODELS_DIR, model=args.model, lang=args.lang,
-                       threads=args.threads)
-
-    from progress import Progress
-
-    for n, src in enumerate(todo, 1):
-        print(f"\n=== {src.name}" + (f"  (файл {n} из {len(todo)})" if len(todo) > 1 else ""))
-        prog = Progress(src, stages(args.speakers, args.clusters))
+    opts = Options(asr=args.asr, device=args.device, model=args.model, lang=args.lang, speakers=args.speakers,
+                   threads=args.threads or 0, threshold=args.threshold, voice_sim=args.voice_sim, force=args.force)
+    names = [n.strip() for n in args.names.split(",") if n.strip()]
+    jobs = [Job(f, args.clusters, names) for f in collect(args.paths)]
+    runner = Runner(opts)
+    todo = [j for j in jobs if args.force or not runner.done(j)]
+    for j in jobs:
+        if j not in todo:
+            print(f"Пропуск (уже готово): {j.recording.name}")
+    for n, job in enumerate(todo, 1):
+        print(f"\n=== {job.recording.name}" + (f"  (файл {n} из {len(todo)})" if len(todo) > 1 else ""))
         try:
-            transcribe_one(model, src, args, prog)
-        except BaseException as e:
-            prog.fail(e)
-            raise
-        prog.finish()
+            runner.run(job)
+        except KeyboardInterrupt:
+            left, prog = len(todo) - n, job.recording.with_suffix(".progress.txt")
+            print("\nОстановлено (Ctrl+C)" + (f", не начаты ещё {left}" if left else "")
+                  + (f". Подробности – {prog.name}" if prog.exists() else ""))
+            return 130
     return 0
-
-
-STAGE_AUDIO = "Подготовка аудио"
-STAGE_TEXT = "Текст"
 
 
 def list_devices() -> None:
@@ -176,89 +137,6 @@ def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru"
         raise SystemExit(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
                          f"Уберите --model или укажите --asr whisper")
     return name
-
-
-def stages(with_speakers: bool, clusters: int = -1) -> list[str]:
-    if not with_speakers:
-        return [STAGE_AUDIO, STAGE_TEXT]
-    import speakers
-    roles = [s for s in speakers.STAGES if clusters < 0 or s != speakers.STAGE_MERGE]
-    return [STAGE_AUDIO, STAGE_TEXT, *roles]
-
-
-def outputs(src: Path, asr_name: str):
-    """out(".txt") -> путь результата для этой записи и модели (см. asr.out_stem)."""
-    stem = asr.out_stem(src, asr_name)
-    return lambda ext: stem.with_name(stem.name + ext)
-
-
-def transcribe_one(model: asr.Backend, src: Path, args, prog) -> None:
-    t0 = time.time()
-    out = outputs(src, model.name)
-    with tempfile.TemporaryDirectory() as tmp:
-        wav = Path(tmp) / "audio.wav"
-        prog.stage(STAGE_AUDIO)
-        extract_audio(src, wav)
-        prog.stage(STAGE_TEXT)
-        t_text = time.time()  # без извлечения звука: в журнал идёт время самого распознавания
-        segments, duration = model.transcribe(wav, args.lang, words=args.speakers)
-        txt_lines, srt_blocks, words = [], [], []
-        for seg in segments:
-            if not seg.text:
-                continue
-            txt_lines.append(f"[{ts(seg.start)}] {seg.text}")
-            srt_blocks.append(f"{len(srt_blocks) + 1}\n{ts(seg.start, True)} --> {ts(seg.end, True)}\n{seg.text}\n")
-            for w in seg.words:
-                words.append({"start": w.start, "end": w.end, "word": w.text})
-            prog.update(seg.end, duration, f"{ts(seg.end)} / {ts(duration)}")
-
-        out(".txt").write_text("\n".join(txt_lines) + "\n", encoding="utf-8")
-        out(".srt").write_text("\n".join(srt_blocks), encoding="utf-8")
-        text_sec = time.time() - t_text
-        prog.note(f"  Текст ({model.label}, {model.device}) за {time.time() - t0:.0f} с -> {out('.txt')}")
-        roles_sec = None
-
-        if args.speakers and words:
-            import speakers
-            t1 = time.time()
-            names = [n.strip() for n in args.names.split(",") if n.strip()]
-            stem = out("").name
-            r = speakers.run(wav, words, names, stem, args.threads, args.clusters, args.threshold,
-                             media=src.name, voice_sim=args.voice_sim,
-                             params={"asr": model.name, "model": model.model, "device": model.device,
-                                     "names_given": bool(names), "text_sec": round(time.time() - t0)},
-                             progress=prog, stem=stem)
-            out(".speakers.txt").write_text(r["txt"], encoding="utf-8")
-            out(".prosody.md").write_text(r["md"], encoding="utf-8")
-            out(".review.html").write_text(r["html"], encoding="utf-8")
-            # нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
-            out(".auto.json").write_text(json.dumps(r["data"], ensure_ascii=False), encoding="utf-8")
-            by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
-            roles_sec = time.time() - t1
-            prog.note(f"  Роли за {roles_sec:.0f} с, людей {r['n']}{by_voice} -> {out('.speakers.txt')}")
-            prog.note(f"  Правки оператора: открой {out('.review.html').name}, сохрани .review.json, "
-                      f"перетащи его на apply_review.bat")
-    log_run(model, args.threads, duration, text_sec, roles_sec)
-
-
-RUNS = Path(__file__).resolve().parent / "calibration" / "runs.jsonl"
-
-
-def log_run(model: asr.Backend, threads: int, audio_sec: float, text_sec: float, roles_sec: float | None,
-            path: Path = RUNS) -> None:
-    """Строка в журнал прогонов этой машины: по нему окно оценивает время следующего прогона,
-    и видно, помогает ли другое число потоков. Только числа, без имён записей."""
-    from datetime import datetime
-
-    rec = {"date": datetime.now().isoformat(timespec="seconds"), "asr": model.name, "model": model.model,
-           "device": model.device, "threads": threads, "audio_sec": round(audio_sec, 1),
-           "text_sec": round(text_sec, 1), "roles_sec": None if roles_sec is None else round(roles_sec, 1)}
-    try:
-        path.parent.mkdir(exist_ok=True)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    except OSError:
-        pass  # журнал – подсказка для оценки времени, без него расшифровка не должна падать
 
 
 if __name__ == "__main__":

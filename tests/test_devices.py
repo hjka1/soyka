@@ -1,4 +1,5 @@
 """Device choice without hardware: CPU thread count from core layout, model files per device, padding."""
+import json
 import sys
 from pathlib import Path
 
@@ -63,15 +64,16 @@ def test_unavailable_device_is_reported_before_loading(monkeypatch):
 
 
 def test_run_log_has_numbers_only(tmp_path):
-    import json
     from types import SimpleNamespace
 
-    import transcribe
+    import pipeline
 
-    m = SimpleNamespace(name="gigaam-v4-rnnt", model=None, device="intel")
     log = tmp_path / "runs.jsonl"
-    transcribe.log_run(m, 8, 420.04, 84.26, None, path=log)
-    transcribe.log_run(m, 8, 60, 12, 30, path=log)
+    r = pipeline.Runner(pipeline.Options(threads=8), runs=log)
+    r.model = SimpleNamespace(name="gigaam-v4-rnnt", model=None, device="intel")
+    res = pipeline.results.Result.of(tmp_path / "x.m4a", "gigaam-v4-rnnt")
+    r._log(pipeline.Outcome(res, audio_sec=420.04, text_sec=84.26))
+    r._log(pipeline.Outcome(res, audio_sec=60, text_sec=12, roles_sec=30))
     rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     assert rows[0]["audio_sec"] == 420.0 and rows[0]["text_sec"] == 84.3 and rows[0]["roles_sec"] is None
     assert rows[1]["roles_sec"] == 30 and set(rows[0]) == {"date", "asr", "model", "device", "threads",

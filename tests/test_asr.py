@@ -15,15 +15,6 @@ import transcribe  # noqa: E402
 from asr import whisper  # noqa: E402
 
 
-def test_whisper_keeps_plain_names_other_models_get_suffix():
-    src = Path("C:/rec/встреча.v2.m4a")
-    assert asr.out_stem(src, "whisper") == Path("C:/rec/встреча.v2")
-    assert asr.out_stem(src, "gigaam-v4-ctc") == Path("C:/rec/встреча.v2.gigaam-v4-ctc")
-    out = transcribe.outputs(src, "whisper")
-    assert out(".txt") == Path("C:/rec/встреча.v2.txt") == src.with_suffix(".txt")  # как было до asr/
-    assert transcribe.outputs(src, "x")(".speakers.txt").name == "встреча.v2.x.speakers.txt"
-
-
 def test_registry_and_device_check():
     assert asr.DEFAULT in asr.names()
     assert asr.backend_class("whisper") is whisper.WhisperBackend
@@ -53,15 +44,15 @@ def test_apply_review_finds_json_of_any_model(tmp_path):
     media = tmp_path / "встреча.m4a"
     with pytest.raises(SystemExit, match="Нет файла правок"):
         apply_review.find_json(media)
+    (tmp_path / "встреча.part2.whisper-medium.review.json").write_text("{}", encoding="utf-8")  # another recording
+    with pytest.raises(SystemExit, match="Нет файла правок"):
+        apply_review.find_json(media)
     one = tmp_path / "встреча.gigaam-v4-ctc.review.json"
     one.write_text("{}", encoding="utf-8")
     assert apply_review.find_json(media) == one
-    (tmp_path / "встреча.whisper-x.review.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "встреча.whisper-medium.review.json").write_text("{}", encoding="utf-8")
     with pytest.raises(SystemExit, match="несколько"):
         apply_review.find_json(media)
-    plain = tmp_path / "встреча.review.json"
-    plain.write_text("{}", encoding="utf-8")
-    assert apply_review.find_json(media) == plain  # без суффикса (Whisper) в приоритете
 
 
 def test_whisper_shift_moves_segment_and_words_to_record_time():
@@ -90,3 +81,16 @@ def test_default_falls_back_to_whisper_for_what_gigaam_cannot_do(capsys):
     assert transcribe.pick_asr(None, None, "en", "cpu") == asr.DEFAULT
     with pytest.raises(SystemExit):  # chosen explicitly: no silent switch
         asr.create("gigaam-v4-rnnt", lang="de")
+
+
+def test_contours_of_a_meeting_counted_once(tmp_path, monkeypatch):
+    import json
+
+    ROW = {"k": 1.0, "end": 0.0, "label": "ровно", "fixed": False}
+    monkeypatch.setattr(sp, "CALIB", tmp_path)
+    (tmp_path / "contours.json").write_text(json.dumps({"встреча.gigaam-v4-ctc": [ROW], "другая": [ROW]}),
+                                            encoding="utf-8")
+    data = {"turns": [{"slope": 9.0, "end_semi": 1.0, "contour": "подъём"}]}
+    apply_review.update_contours(data, "встреча")
+    db = json.loads((tmp_path / "contours.json").read_text(encoding="utf-8"))
+    assert sorted(db) == ["встреча", "другая"]

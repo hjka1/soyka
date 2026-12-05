@@ -44,7 +44,7 @@ get_models.bat                                   # 45 MB of diarization models
 transcribe.bat "C:\recordings\meeting.mp4" --speakers
 ```
 
-Then open `meeting.review.html` next to the recording, fix what the machine got wrong, save `meeting.review.json` and drop it on `apply_review.bat`. From now on those people are recognised by voice.
+Then open `meeting.gigaam-v4-rnnt.review.html` next to the recording, fix what the machine got wrong, save `meeting.gigaam-v4-rnnt.review.json` and drop it on `apply_review.bat`. From now on those people are recognised by voice.
 
 ## The recording never leaves the machine
 
@@ -52,16 +52,16 @@ Whisper, the diarization models and the pitch tracker run through CTranslate2 an
 
 ## What you get
 
-Next to `meeting.mp4`:
+Next to `meeting.mp4`, named after the recognition model (`meeting.gigaam-v4-rnnt.txt`, Whisper with its size: `meeting.whisper-medium.txt`), so runs of different models do not overwrite each other:
 
 | file | content |
 |---|---|
-| `meeting.txt` | text with timestamps |
-| `meeting.srt` | subtitles |
-| `meeting.speakers.txt` | `[00:12:05] Anna: text of the turn`, with speech share and voice pitch per person in the header |
-| `meeting.prosody.md` | one row per turn: contour (rise, fall, level), final slope, pitch height, loudness, pauses |
-| `meeting.review.html` | the review page for a human operator, opens with a double click |
-| `meeting.auto.json` | the untouched automatic result, used by the benchmark |
+| `meeting.<model>.txt` | text with timestamps |
+| `meeting.<model>.srt` | subtitles |
+| `meeting.<model>.speakers.txt` | `[00:12:05] Anna: text of the turn`, with speech share and voice pitch per person in the header |
+| `meeting.<model>.prosody.md` | one row per turn: contour (rise, fall, level), final slope, pitch height, loudness, pauses |
+| `meeting.<model>.review.html` | the review page for a human operator, opens with a double click |
+| `meeting.<model>.auto.json` | the untouched automatic result, used by the benchmark |
 | `meeting.progress.txt` | progress: stage, share done, time spent and a rough estimate of time left. Keep it open in an editor while the run goes, it refreshes itself; at the end it says "Готово" (done) with each stage's time, or shows the error |
 
 ## How it works
@@ -173,7 +173,7 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    ```
    A couple of minutes later `cut.gigaam-v4-rnnt.speakers.txt` and `cut.gigaam-v4-rnnt.review.html` appear next to the file. Then the full recording.
 
-Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8` (by default from the processor layout: the fast cores' threads on hybrid Intel CPUs, one per core on others; all threads are slower), `--force`, `--voice-sim 0.6`, `--asr gigaam-v4-rnnt` (recognition model: `gigaam-v4-rnnt` by default, `gigaam-v4-ctc`, `gigaam-ml-v2`, `whisper`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; results of models other than Whisper get the model name as a suffix, `meeting.<model>.txt`, so runs of different models do not overwrite each other), `--model small` (Whisper size; without `--asr` it picks Whisper), `--device cpu` (`intel` for GigaAM on Intel integrated graphics, `cuda` for Whisper on NVIDIA; `--list-devices` shows what is there).
+Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people), `--threshold 0.9`, `--threads 8` (by default from the processor layout: the fast cores' threads on hybrid Intel CPUs, one per core on others; all threads are slower), `--force`, `--voice-sim 0.6`, `--asr gigaam-v4-rnnt` (recognition model: `gigaam-v4-rnnt` by default, `gigaam-v4-ctc`, `gigaam-ml-v2`, `whisper`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; the model name is part of the result's name, `meeting.<model>.txt`; Whisper results from before this version had no model name, `venv\Scripts\python.exe rename_whisper_results.py <folder> --apply` renames them), `--model small` (Whisper size; without `--asr` it picks Whisper), `--device cpu` (`intel` for GigaAM on Intel integrated graphics, `cuda` for Whisper on NVIDIA; `--list-devices` shows what is there).
 
 ## If something does not work
 

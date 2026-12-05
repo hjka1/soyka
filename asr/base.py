@@ -60,6 +60,11 @@ class Backend:
         self.model = model
         self.threads = threads
 
+    @classmethod
+    def tag(cls, model: str | None = None) -> str:
+        """Метка модели в именах файлов результата (см. results.py)."""
+        return cls.name
+
     @property
     def label(self) -> str:
         """Как подписать модель в логе и в params результата: «whisper medium»."""
