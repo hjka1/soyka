@@ -328,7 +328,7 @@ function stagesOf(it) {
   const roles = $("roles").checked, pros = $("prosody").checked;
   const st = [{k: "audio", t: "Звук", w: 0.03}, {k: "text", t: "Текст", w: TEXT_RTF * SPEED[$("model").value]}];
   if (roles) st.push({k: "diar", t: "Разметка голосов", w: ROLES_RTF * 0.9, skip: it.ppl === 1});
-  if (pros) st.push({k: "pros", t: "Интонация", w: 0.01});
+  if (roles && pros) st.push({k: "pros", t: "Интонация", w: 0.01});
   return st;
 }
 function workSec(it) {   // сколько секунд работы осталось
@@ -649,6 +649,8 @@ function renderEstimate() {
 // ---------------------------------------------------------------- общие настройки
 function syncNotes() {
   const m = $("model").value, l = $("lang").value, d = $("device").value;
+  $("prosody").disabled = !$("roles").checked;  // высота тона считается от голоса каждого человека
+  $("prosody").parentElement.style.opacity = $("roles").checked ? "" : ".45";
   $("modelNote").textContent = MODEL_NOTE[m];
   $("deviceNote").textContent = d === "intel" ? "Экспериментально: быстрее процессора, точность чуть ниже" : "";
   $("deviceNote").classList.toggle("warn", d === "intel");

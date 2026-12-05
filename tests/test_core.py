@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -121,3 +122,41 @@ def test_bench_compare_counts_edits():
     m2 = bq.compare(auto, t2)
     assert m2["missed_splits"] == 1 and m2["extra_splits"] == 0 and m2["word_acc"] == 1.0
     assert "| слова с верным говорящим | 100% |" in bq.report(m2, "x")
+
+
+# ---------------------------------------------------------------- people on the recording, roles without intonation
+WORDS = [{"start": 0.5, "end": 1.0, "word": " Раз"}, {"start": 1.2, "end": 1.8, "word": " два."}]
+
+
+@pytest.fixture
+def wav(tmp_path):
+    import soundfile as sf
+
+    p = tmp_path / "a.wav"
+    sf.write(str(p), np.zeros(16000 * 3, dtype="float32"), 16000)
+    return p
+
+
+def test_one_participant_with_one_person_is_named_without_voice_matching(wav, monkeypatch):
+    monkeypatch.setattr(sp, "load_profiles", lambda: pytest.fail("no voice matching needed"))
+    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Анна"], with_prosody=False)
+    assert r["data"]["speakers"][0]["name"] == "Анна" and r["named"] == {}
+    assert "Анна: Раз два." in r["txt"]
+    assert r["data"]["params"]["prosody"] is False and r["data"]["turns"][0]["contour"] == "?"
+
+
+def test_people_limit_voice_matching_to_them(wav, monkeypatch):
+    seen = {}
+    monkeypatch.setattr(sp, "load_profiles", lambda: {"Анна": np.ones((1, 2)), "Борис": np.ones((1, 2))})
+    monkeypatch.setattr(sp, "extractor", lambda *a: None)
+    monkeypatch.setattr(sp, "speaker_embeddings", lambda *a: {0: np.ones(2)})
+    monkeypatch.setattr(sp, "match_profiles", lambda refs, prof, sim: seen.setdefault("p", sorted(prof)) and {0: "Борис"})
+    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Борис", "Вера"], with_prosody=False)
+    assert seen["p"] == ["Борис"]  # Анна is not on this recording, Вера has no saved voice
+    assert r["named"] == {0: "Борис"}
+
+
+def test_stages_without_prosody():
+    assert sp.stages(1, with_prosody=False) == []
+    assert sp.stages(-1, with_prosody=False) == [sp.STAGE_DIAR, sp.STAGE_MERGE]
+    assert sp.stages(3) == [sp.STAGE_DIAR, sp.STAGE_PROSODY]

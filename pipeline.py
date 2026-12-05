@@ -34,6 +34,7 @@ from results import AUTO, PAGE, PARTIAL, PROSODY, SPEAKERS, SRT, TEXT, Result
 MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
 STAGE_AUDIO = "Подготовка аудио"
 STAGE_TEXT = "Текст"
+NO_SPEECH = "Речи не найдено."  # .speakers.txt записи без речи: готово, интонации нет
 STOP_MARK = "[остановлено на "  # начало последней строки .txt, если распознавание прервали
 PARTIAL_VERSION = 1
 
@@ -46,6 +47,7 @@ class Options:
     model: str | None = None  # размер Whisper
     lang: str = "ru"
     speakers: bool = False
+    prosody: bool = True  # интонация вместе с ролями; без ролей её нет (высота считается от голоса каждого человека)
     threads: int = 0  # 0 – по устройству процессора (asr.devices.cpu_threads)
     threshold: float = 0.9
     voice_sim: float = 0.6
@@ -57,7 +59,8 @@ class Job:
     """Одна запись очереди и то, что у неё своё."""
     recording: Path
     clusters: int = -1  # число участников, -1 – определить само; 1 – без разметки голосов
-    names: list[str] = field(default_factory=list)
+    names: list[str] = field(default_factory=list)  # --names: имена по порядку появления
+    people: list[str] = field(default_factory=list)  # кто на записи (из сохранённых голосов, окно)
     restart: bool = False  # «Начать заново»: не продолжать с места остановки
 
 
@@ -153,11 +156,11 @@ def extract_audio(src: Path, dst: Path) -> None:
     )
 
 
-def stages(with_speakers: bool, clusters: int = -1) -> list[str]:
+def stages(with_speakers: bool, clusters: int = -1, with_prosody: bool = True) -> list[str]:
     if not with_speakers:
         return [STAGE_AUDIO, STAGE_TEXT]
     import speakers
-    return [STAGE_AUDIO, STAGE_TEXT, *speakers.stages(clusters)]
+    return [STAGE_AUDIO, STAGE_TEXT, *speakers.stages(clusters, with_prosody)]
 
 
 def text_complete(path: Path) -> bool:
@@ -240,8 +243,18 @@ class Runner:
         return Result.of(job.recording, self.tag)
 
     def done(self, job: Job) -> bool:
+        """Готово то, что просили: текст, роли, интонация. Включили интонацию после прогона без неё –
+        запись не готова."""
         res = self.result(job)
-        return text_complete(res.path(TEXT)) and (not self.opts.speakers or res.path(SPEAKERS).exists())
+        if not text_complete(res.path(TEXT)):
+            return False
+        if not self.opts.speakers:
+            return True
+        spk = res.path(SPEAKERS)
+        if not spk.exists():
+            return False
+        return (not self.opts.prosody or res.path(PROSODY).exists()
+                or spk.read_text(encoding="utf-8").rstrip().endswith(NO_SPEECH))
 
     def resumable(self, job: Job) -> tuple[dict | None, str]:
         """(сохранённое место остановки, почему продолжить нельзя). Для окна: «на паузе, 00:12:30»."""
@@ -289,7 +302,7 @@ class Runner:
             return Outcome(res, skipped=True)
         model = self.load()
         stop = stop or Stop()
-        prog = self.progress(job.recording, stages(self.opts.speakers, job.clusters))
+        prog = self.progress(job.recording, stages(self.opts.speakers, job.clusters, self.opts.prosody))
         try:
             out, interrupted = self._run(model, job, res, prog, stop)
         except BaseException as e:
@@ -339,6 +352,8 @@ class Runner:
                                    if keep else "на ролях: прежний полный результат не тронут, новый отброшен")
                     return out, None
                 self._write(res, {**text.files(), **roles} if hold else roles)
+                if not o.prosody:  # интонация прошлого прогона не к этим ролям
+                    res.path(PROSODY).unlink(missing_ok=True)
             res.path(PARTIAL).unlink(missing_ok=True)
         self._log(out)
         return out, None
@@ -392,7 +407,7 @@ class Runner:
     def _roles(self, model, job: Job, res: Result, wav: Path, words: list, prog, out: Outcome) -> dict[str, str]:
         """-> {вид файла: содержимое} ролей и интонации. Файлы не пишет."""
         if not words:  # речи нет: пометка, чтобы запись считалась готовой и не распознавалась каждый раз
-            return {SPEAKERS: f"# {res.base}\n\nРечи не найдено.\n"}
+            return {SPEAKERS: f"# {res.base}\n\n{NO_SPEECH}\n"}
         import speakers
 
         o = self.opts
@@ -401,14 +416,18 @@ class Runner:
                          media=job.recording.name, voice_sim=o.voice_sim,
                          params={"asr": model.name, "model": model.model, "device": model.device,
                                  "names_given": bool(job.names), "text_sec": round(out.text_sec)},
-                         progress=prog, stem=res.base, models_dir=self.models_dir)
+                         progress=prog, stem=res.base, models_dir=self.models_dir, people=job.people,
+                         with_prosody=o.prosody)
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")
         prog.note(f"  Правки оператора: открой {res.path(PAGE).name}, сохрани .review.json, "
                   f"перетащи его на apply_review.bat")
         # .auto.json – нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
-        return {SPEAKERS: r["txt"], PROSODY: r["md"], PAGE: r["html"], AUTO: json.dumps(r["data"], ensure_ascii=False)}
+        out_files = {SPEAKERS: r["txt"], PAGE: r["html"], AUTO: json.dumps(r["data"], ensure_ascii=False)}
+        if o.prosody:
+            out_files[PROSODY] = r["md"]
+        return out_files
 
     def _log(self, out: Outcome) -> None:
         """Строка в журнал прогонов этой машины: по нему окно оценивает время следующего прогона.
@@ -421,6 +440,8 @@ class Runner:
                "device": m.device, "threads": self.opts.threads, "audio_sec": round(out.audio_sec, 1),
                "text_sec": round(out.text_sec, 1),
                "roles_sec": None if out.roles_sec is None else round(out.roles_sec, 1)}
+        if out.roles_sec is not None:
+            rec["prosody"] = self.opts.prosody
         try:
             self.runs.parent.mkdir(parents=True, exist_ok=True)
             with open(self.runs, "a", encoding="utf-8") as f:

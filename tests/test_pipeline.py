@@ -307,3 +307,53 @@ def test_damaged_partial_starts_over(setup):
     assert "повреждён" in runner.resumable(job)[1]
     runner.run(job)
     assert runner.model.calls[-1] == (None, 0) and runner.done(job)
+
+
+def test_people_and_no_prosody_reach_roles(setup, monkeypatch):
+    import speakers
+
+    make, job, progs, tmp = setup
+    got = {}
+
+    def roles(wav, words, *a, **k):
+        got.update(k)
+        return {"txt": "роли\n", "md": "интонация\n", "html": "", "data": {}, "n": 1, "named": {}}
+    monkeypatch.setattr(speakers, "run", roles)
+    job.people, job.clusters = ["Анна"], 1
+    runner = make(speakers=True, prosody=False)
+    runner.run(job)
+    assert got["people"] == ["Анна"] and got["with_prosody"] is False
+    assert (tmp / "встреча.gigaam-v4-rnnt.speakers.txt").exists()
+    assert not (tmp / "встреча.gigaam-v4-rnnt.prosody.md").exists()
+    assert json.loads((tmp / "runs.jsonl").read_text(encoding="utf-8"))["prosody"] is False
+    assert pipeline.stages(True, 1, False) == [pipeline.STAGE_AUDIO, pipeline.STAGE_TEXT]
+
+
+def test_intonation_switched_on_later_means_not_done_and_off_drops_old_table(setup, monkeypatch):
+    import speakers
+
+    make, job, progs, tmp = setup
+    monkeypatch.setattr(speakers, "run", lambda *a, **k: {"txt": "роли\n", "md": "интонация\n", "html": "", "data": {},
+                                                          "n": 1, "named": {}})
+    prosody = tmp / "встреча.gigaam-v4-rnnt.prosody.md"
+    make(speakers=True).run(job)
+    assert prosody.exists()
+    make(speakers=True, prosody=False, force=True).run(job)
+    assert not prosody.exists()  # the old table belongs to other roles
+    assert make(speakers=True, prosody=False).done(job) and not make(speakers=True).done(job)
+
+
+
+def test_apply_review_keeps_a_run_without_intonation_without_it(tmp_path, monkeypatch):
+    import apply_review
+    import speakers
+
+    monkeypatch.setattr(speakers.places, "resource", lambda name: ROOT / name)
+    turns = [{"spk": 0, "start": 0.0, "end": 1.0, "words": [{"word": " Раз", "start": 0.0, "end": 1.0}]}]
+    for tr in turns:
+        speakers._plain(tr)
+    data = speakers.export(turns, {}, ["Анна"], "t", "встреча.m4a", {"prosody": False})
+    base = tmp_path / "встреча.gigaam-v4-rnnt"
+    apply_review.rebuild(data, base)
+    assert (tmp_path / "встреча.gigaam-v4-rnnt.speakers.txt").exists()
+    assert not (tmp_path / "встреча.gigaam-v4-rnnt.prosody.md").exists()

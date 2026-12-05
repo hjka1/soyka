@@ -40,11 +40,10 @@ STAGE_PROSODY = "Интонация"
 STAGES = [STAGE_DIAR, STAGE_MERGE, STAGE_PROSODY]
 
 
-def stages(clusters: int = -1) -> list[str]:
+def stages(clusters: int = -1, with_prosody: bool = True) -> list[str]:
     """Этапы ролей: число людей известно – без уточнения голосов; один человек – и без разметки."""
-    if clusters == 1:
-        return [STAGE_PROSODY]
-    return [s for s in STAGES if clusters < 0 or s != STAGE_MERGE]
+    out = [] if clusters == 1 else [STAGE_DIAR] + ([STAGE_MERGE] if clusters < 0 else [])
+    return out + ([STAGE_PROSODY] if with_prosody else [])
 
 
 def ts(s: float) -> str:
@@ -302,6 +301,13 @@ def contour_label(k: float, end: float, th: dict | None = None) -> str:
     return "ровно"
 
 
+def _plain(tr: dict) -> None:
+    """Поля интонации реплики пустыми (интонацию не считали или голоса мало), паузы – по словам."""
+    tr.update(semi_mean=None, semi_range=None, final_slope=None, final_end=None, loud_z=None, contour="?")
+    ws = tr["words"]
+    tr["pauses"] = sum(1 for i in range(len(ws) - 1) if ws[i + 1]["start"] - ws[i]["end"] > 0.25)
+
+
 def prosody(samples: np.ndarray, sr: int, turns: list[dict], threads: int = 8) -> dict:
     from swift_f0 import SwiftF0
 
@@ -324,10 +330,7 @@ def prosody(samples: np.ndarray, sr: int, turns: list[dict], threads: int = 8) -
 
     for tr in turns:
         m, b = tr.pop("_m"), base.get(tr["spk"])
-        tr.update(semi_mean=None, semi_range=None, final_slope=None, final_end=None, loud_z=None, contour="?")
-        ws = tr["words"]
-        gaps = [ws[i + 1]["start"] - ws[i]["end"] for i in range(len(ws) - 1)]
-        tr["pauses"] = sum(1 for g in gaps if g > 0.25)
+        _plain(tr)
         if b is None or m.sum() < 5:
             continue
         semi = 12 * np.log2(f0[m] / b["f0_med"])
@@ -429,9 +432,13 @@ def review_html(data: dict) -> str:
 
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
         threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
-        progress=None, stem: str = "", models_dir: Path | None = None) -> dict:
+        progress=None, stem: str = "", models_dir: Path | None = None, people: list[str] | None = None,
+        with_prosody: bool = True) -> dict:
     """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "md", "html", "data", "n", "named"}.
-    Если --names не задан, имена берутся из voices/ по сходству голоса (>= voice_sim).
+    names (--names) – имена по порядку появления. Без них имена берутся из voices/ по сходству голоса
+    (>= voice_sim); people – кто есть на записи (отмечены в окне): голоса сравниваются только с ними,
+    а один человек при одном участнике подписывается сразу, без сравнения.
+    with_prosody=False – без интонации: контуры «?», .prosody.md не нужен (md всё равно строится).
     progress: объект progress.Progress или None."""
     import time
 
@@ -444,17 +451,28 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     t_diar = time.time() - t0
     n = len({s["spk"] for s in segs})
     named = {}
-    profiles = load_profiles()
-    if not names and profiles:
+    people = [p.strip() for p in (people or []) if p.strip()]
+    if not names and clusters == 1 and len(people) == 1:
+        names = people
+    profiles = {} if names else load_profiles()
+    if people:
+        profiles = {k: v for k, v in profiles.items() if k in people}
+    if profiles:
         refs = speaker_embeddings(extractor(threads, models_dir), samples, sr, segs)
         named = match_profiles(refs, profiles, voice_sim)
         names = [named.get(k, f"Спикер {k + 1}") for k in range(n)]
     turns = to_turns(assign_words(words, segs))
     t1 = time.time()
-    if progress:
-        progress.stage(STAGE_PROSODY)
-    base = prosody(samples, sr, turns, threads)
+    if with_prosody:
+        if progress:
+            progress.stage(STAGE_PROSODY)
+        base = prosody(samples, sr, turns, threads)
+    else:
+        base = {}
+        for tr in turns:
+            _plain(tr)
     p = {**(params or {}), "threshold": threshold, "clusters": clusters, "voice_sim": voice_sim, "threads": threads,
+         "prosody": with_prosody, "people": people,
          "names_given": bool(params and params.get("names_given")), "audio_sec": round(len(samples) / sr, 1),
          "diar_sec": round(t_diar, 1), "prosody_sec": round(time.time() - t1, 1)}
     txt, md = render(turns, base, names, title)

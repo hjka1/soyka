@@ -47,13 +47,16 @@ def rebuild(data: dict, base: Path) -> list[dict]:
     txt, md = sp.render(turns, f0, names, data["title"])
     out = lambda kind: base.with_name(base.name + kind)  # noqa: E731
     out(results.SPEAKERS).write_text(txt, encoding="utf-8")
-    out(results.PROSODY).write_text(md, encoding="utf-8")
+    with_prosody = (data.get("params") or {}).get("prosody", True)  # прогон без интонации – без .prosody.md
+    if with_prosody:
+        out(results.PROSODY).write_text(md, encoding="utf-8")
     clean = dict(data)
     clean.pop("saved", None)
     clean.pop("edits", None)
     clean["stem"] = base.name  # страница сохранит правки под этим же именем
     out(results.PAGE).write_text(sp.review_html(clean), encoding="utf-8")
-    print(f"Пересобраны {base.name}.speakers.txt / .prosody.md / .review.html, реплик {len(turns)}, людей {len(names)}")
+    kinds = ".speakers.txt / .prosody.md / .review.html" if with_prosody else ".speakers.txt / .review.html"
+    print(f"Пересобраны {base.name}{kinds}, реплик {len(turns)}, людей {len(names)}")
     return turns
 
 
