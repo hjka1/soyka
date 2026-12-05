@@ -144,6 +144,9 @@ nav .soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:
 .settings h2{font-size:15px;margin:0 0 10px;font-weight:600}
 .srow{display:grid;grid-template-columns:200px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .srow:last-child{border-bottom:none}
+.mrow{grid-template-columns:200px 1fr 70px 170px}
+.mrow .size{text-align:right;font-variant-numeric:tabular-nums}
+.mrow .mbtn{display:flex;gap:6px;justify-content:flex-end}
 .group-head{font-size:13px;font-weight:600;color:var(--mute);margin:14px 0 2px}
 .group-head.next{border-top:2px solid var(--line);padding-top:14px;margin-top:10px}
 .path{font-family:Consolas,monospace;font-size:13px;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

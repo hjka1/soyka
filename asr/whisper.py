@@ -70,7 +70,7 @@ class WhisperBackend(Backend):
                                     download_root=str(models_dir) if models_dir else None)
 
     def start(self, lang: str | None = None) -> None:
-        self.language = lang  # без --lang язык определяется один раз, по первому куску
+        self.language = None if lang == "auto" else lang  # без языка он определяется один раз, по первому куску
 
     def recognize(self, samples, lang: str, words: bool) -> list[Segment]:
         segments, info = self.whisper.transcribe(

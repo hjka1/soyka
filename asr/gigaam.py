@@ -140,7 +140,8 @@ def session(path: Path, device: str, threads: int = THREADS, cache: Path | None 
 
 class GigaAMBackend(Backend):
     devices = ("cpu", "intel")  # на видеокарте – fp16-вариант модели той же сборки
-    languages = ("ru", "en")
+    languages = ("auto", "ru", "en")  # язык в модель не передаётся: русский и английский она различает сама
+    language_free = True
 
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
                  threads: int = THREADS):
@@ -460,6 +461,7 @@ class MultilingualBackend(RNNTBackend):
     PREFIX = "multilingual_v2_rnnt"
     languages = ("auto", "ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka", "hy", "ro", "tk", "az", "tg",
                  "de", "it", "nl", "pl", "pt", "tt")
+    language_free = False
 
     FP16 = "fp16"
 

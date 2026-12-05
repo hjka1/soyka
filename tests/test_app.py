@@ -202,7 +202,14 @@ def test_speakers_without_role_models_start_sends_to_settings(api, monkeypatch):
     a, tmp = api
     a._downloading, a._dl_lock = "", app.threading.Lock()
     monkeypatch.setattr(app.places, "models", lambda: tmp)
-    a._queue.set_options(speakers=True, device="cpu")
+    a._queue.set_options(speakers=True, device="cpu", asr="gigaam-v4-rnnt", model=None)
+    snap = a.snapshot()
+    assert snap["model_ready"] is False and snap["roles_ready"] is False
+    assert "Скачайте модель GigaAM v4 RNN-T" in a.start()  # сначала модель распознавания
+    a._queue.set_options(device="intel")
+    assert app.model_downloaded(a._queue.opts)  # GigaAM на видеокарте докачивает свою сборку сам
+    a._queue.set_options(device="cpu")
+    monkeypatch.setattr(app, "model_downloaded", lambda o: True)
     assert a.snapshot()["roles_ready"] is False
     assert "разметки голоса" in a.start() and not a._worker.busy
     a._queue.set_options(speakers=False)
@@ -225,3 +232,14 @@ def test_openvino_row_only_with_intel_graphics(api, monkeypatch):
     assert keys.index("openvino") == keys.index("whisper-large-v3") + 1 and not rows[keys.index("openvino")]["downloaded"]
     monkeypatch.setattr(devices, "_windows_adapters", lambda: ["AMD Radeon(TM) Graphics"])
     assert "openvino" not in [r["key"] for r in a.models()["rows"]]
+
+
+def test_gigaam_v4_language_is_automatic_only(api):
+    a, tmp = api
+    from asr import gigaam, whisper
+
+    assert gigaam.RNNTBackend.language_free and not gigaam.MultilingualBackend.language_free
+    assert gigaam.RNNTBackend.check_lang("auto") == "auto"  # и «ru» по-прежнему принимается (командная строка)
+    w = whisper.WhisperBackend.__new__(whisper.WhisperBackend)
+    w.start("auto")
+    assert w.language is None  # Whisper сам определит язык, а не получит код «auto»

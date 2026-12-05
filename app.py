@@ -171,14 +171,14 @@ class Api:
                     if dk not in seen:
                         seen[dk] = devices.detect(cls.devices, cls.cuda_runtime)
                     models.append({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title,
-                                   "languages": list(cls.languages) if cls.languages else None,
+                                   "languages": ["auto"] if cls.language_free else list(cls.languages) if cls.languages else None,
                                    "devices": [_device(d, titles) for d in seen[dk]]})
                 self._info = {"models": models, "cpu_threads": devices.cpu_threads(),
                               "cpu_hybrid": devices.cpu_hybrid(), "cpu_total": os.cpu_count() or 0}
             return self._info
 
     def snapshot(self) -> dict:
-        return {**self._worker.snapshot(), "roles_ready": roles_downloaded()}
+        return {**self._worker.snapshot(), "roles_ready": roles_downloaded(), "model_ready": model_downloaded(self._queue.opts)}
 
     def people(self) -> list[dict]:
         return [{"name": n, "n": k} for n, k in speakers.list_profiles()]
@@ -210,7 +210,8 @@ class Api:
         cls, o = asr.backend_class(m.asr), self._queue.opts
         self._queue.set_options(
             asr=m.asr, model=m.size, device=o.device if o.device in cls.devices else "cpu",
-            lang=o.lang if cls.languages is None or o.lang in cls.languages else "ru")
+            lang="auto" if cls.language_free else o.lang if cls.languages is None or o.lang in cls.languages
+            else cls.languages[0])  # как в окне при смене модели
         return True
 
     def set_default_model(self, key: str) -> dict:
@@ -292,6 +293,9 @@ class Api:
         with self._dl_lock:
             if self._downloading:
                 return "Дождитесь, пока скачается модель"
+            o = self._queue.opts
+            if not model_downloaded(o):
+                return f"Скачайте модель {catalog.get(results.tag(o.asr, o.model)).title}: Настройки → Модели"
             if self._queue.opts.device == "intel" and not openvino_installed():
                 return "Для видеокарты Intel скачайте OpenVINO: Настройки → Модели"
             if self._queue.opts.speakers and not roles_downloaded():
@@ -555,6 +559,18 @@ def _device(d, titles: dict[str, str]) -> dict:
     чтобы заработало (видеокарта Intel без OpenVINO: выбрать можно, окно отправит в настройки)."""
     return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else "",
             "setup": d.setup}
+
+
+def model_downloaded(o) -> bool:
+    """Скачана ли модель распознавания очереди. GigaAM на видеокарте берёт свою сборку и докачивает её
+    сама при запуске (кнопка в настройках качает сборку для процессора) – тут не мешаем."""
+    try:
+        key = results.tag(o.asr, o.model)
+        if o.device != "cpu" and o.asr != "whisper":
+            return True
+        return catalog.downloaded(key, places.models())
+    except (SystemExit, OSError, KeyError):  # модели нет в каталоге или настройки испорчены: решит запуск
+        return True
 
 
 def roles_downloaded() -> bool:

@@ -279,7 +279,7 @@ class Runner:
             return None, "место остановки записано другой версией sayso"
         if {k: state.get(k) for k in ("media", "size", "mtime")} != _fingerprint(job.recording):
             return None, "файл записи изменился после остановки"
-        if state.get("lang") != self.opts.lang:
+        if state.get("lang") != self.opts.lang and not asr.backend_class(self.opts.asr).language_free:
             return None, f"язык был «{state.get('lang')}», теперь «{self.opts.lang}»"
         if self.opts.speakers and not state.get("words"):
             return None, "текст распознан без времени слов, а оно нужно для ролей"
