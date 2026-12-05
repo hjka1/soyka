@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `rename.py`: renames a recording with the results of every model, its progress file and contour labels, and the recording's name inside them (media and stem on the review page, the `# title` line, the stopped run's fingerprint). All or nothing: names are checked first, and if a file is open in another program everything renamed so far goes back. `rename_whisper_results.py` uses the same code for the review page's data.
 - People on a recording (for the window): a recording can list who is on it from the saved voices. Voices are then matched only against those people, and with one participant and one person the text is signed with that name straight away, without voice matching. Roles can go without intonation (`--no-prosody`): no `.prosody.md`, contours left empty; `runs.jsonl` notes whether intonation was on.
 - Where data lives is decided in one place (`places.py`): `models\`, `voices\` and `calibration\` in the program folder (next to the code, or next to `sayso.exe` in a build, never inside the build). The models folder can move: `settings.json` in the program folder, `{"models_dir": "D:/sayso-models"}`; the window will change it in its settings.
 - Diarization models download themselves on the first `--speakers`, with resume and sha256 like the GigaAM models; only the model and its licence are unpacked from the archive. `get_models.bat` is now optional, for fetching everything in advance, and takes `--asr <model>` for the recognition model too.

@@ -20,8 +20,7 @@ from pathlib import Path
 import results
 from asr.whisper import SIZE, WhisperBackend
 from pipeline import MEDIA_EXT
-
-EMBED = "const EMBEDDED = "  # строка страницы правок с данными (review_template.html)
+from rename import EMBED, page_data, with_page_data  # noqa: F401 (EMBED – для тестов)
 
 
 def plan(folder: Path) -> list[tuple[Path, list[tuple[Path, Path]]]]:
@@ -51,14 +50,12 @@ def set_stem(path: Path, stem: str) -> None:
         path.write_text(json.dumps(data, ensure_ascii=False, indent=1 if path.name.endswith(results.REVIEW) else None),
                         encoding="utf-8")
         return
-    lines = path.read_text(encoding="utf-8").split("\n")
-    for i, line in enumerate(lines):
-        if line.startswith(EMBED) and line.endswith(";"):
-            data = json.loads(line[len(EMBED):-1].replace("<\\/", "</"))
-            data["stem"] = stem
-            lines[i] = EMBED + json.dumps(data, ensure_ascii=False).replace("</", "<\\/") + ";"
-            path.write_text("\n".join(lines), encoding="utf-8")
-            return
+    html = path.read_text(encoding="utf-8")
+    found = page_data(html)
+    if found:
+        found[0]["stem"] = stem
+        path.write_text(with_page_data(html, found[0]), encoding="utf-8")
+        return
     print(f"  ! в {path.name} не нашлись данные страницы: правки с неё сохранятся под старым именем")
 
 
