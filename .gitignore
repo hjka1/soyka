@@ -25,3 +25,5 @@ recordings/
 
 # служебный отчёт компилятора видеокарты Intel (OpenVINO пишет его в текущую папку)
 kernel.errors.txt
+queue.json
+queue.json.tmp

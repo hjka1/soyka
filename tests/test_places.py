@@ -86,3 +86,21 @@ def test_runner_fetches_role_models_before_recognition(home, monkeypatch):
     r = pipeline.Runner(pipeline.Options(threads=2, speakers=True), runs=False)
     r.load()
     assert order == ["asr", ("seg", home / "models"), ("emb", home / "models")] and r.runs is None
+
+
+def test_recordings_folder_from_settings_and_voice_list(home, monkeypatch):
+    import numpy as np
+
+    assert places.recordings().name == "Записи sayso"
+    places.save_settings(recordings_dir="D:/Диктофон")
+    assert places.recordings() == Path("D:/Диктофон") and places.queue() == home / "queue.json"
+    (home / "settings.json").write_text('{"recordings_dir": 5}', encoding="utf-8")
+    with pytest.raises(SystemExit, match="recordings_dir"):
+        places.recordings()
+    (home / "voices").mkdir()
+    np.save(home / "voices" / "Борис.npy", np.ones((3, 4), dtype=np.float32))
+    np.save(home / "voices" / "анна.npy", np.ones(4, dtype=np.float32))
+    (home / "voices" / "Битый.npy").write_bytes(b"oops")
+    assert speakers.list_profiles() == [("анна", 1), ("Борис", 3)]
+    assert speakers.delete_profile("Борис") and not speakers.delete_profile("Борис")
+    assert not speakers.delete_profile("../settings") and (home / "settings.json").exists()

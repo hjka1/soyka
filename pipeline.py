@@ -355,7 +355,7 @@ class Runner:
                 if not o.prosody:  # интонация прошлого прогона не к этим ролям
                     res.path(PROSODY).unlink(missing_ok=True)
             res.path(PARTIAL).unlink(missing_ok=True)
-        self._log(out)
+        self._log(out, job)
         return out, None
 
     @staticmethod
@@ -429,7 +429,7 @@ class Runner:
             out_files[PROSODY] = r["md"]
         return out_files
 
-    def _log(self, out: Outcome) -> None:
+    def _log(self, out: Outcome, job: Job) -> None:
         """Строка в журнал прогонов этой машины: по нему окно оценивает время следующего прогона.
         Только числа, без имён записей. Остановленные и продолженные прогоны не пишутся: их время
         не говорит о скорости."""
@@ -442,6 +442,7 @@ class Runner:
                "roles_sec": None if out.roles_sec is None else round(out.roles_sec, 1)}
         if out.roles_sec is not None:
             rec["prosody"] = self.opts.prosody
+            rec["clusters"] = job.clusters  # один участник – роли во много раз быстрее
         try:
             self.runs.parent.mkdir(parents=True, exist_ok=True)
             with open(self.runs, "a", encoding="utf-8") as f:

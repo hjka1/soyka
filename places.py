@@ -6,6 +6,8 @@
   calibration\\ (журнал прогонов, пороги, замеры). Папку моделей можно перенести:
   settings.json в папке программы, {"models_dir": "D:/sayso-models"}; путь без диска считается
   от папки программы. Эту настройку будет менять окно.
+- Записи диктофона – в «Документы\\Записи sayso», папку тоже можно сменить: {"recordings_dir": ...}.
+- Очередь окна – queue.json в папке программы.
 """
 from __future__ import annotations
 
@@ -16,14 +18,18 @@ from pathlib import Path
 CODE = Path(__file__).resolve().parent  # в .exe (PyInstaller) – папка сборки
 HOME = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else CODE
 SETTINGS = "settings.json"
+PATHS = ("models_dir", "recordings_dir")  # настройки-папки: строка; путь без диска – от папки программы
 
 
 def settings() -> dict:
     p = HOME / SETTINGS
     try:
         data = json.loads(p.read_text(encoding="utf-8")) if p.exists() else {}
-        if not isinstance(data, dict) or not isinstance(data.get("models_dir", ""), str):
+        if not isinstance(data, dict):
             raise ValueError("ожидается {\"models_dir\": \"путь\"}")
+        bad = [k for k in PATHS if not isinstance(data.get(k, ""), str)]
+        if bad:
+            raise ValueError(f"{bad[0]} должен быть строкой-путём")
         return data
     except (OSError, ValueError) as e:
         raise SystemExit(f"{p} не читается ({e}): исправьте или удалите его, тогда будут настройки по умолчанию")
@@ -41,10 +47,24 @@ def save_settings(**changes) -> None:
     (HOME / SETTINGS).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
-def models() -> Path:
+def _folder(key: str, default: str | Path) -> Path:
     """Путь с диском (D:/sayso-models) – как есть, без диска – от папки программы, ~ – папка пользователя."""
-    p = Path(settings().get("models_dir") or "models").expanduser()
+    p = Path(settings().get(key) or default).expanduser()
     return p if p.is_absolute() else HOME / str(p).lstrip("\\/")
+
+
+def models() -> Path:
+    return _folder("models_dir", "models")
+
+
+def recordings() -> Path:
+    """Куда диктофон пишет записи."""
+    return _folder("recordings_dir", Path.home() / "Documents" / "Записи sayso")
+
+
+def queue() -> Path:
+    """Очередь окна: записи, их участники и общие настройки."""
+    return HOME / "queue.json"
 
 
 def voices() -> Path:

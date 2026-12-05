@@ -127,6 +127,29 @@ def load_profiles() -> dict[str, np.ndarray]:
     return out
 
 
+def list_profiles() -> list[tuple[str, int]]:
+    """(имя, образцов голоса) сохранённых людей по алфавиту – для окна (стопка «Люди», настройки)."""
+    voices = places.voices()
+    if not voices.is_dir():
+        return []
+    out = []
+    for p in sorted(voices.glob("*.npy"), key=lambda p: p.stem.lower()):
+        try:
+            out.append((p.stem, len(np.atleast_2d(np.load(p)))))
+        except Exception:  # noqa: BLE001 – пустой или обрезанный .npy (EOFError и др.) не мешает остальным
+            continue
+    return out
+
+
+def delete_profile(name: str) -> bool:
+    """Удалить голос человека (окно спрашивает подтверждение). False – такого не было."""
+    p = places.voices() / f"{name}.npy"
+    if p.parent != places.voices() or not p.exists():  # имя с «..» или «/» – не из этой папки
+        return False
+    p.unlink()
+    return True
+
+
 def save_profile(name: str, emb: np.ndarray, keep: int = 8) -> int:
     places.voices().mkdir(parents=True, exist_ok=True)
     p = places.voices() / f"{name}.npy"

@@ -1,0 +1,496 @@
+"""Очередь окна: записи со своими участниками, распознавание по одной в фоне, сохранение очереди.
+
+Окно – тонкий слой над этим модулем: оно показывает Queue.snapshot() и события Worker, а кнопки
+зовут методы Queue и Worker. Всё, что можно проверить без окна, – здесь.
+
+- Queue – список записей и общие настройки (модель, устройство, язык, спикеры, интонация);
+  у записи – число участников и люди из сохранённых голосов. Хранится в queue.json (places.py)
+  после каждого изменения: окно можно закрыть в любой момент.
+- Worker – поток, который распознаёт записи очереди по порядку одним Runner (модель грузится один
+  раз). «Пауза» держит на месте, «Стоп» останавливает сразу (место сохраняется, запись потом
+  продолжится), «Остановить после текущей» – после конца текущей записи.
+- Состояние записи не хранится, а каждый раз выясняется по файлам рядом с ней: готово (есть
+  результат), на паузе (есть место остановки), в очереди. Так окно не расходится с тем, что
+  сделала командная строка.
+- Переименование записи, которая сейчас распознаётся, откладывается до конца или остановки:
+  результаты пишутся под старым именем.
+"""
+from __future__ import annotations
+
+import dataclasses
+import json
+import subprocess
+import threading
+import time
+import uuid
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable
+
+import estimate
+import places
+import rename
+from pipeline import MEDIA_EXT, Job, Options, Runner, Stop
+
+QUEUE_VERSION = 1
+OPTION_KEYS = ("asr", "device", "model", "lang", "speakers", "prosody", "threads", "threshold", "voice_sim")
+UPDATE_EVERY = 0.25  # не чаще – события прогресса окну
+NUM = (int, float)
+# типы полей в queue.json: файл правят руками и старые версии – чужое значение берётся по умолчанию
+ITEM_TYPES = {"path": str, "id": str, "clusters": int, "people": list, "duration": (*NUM, type(None)),
+              "restart": bool, "pending_name": str, "error": str, "rename_error": str}
+OPTION_TYPES = {"asr": str, "device": str, "model": (str, type(None)), "lang": str, "speakers": bool,
+                "prosody": bool, "threads": int, "threshold": NUM, "voice_sim": NUM}
+
+
+def _typed(raw: dict, types: dict) -> dict:
+    out = {k: v for k, v in raw.items()
+           if k in types and isinstance(v, types[k]) and not (isinstance(v, bool) and types[k] is not bool)}
+    if "people" in out:
+        out["people"] = [p for p in out["people"] if isinstance(p, str)]
+    return out
+
+
+@dataclass
+class Item:
+    path: str
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
+    clusters: int = -1  # число участников; -1 – определить само, 1 – без разметки голосов
+    people: list[str] = field(default_factory=list)  # кто на записи, из сохранённых голосов
+    duration: float | None = None  # секунд записи (ffprobe при добавлении)
+    restart: bool = False  # «Заново»: не продолжать с места остановки
+    pending_name: str = ""  # новое имя, когда распознавание этой записи закончится
+    error: str = ""  # почему не получилось в прошлый раз
+    rename_error: str = ""
+
+    def job(self) -> Job:
+        return Job(Path(self.path), self.clusters, [], list(self.people), self.restart)
+
+
+def duration(path: Path) -> float | None:
+    """Длина записи по ffprobe; None – не узнать (не медиа, нет ffprobe)."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                              str(path)], capture_output=True, text=True, timeout=30, check=True).stdout
+        return float(out.strip())
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def media_files(paths: list[str | Path]) -> list[Path]:
+    """Файлы записей из перетащенного: файлы как есть, папки – вглубь, не медиа – мимо."""
+    out = []
+    for p in map(Path, paths):
+        if p.is_dir():
+            out += sorted(f for f in p.rglob("*") if f.suffix.lower() in MEDIA_EXT)
+        elif p.suffix.lower() in MEDIA_EXT and p.is_file():
+            out.append(p)
+    return out
+
+
+class Queue:
+    def __init__(self, file: Path | None = None, probe: Callable[[Path], float | None] = duration):
+        self.file = file or places.queue()
+        self.probe = probe
+        self.lock = threading.RLock()
+        self.items: list[Item] = []
+        self.opts = Options(speakers=True)
+        self.load()
+
+    # ---------------------------------------------------------------- хранение
+    def load(self) -> None:
+        try:
+            data = json.loads(self.file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return  # нет очереди или испорчена: начать с пустой
+        if not isinstance(data, dict) or data.get("version") != QUEUE_VERSION:
+            return
+        items = data.get("items")
+        for raw in items if isinstance(items, list) else []:
+            if isinstance(raw, dict) and isinstance(raw.get("path"), str):
+                self.items.append(Item(**_typed(raw, ITEM_TYPES)))
+        opts = data.get("options")
+        self.opts = Options(**{"speakers": True, **_typed(opts if isinstance(opts, dict) else {}, OPTION_TYPES)})
+
+    def save(self) -> None:
+        """Под замком целиком: окно и поток распознавания сохраняют одновременно, побеждать должно последнее."""
+        with self.lock:
+            data = {"version": QUEUE_VERSION, "options": {k: getattr(self.opts, k) for k in OPTION_KEYS},
+                    "items": [dataclasses.asdict(i) for i in self.items]}
+            tmp = self.file.with_name(self.file.name + ".tmp")
+            try:
+                self.file.parent.mkdir(parents=True, exist_ok=True)
+                tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+                tmp.replace(self.file)
+            except OSError:
+                pass  # не сохранилась – очередь живёт в памяти до следующей попытки
+
+    # ---------------------------------------------------------------- записи
+    def get(self, id: str) -> Item:
+        with self.lock:
+            for i in self.items:
+                if i.id == id:
+                    return i
+        raise KeyError(id)
+
+    def add(self, paths: list[str | Path]) -> list[Item]:
+        """Добавить в конец; то, что уже в очереди, второй раз не добавляется."""
+        added = []
+        for p in media_files(paths):
+            with self.lock:
+                if any(_same(p, Path(i.path)) for i in self.items):
+                    continue
+            item = Item(str(p.resolve()), duration=self.probe(p))
+            with self.lock:
+                self.items.append(item)
+            added.append(item)
+        self.save()
+        return added
+
+    def remove(self, id: str) -> None:
+        with self.lock:
+            self.items = [i for i in self.items if i.id != id]
+        self.save()
+
+    def move(self, id: str, index: int) -> None:
+        """Поставить запись на место index (перетаскивание в списке)."""
+        with self.lock:
+            item = self.get(id)
+            self.items.remove(item)
+            self.items.insert(max(0, min(index, len(self.items))), item)
+        self.save()
+
+    def set_clusters(self, id: str, n: int) -> str:
+        """Число участников; -> ошибка или пустая строка."""
+        with self.lock:
+            item = self.get(id)
+            if n != -1 and n < 1:
+                return "Участников не меньше одного"
+            if n != -1 and n < len(item.people):
+                return f"На записи уже {len(item.people)} человек – уберите лишних"
+            item.clusters = n
+        self.save()
+        return ""
+
+    def add_person(self, id: str, name: str) -> str:
+        with self.lock:
+            item = self.get(id)
+            if name in item.people:
+                return f"{name} уже в этой записи"
+            if item.clusters != -1 and len(item.people) >= item.clusters:
+                return f"Участников {item.clusters} – сначала увеличьте число"
+            item.people.append(name)
+        self.save()
+        return ""
+
+    def remove_person(self, id: str, name: str) -> None:
+        with self.lock:
+            item = self.get(id)
+            item.people = [p for p in item.people if p != name]
+        self.save()
+
+    def forget_person(self, name: str) -> None:
+        """Голос удалён в настройках: убрать человека из записей очереди."""
+        with self.lock:
+            for i in self.items:
+                i.people = [p for p in i.people if p != name]
+        self.save()
+
+    def set_options(self, **changes) -> None:
+        with self.lock:
+            bad = set(changes) - set(OPTION_KEYS)
+            if bad:
+                raise ValueError(f"нет такой настройки: {', '.join(sorted(bad))}")
+            self.opts = dataclasses.replace(self.opts, **changes)
+        self.save()
+
+
+def _same(a: Path, b: Path) -> bool:
+    try:
+        return a.resolve() == b.resolve() or (a.exists() and b.exists() and a.samefile(b))
+    except OSError:
+        return False
+
+
+class _Null:
+    def write(self, s: str) -> int:
+        return len(s)
+
+    def flush(self) -> None:
+        pass
+
+    def isatty(self) -> bool:
+        return False
+
+
+class _Events:
+    """Прогресс прогона для окна: тот же .progress.txt рядом с записью, что у командной строки,
+    и события окну (не чаще UPDATE_EVERY для доли)."""
+
+    def __init__(self, item_id: str, recording: Path, stages: list[str], emit: Callable[[dict], None]):
+        from progress import Progress
+
+        self.id, self.emit, self.stages = item_id, emit, stages
+        self.file = Progress(recording, stages, out=_Null(), tty=False)
+        self._t = float("-inf")
+        self.emit({"type": "stages", "id": item_id, "stages": stages})
+
+    def stage(self, name: str) -> None:
+        self.file.stage(name)
+        self._t = float("-inf")
+        self.emit({"type": "stage", "id": self.id, "stage": name, "index": self.file.idx})
+
+    def update(self, done: float, total: float, what: str = "") -> int:
+        self.file.update(done, total, what)
+        now = time.monotonic()
+        if now - self._t >= UPDATE_EVERY or done >= total:
+            self._t = now
+            self.emit({"type": "progress", "id": self.id, "frac": done / total if total else 0.0, "what": what})
+        return 0
+
+    def note(self, msg: str) -> None:
+        self.file.note(msg)
+        self.emit({"type": "note", "id": self.id, "text": msg.strip()})
+
+    def finish(self) -> None:
+        self.file.finish()
+
+    def stopped(self, msg: str) -> None:
+        self.file.stopped(msg)
+
+    def fail(self, err: BaseException) -> None:
+        self.file.fail(err)
+
+
+class Worker:
+    """Распознаёт записи очереди по порядку в своём потоке. emit(событие) зовётся из этого потока."""
+
+    def __init__(self, queue: Queue, emit: Callable[[dict], None] = lambda e: None,
+                 make_runner: Callable[[Options], Runner] | None = None):
+        self.queue, self.emit = queue, emit
+        self.make_runner = make_runner or (lambda opts: Runner(opts))
+        self.running: str | None = None  # id записи в работе
+        self.stop_after = False
+        self._paused = False  # «Пауза» держится и на следующую запись
+        self._lock = threading.Lock()  # running и отложенное имя: окно и поток меняют их одновременно
+        self._stop: Stop | None = None
+        self._thread: threading.Thread | None = None
+        self._runner: Runner | None = None
+        self._runner_opts: Options | None = None  # настройки, с которыми он создан (Runner дописывает threads)
+        self._probe: tuple[Options, Runner] | None = None
+
+    @property
+    def busy(self) -> bool:
+        return self._thread is not None and self._thread.is_alive()
+
+    @property
+    def paused(self) -> bool:
+        return self._paused and self.busy
+
+    # ---------------------------------------------------------------- кнопки
+    def start(self) -> bool:
+        if self.busy:
+            return False
+        self.stop_after, self._paused = False, False
+        self._thread = threading.Thread(target=self._loop, name="sayso-queue", daemon=True)
+        self._thread.start()
+        return True
+
+    def pause(self) -> None:
+        if not self.busy:
+            return
+        self._paused = True
+        if self._stop:
+            self._stop.pause()
+        self.emit({"type": "paused", "id": self.running})
+
+    def resume(self) -> None:
+        self._paused = False
+        if self._stop:
+            self._stop.resume()
+        self.emit({"type": "resumed", "id": self.running})
+
+    def stop_now(self) -> None:
+        """«Стоп»: текущая запись останавливается и сохраняет место, очередь дальше не идёт."""
+        self.stop_after = True
+        if self._stop:
+            self._stop.now()
+
+    def set_stop_after(self, on: bool) -> None:
+        self.stop_after = on
+
+    def wait(self, timeout: float | None = None) -> None:
+        if self._thread:
+            self._thread.join(timeout)
+
+    # ---------------------------------------------------------------- переименование
+    def rename(self, id: str, new_name: str) -> dict:
+        """-> {"path": новый путь} или {"pending": новое имя}; ошибка – rename.RenameError."""
+        item = self.queue.get(id)
+        with self._lock:  # поток не возьмёт эту запись в работу и не закончит её посреди переименования
+            if id == self.running:  # результаты пишутся под старым именем: после конца распознавания
+                stem = new_name.strip()
+                ext = Path(item.path).suffix
+                if ext and stem.lower().endswith(ext.lower()):
+                    stem = stem[: -len(ext)]
+                bad = rename.check_name(stem)
+                if bad:
+                    raise rename.RenameError(bad)
+                item.pending_name, item.rename_error = new_name, ""
+                result = {"pending": new_name}
+            else:
+                new = rename.rename(Path(item.path), new_name)
+                item.path, item.pending_name, item.rename_error = str(new), "", ""
+                result = {"path": str(new)}
+        self.queue.save()
+        return result
+
+    def _apply_pending(self, item: Item) -> None:
+        with self._lock:
+            if not item.pending_name:
+                return
+            name, item.pending_name = item.pending_name, ""
+            try:
+                new = rename.rename(Path(item.path), name)
+                item.path, item.rename_error = str(new), ""
+                event = {"type": "renamed", "id": item.id, "path": item.path}
+            except rename.RenameError as e:
+                item.rename_error = str(e)
+                item.pending_name = name if e.busy else ""  # занят – можно повторить тем же именем
+                event = {"type": "rename_error", "id": item.id, "text": str(e), "busy": e.busy}
+        self.emit(event)
+        self.queue.save()
+
+    # ---------------------------------------------------------------- состояние записей
+    def probe(self) -> Runner:
+        """Runner для вопросов «готово?» и «где остановлено?» при текущих настройках (модель не грузит)."""
+        opts = dataclasses.replace(self.queue.opts)
+        if self._runner and self._runner_opts == opts:
+            return self._runner
+        if self._probe is None or self._probe[0] != opts:
+            self._probe = (opts, Runner(dataclasses.replace(opts), runs=None))
+        return self._probe[1]
+
+    def status(self, item: Item, runner: Runner | None = None) -> dict:
+        """{"state": queued/running/paused/done/error/missing, ...} – по файлам рядом с записью."""
+        path = Path(item.path)
+        if item.id == self.running:
+            return {"state": "running", "paused": self.paused}
+        if not path.exists():
+            return {"state": "missing", "error": "Файл записи не найден"}
+        runner = runner or self.probe()
+        job = item.job()
+        if not item.restart and runner.done(job):
+            return {"state": "done", "result": str(runner.result(job).base)}
+        if item.error:  # раньше места остановки: такую запись очередь сама не берёт
+            return {"state": "error", "error": item.error}
+        state, why = runner.resumable(job)
+        if state:
+            total = state["spans"][-1][1] if state.get("spans") else item.duration or 0
+            return {"state": "paused", "pos": state["pos"], "total": total}
+        return {"state": "queued", "note": why}
+
+    def snapshot(self) -> dict:
+        """Всё для отрисовки окна: настройки, записи с состоянием и оценкой времени."""
+        try:
+            runner = self.probe()
+        except SystemExit as e:  # испорчен settings.json: окно покажет причину, а не закроется
+            return {"options": {k: getattr(self.queue.opts, k) for k in OPTION_KEYS}, "settings_error": str(e),
+                    "items": [{**dataclasses.asdict(i), "name": Path(i.path).name, "state": "unknown"}
+                              for i in list(self.queue.items)],
+                    "eta_total": 0, "running": self.running, "paused": self.paused, "stop_after": self.stop_after}
+        runs = estimate.load_runs()
+        o = self.queue.opts
+        with self.queue.lock:
+            items = list(self.queue.items)
+        out, total = [], 0.0
+        for it in items:
+            st = self.status(it, runner)
+            row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st}
+            if st["state"] in ("queued", "paused") and it.duration:
+                done = st["pos"] / st["total"] if st["state"] == "paused" and st["total"] else 0.0
+                e = estimate.estimate(it.duration, runner.tag, o.device, o.speakers, it.clusters, done, runs)
+                row["eta"], row["eta_basis"] = round(e.sec), e.basis
+                total += e.sec
+            out.append(row)
+        return {"options": {k: getattr(o, k) for k in OPTION_KEYS}, "items": out, "eta_total": round(total),
+                "running": self.running, "paused": self.paused, "stop_after": self.stop_after}
+
+    # ---------------------------------------------------------------- поток
+    def _next(self, runner: Runner) -> Item | None:
+        with self.queue.lock:
+            items = list(self.queue.items)
+        for it in items:
+            if it.error:
+                continue  # не получилось в прошлый раз: сама не повторяется, только по кнопке
+            if self.status(it, runner)["state"] in ("queued", "paused"):
+                return it
+        return None
+
+    def _loop(self) -> None:
+        opts = dataclasses.replace(self.queue.opts)
+        try:
+            if self._runner is None or self._runner_opts != opts:  # модель – одна на очередь
+                self._runner, self._runner_opts = self.make_runner(dataclasses.replace(opts)), opts
+        except (Exception, SystemExit) as e:
+            self.emit({"type": "fatal", "text": str(e)})
+            self.emit({"type": "idle"})
+            return
+        runner = self._runner
+        runner.progress = lambda rec, stages: _Events(self.running or "", rec, stages, self.emit)
+        if runner.model is None and self._next(runner) is not None:  # модель и модели ролей, со скачиванием
+            self.emit({"type": "loading"})
+            try:
+                runner.load()
+            except (Exception, SystemExit) as e:
+                self.emit({"type": "fatal", "text": str(e) or type(e).__name__})
+                self.emit({"type": "idle"})
+                return
+            self.emit({"type": "loaded"})
+        while not self.stop_after:
+            item = self._next(runner)
+            if item is None:
+                break
+            self._stop = Stop()
+            if self._paused:
+                self._stop.pause()
+            with self._lock:
+                self.running = item.id
+            self.emit({"type": "start", "id": item.id})
+            event = {"type": "error", "id": item.id}
+            try:
+                out = runner.run(item.job(), self._stop)
+                item.error = ""
+                if not out.stopped:  # «Заново» и «Стоп»: прежний полный результат цел, заново – и в следующий раз
+                    item.restart = False
+                event = {"type": "stopped" if out.stopped else "skipped" if out.skipped else "done", "id": item.id,
+                         "text": out.stopped, "people": out.people}
+            except (Exception, SystemExit) as e:
+                if runner.model is None:  # модель не загрузилась: дальше не пойдёт ни одна запись
+                    self.emit({"type": "fatal", "text": str(e)})
+                    with self._lock:
+                        self.running, self._stop = None, None
+                    break
+                item.error = str(e) or type(e).__name__
+                event["text"] = item.error
+            finally:
+                stopped = self._stop.requested if self._stop else False
+                with self._lock:
+                    self.running, self._stop = None, None
+            self.emit(event)
+            self._apply_pending(item)
+            self.queue.save()
+            if stopped:
+                break
+        self.emit({"type": "idle"})
+
+    def retry(self, id: str) -> None:
+        """Снова поставить в работу запись, у которой была ошибка."""
+        self.queue.get(id).error = ""
+        self.queue.save()
+
+    def restart(self, id: str) -> None:
+        """«Заново»: не продолжать с места остановки, не считать готовое готовым."""
+        item = self.queue.get(id)
+        item.restart, item.error = True, ""
+        self.queue.save()
