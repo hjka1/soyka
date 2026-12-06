@@ -11,15 +11,18 @@
 
 Всё тяжёлое – в одном своём потоке: диктофон только кладёт куски звука в очередь (feed). Закреплённые
 фразы сразу дописываются в черновой текст (<запись>.live.txt), при закрытии он пересобирается по времени.
+Рядом при закрытии пишется <запись>.live.json: фразы со временем каждого слова и куски записи, которые
+текст на ходу прослушал целиком (covered), – очередь берёт его вместо повторного распознавания.
 """
 from __future__ import annotations
 
 import difflib
+import json
 import queue
 import re
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -38,6 +41,8 @@ ECHO_WAIT = 3.0  # с: дольше фраза микрофона не ждёт 
 MAX_BACKLOG = 600  # кусков по 100 мс в очереди (~30 с звука двух источников): больше – не успевает
 LAGGING = "Текст на ходу не успевает за записью и выключен, запись продолжается"
 SUFFIX = ".live.txt"
+DATA = ".live.json"
+VERSION = 1
 MODEL = "gigaam-v4-rnnt"  # модель текста на ходу: быстрая, а Whisper на процессоре не успевает
 
 
@@ -49,6 +54,11 @@ def hms(sec: float) -> str:
 def draft_path(recording: Path) -> Path:
     """Черновой текст рядом с записью: встреча.live.txt."""
     return recording.with_name(recording.stem + SUFFIX)
+
+
+def data_path(recording: Path) -> Path:
+    """Текст на ходу со временем слов рядом с записью: встреча.live.json."""
+    return recording.with_name(recording.stem + DATA)
 
 
 class Resampler:
@@ -72,6 +82,9 @@ class Resampler:
         return out.astype(np.float32)
 
 
+Words = list[tuple[float, float, str]]  # (начало, конец, слово) в с от начала записи; слово с пробелом впереди
+
+
 @dataclass
 class Phrase:
     src: str
@@ -79,6 +92,34 @@ class Phrase:
     end: float
     text: str
     who: str
+    words: Words = field(default_factory=list)
+
+
+@dataclass
+class Draft:
+    """Итог сеансов текста на ходу одной записи (их несколько, если переключатель выключали и включали)."""
+    phrases: list[Phrase] = field(default_factory=list)
+    covered: list[tuple[str, float, float]] = field(default_factory=list)  # (источник, с, по) – прослушано целиком
+
+    def to_json(self) -> dict:
+        return {"version": VERSION, "model": MODEL,
+                "covered": [[src, round(a, 3), round(b, 3)] for src, a, b in sorted(self.covered, key=lambda c: c[1])],
+                "phrases": [{"src": p.src, "start": round(p.start, 3), "end": round(p.end, 3), "text": p.text,
+                             "words": [{"s": round(a, 3), "e": round(b, 3), "w": w} for a, b, w in p.words]}
+                            for p in sorted(self.phrases, key=lambda p: p.start)]}
+
+
+def load(recording: Path) -> Draft | None:
+    """<запись>.live.json -> Draft; нет файла, другая версия или модель, испорчен – None."""
+    try:
+        d = json.loads(data_path(recording).read_text(encoding="utf-8"))
+        if d.get("version") != VERSION or d.get("model") != MODEL:
+            return None
+        return Draft([Phrase(p["src"], p["start"], p["end"], p["text"], "",
+                             [(w["s"], w["e"], w["w"]) for w in p["words"]]) for p in d["phrases"]],
+                     [(c[0], float(c[1]), float(c[2])) for c in d["covered"]])
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return None
 
 
 def _words(text: str) -> list[str]:
@@ -167,15 +208,18 @@ class Live:
     {"type": "live", "kind": "partial", "src", "who", "start", "text"} – черновик (пустой text – убрать);
     {"type": "live", "kind": "final", "src", "who", "start", "end", "text"} – закреплённая фраза."""
 
-    def __init__(self, recognize: Callable[[np.ndarray], str], vad_model: Path, who: dict[str, str],
-                 emit: Callable[[dict], None], out: Path | None = None, labels: bool = True,
-                 prior: list[Phrase] | None = None):
-        """prior – фразы прошлого сеанса той же записи (текст на ходу выключали и включили снова)."""
+    def __init__(self, recognize: Callable[[np.ndarray, bool], tuple[str, Words]], vad_model: Path,
+                 who: dict[str, str], emit: Callable[[dict], None], out: Path | None = None, labels: bool = True,
+                 prior: Draft | None = None):
+        """recognize(звук 16 кГц, нужно ли время слов) -> (текст, слова со временем от начала звука);
+        out – запись: рядом пишутся <запись>.live.txt и .live.json;
+        prior – прошлые сеансы той же записи (текст на ходу выключали и включили снова)."""
         self.recognize, self.vad_model, self.who, self.emit = recognize, vad_model, who, emit
         self.out, self.labels = out, labels
         self.q: queue.Queue = queue.Queue()
         self.sources: dict[str, _Source] = {}
-        self.finals: list[Phrase] = list(prior or [])
+        self.finals: list[Phrase] = list(prior.phrases) if prior else []
+        self.covered: list[tuple[str, float, float]] = list(prior.covered) if prior else []
         self.held: list[tuple[Phrase, float]] = []  # фразы микрофона ждут проверки на эхо: (фраза, когда)
         self.error = ""
         self.done = False  # поток закончил: дальше звук не принимается
@@ -195,14 +239,15 @@ class Live:
             return
         self.q.put((src, block, pos))
 
-    def close(self) -> list[Phrase]:
+    def close(self) -> Draft:
         """Дораспознать начатое (очередь не длиннее MAX_BACKLOG), записать черновой текст по порядку;
-        -> закреплённые фразы. Ждёт поток до конца: модель после этого свободна для следующего сеанса."""
+        -> все фразы и прослушанные куски. Ждёт поток до конца: модель после этого свободна."""
         if not self.done:
             self.q.put(None)
         self.thread.join()
-        self._write_all()
-        return list(self.finals)
+        draft = Draft(list(self.finals), list(self.covered))
+        self._write_all(draft)
+        return draft
 
     # ---------------------------------------------------------------- свой поток
     def _run(self) -> None:
@@ -227,9 +272,14 @@ class Live:
                     s.partial = ""
                     self._event("partial", s, s.t(s.fed), "")
             self._release(force=True)
+            self.covered += [(s.name, s.t0, s.t(s.fed)) for s in self.sources.values() if s.fed]
         except Exception as e:  # noqa: BLE001 – окно должно узнать, запись при этом не страдает
             self.error = f"Текст на ходу остановился: {e or type(e).__name__}"
             self.emit({"type": "live", "kind": "error", "text": self.error})
+            for s in self.sources.values():  # надёжно – только до последней закреплённой фразы
+                end = min([s.t(s.closed_to)] + [p.start for p, _ in self.held if p.src == s.name])
+                if end > s.t0:
+                    self.covered.append((s.name, s.t0, end))
         finally:
             self.done = True
 
@@ -240,9 +290,14 @@ class Live:
         for lo, hi in s.push(s.resample(block)):
             self._final(s, lo, hi)
 
-    def _text(self, s: _Source, lo: int, hi: int) -> str:
-        x = s.clip(lo - int(PAD * SR), hi + int(PAD * SR))
-        return self.recognize(x).strip() if len(x) else ""
+    def _text(self, s: _Source, lo: int, hi: int, words: bool = False) -> tuple[str, Words]:
+        lo = max(lo - int(PAD * SR), s.base)
+        x = s.clip(lo, hi + int(PAD * SR))
+        if not len(x):
+            return "", []
+        text, ws = self.recognize(x, words)
+        at = s.t(lo)
+        return text.strip(), [(at + a, at + b, w) for a, b, w in ws]
 
     def _partials(self) -> None:
         now = time.monotonic()
@@ -250,7 +305,7 @@ class Live:
             if s.speech_from is None or now < s.next_partial or s.fed - s.speech_from < MIN_PARTIAL * SR:
                 continue
             t = time.monotonic()
-            text = self._text(s, s.speech_from, s.fed)
+            text, _ = self._text(s, s.speech_from, s.fed)
             spent = time.monotonic() - t
             s.next_partial = time.monotonic() + max(PARTIAL_EVERY, 1.5 * spent)
             if text and s.name == "mic" and self._echo(Phrase("mic", s.t(s.speech_from), s.t(s.fed), text, "")):
@@ -260,13 +315,13 @@ class Live:
                 self._event("partial", s, s.t(s.speech_from), text)
 
     def _final(self, s: _Source, lo: int, hi: int) -> None:
-        text = self._text(s, lo, hi)
+        text, words = self._text(s, lo, hi, words=True)
         s.partial = ""
         s.next_partial = 0.0
         self._event("partial", s, s.t(lo), "")
         if not text:
             return
-        p = Phrase(s.name, s.t(lo), s.t(hi), text, self.who.get(s.name, ""))
+        p = Phrase(s.name, s.t(lo), s.t(hi), text, self.who.get(s.name, ""), words)
         if s.name == "mic" and "sys" in self.sources:
             self.held.append((p, time.monotonic()))  # проверить на эхо, когда звук компьютера договорит
         else:
@@ -299,7 +354,7 @@ class Live:
                    "start": round(p.start, 2), "end": round(p.end, 2), "text": p.text})
         if self.out:
             try:
-                with self.out.open("a", encoding="utf-8") as f:
+                with draft_path(self.out).open("a", encoding="utf-8") as f:
                     f.write(self._line(p) + "\n")
             except OSError:
                 pass  # не записалось сейчас – запишется целиком при закрытии
@@ -311,12 +366,18 @@ class Live:
     def _line(self, p: Phrase) -> str:
         return f"[{hms(p.start)}] {p.who}: {p.text}" if self.labels and p.who else f"[{hms(p.start)}] {p.text}"
 
-    def _write_all(self) -> None:
-        if not self.out or not self.finals:
+    def _write_all(self, draft: Draft) -> None:
+        if not self.out:
             return
         try:
-            self.out.write_text("".join(self._line(p) + "\n" for p in sorted(self.finals, key=lambda p: p.start)),
-                                encoding="utf-8")
+            if draft.phrases:
+                draft_path(self.out).write_text(
+                    "".join(self._line(p) + "\n" for p in sorted(draft.phrases, key=lambda p: p.start)),
+                    encoding="utf-8")
+            if draft.covered:
+                tmp = data_path(self.out).with_suffix(".tmp")
+                tmp.write_text(json.dumps(draft.to_json(), ensure_ascii=False), encoding="utf-8")
+                tmp.replace(data_path(self.out))
         except OSError:
             pass
 
@@ -328,7 +389,8 @@ def model_recognizer(models_dir: Path, threads: int):
     m = asr.create(MODEL, "cpu", models_dir, threads=threads)
     m.start("ru")
 
-    def recognize(x: np.ndarray) -> str:
-        return " ".join(s.text for s in m.recognize(x, "ru", False))
+    def recognize(x: np.ndarray, words: bool = False) -> tuple[str, Words]:
+        segs = m.recognize(x, "ru", words)
+        return " ".join(s.text for s in segs), [(w.start, w.end, w.text) for s in segs for w in s.words]
 
     return recognize

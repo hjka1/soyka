@@ -14,7 +14,8 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
   сохраняется и, если отмечено, встаёт в очередь. Закрытие окна во время записи её сохраняет.
 - Плеер: звук записи отдаёт player.py (локальный сервер с перемоткой); mkv/mov/avi перекодируются.
 - Текст на ходу (live.py): переключатель в диктофоне; модель загружается при включении, на время
-  записи очередь встаёт на паузу; фразы уходят в окно событиями live, черновик – <запись>.live.txt.
+  записи очередь встаёт на паузу; фразы уходят в окно событиями live, черновик – <запись>.live.txt,
+  фразы со временем слов – <запись>.live.json (их берёт очередь).
 - «Правки» открывают страницу правок (.review.html) отдельным окном; «Сохранить» в нём пишет
   .review.json рядом с записью и сразу применяет его (apply_review.apply): пересборка файлов, голоса.
 """
@@ -93,7 +94,7 @@ class Api:
         self._live_loader: threading.Thread | None = None
         self._live_err = ""
         self._live: live.Live | None = None  # сеанс текущей записи
-        self._live_finals: list = []  # фразы прошлых сеансов этой записи
+        self._live_prev: live.Draft | None = None  # прошлые сеансы этой записи
         self._live_lock = threading.Lock()
         self._live_paused_queue = False  # очередь поставил на паузу текст на ходу – он её и продолжит
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
@@ -477,7 +478,7 @@ class Api:
             self._rec_path = self._rec.start(places.recordings())
         except (Exception, SystemExit) as e:  # noqa: BLE001 – кнопка не должна зависнуть
             return {"error": str(e) or type(e).__name__}
-        self._live_finals = []
+        self._live_prev = None
         if self._live_on:
             self._live_start()
         return {**self._rec.state(), "live": self._live_on, "live_error": live_err}
@@ -572,7 +573,7 @@ class Api:
                     threading.Thread(target=self._live_stop, daemon=True).start()
 
             self._live = live.Live(self._live_model, self._live_vad, {"mic": me, "sys": "Собеседники"}, emit,
-                                   live.draft_path(self._rec_path), labels=both, prior=self._live_finals)
+                                   self._rec_path, labels=both, prior=self._live_prev)
             self._rec.set_tap(self._live.feed)
             if self._worker.busy and not self._worker.paused:  # распознавание очереди отнимало бы процессор
                 self._worker.pause()
@@ -584,7 +585,7 @@ class Api:
             session, self._live = self._live, None
             self._rec.set_tap(None)
         if session:
-            self._live_finals = session.close()
+            self._live_prev = session.close()
         if self._live_paused_queue and not (self._live_on and self._rec.recording):
             self._live_paused_queue = False
             self._worker.resume()

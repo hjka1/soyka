@@ -46,6 +46,7 @@ class FakeSource:
         self.name, self.t0 = name, t0
         self.resample = lambda x: x[::3]
         self.fed, self.speech_from, self.partial, self.next_partial = 0, None, "", 0.0
+        self.base, self.closed_to = 0, 0
         self.audio = np.zeros(0, dtype=np.float32)
 
     def t(self, sample):
@@ -62,6 +63,7 @@ class FakeSource:
                 self.speech_from = self.fed
             if not loud and self.speech_from is not None:
                 out.append((self.speech_from, self.fed))
+                self.closed_to = self.fed
                 self.speech_from = None
             self.audio = np.append(self.audio, v)
             self.fed += 1
@@ -78,14 +80,22 @@ def run_live(monkeypatch, tmp_path, blocks, labels=True):
     monkeypatch.setattr(live, "MIN_PARTIAL", 0.0)
     events = []
     say = {0.5: "раз два три", 0.7: "Да, согласен"}  # громкость фразы -> «распознанный» текст
-    out = tmp_path / "rec.live.txt"
-    L = live.Live(lambda x: say.get(round(float(np.abs(x).max()), 1), ""), Path("vad"),
+    out = tmp_path / "rec.m4a"
+    L = live.Live(fake_model(lambda x: say.get(round(float(np.abs(x).max()), 1), "")), Path("vad"),
                   {"mic": "Миша", "sys": "Собеседники"}, events.append, out, labels)
     for src, x, pos in blocks:
         L.feed(src, x, pos)
     time.sleep(0.3)
-    finals = L.close()
-    return finals, events, out.read_text(encoding="utf-8")
+    finals = L.close().phrases
+    return finals, events, live.draft_path(out).read_text(encoding="utf-8")
+
+
+def fake_model(say):
+    """Распознаватель: текст по звуку, слова – по 0,1 с от начала куска."""
+    def recognize(x, words=False):
+        text = say(x)
+        return text, [(i * 0.1, i * 0.1 + 0.1, " " + w) for i, w in enumerate(text.split())] if words else []
+    return recognize
 
 
 def block(level, sec, start):  # звук 48 кГц: фраза громкостью level, потом тишина
@@ -113,7 +123,7 @@ def test_draft_while_speaking_then_final_on_pause(monkeypatch, tmp_path):
     monkeypatch.setattr(live, "_Source", FakeSource)
     monkeypatch.setattr(live, "MIN_PARTIAL", 0.0)
     events = []
-    L = live.Live(lambda x: "Да, согласен" if np.abs(x).max() > 0.1 else "", Path("vad"), {"mic": "Миша"},
+    L = live.Live(fake_model(lambda x: "Да, согласен" if np.abs(x).max() > 0.1 else ""), Path("vad"), {"mic": "Миша"},
                   events.append, None, labels=False)
     L.feed("mic", np.full(48000, 0.7, dtype=np.float32), 0)  # говорит и не замолчал
     time.sleep(0.4)
@@ -155,7 +165,7 @@ def test_lagging_or_broken_session_stops_taking_audio(monkeypatch, tmp_path):
     monkeypatch.setattr(live, "_Source", FakeSource)
     monkeypatch.setattr(live, "MAX_BACKLOG", 5)
     events = []
-    slow = live.Live(lambda x: time.sleep(0.5) or "", Path("vad"), {}, events.append)
+    slow = live.Live(lambda x, words=False: time.sleep(0.5) or ("", []), Path("vad"), {}, events.append)
     for i in range(20):
         slow.feed("mic", np.full(4800, 0.7, dtype=np.float32), i * 4800)
     assert slow.error == live.LAGGING and [e["kind"] for e in events].count("error") == 1
@@ -163,7 +173,7 @@ def test_lagging_or_broken_session_stops_taking_audio(monkeypatch, tmp_path):
     slow.close()
 
     events.clear()
-    broken = live.Live(lambda x: 1 / 0, Path("vad"), {}, events.append)
+    broken = live.Live(lambda x, words=False: 1 / 0, Path("vad"), {}, events.append)
     broken.feed("mic", np.full(4800, 0.7, dtype=np.float32), 0)
     broken.feed("mic", np.zeros(4800, dtype=np.float32), 4800)
     broken.close()
@@ -171,3 +181,39 @@ def test_lagging_or_broken_session_stops_taking_audio(monkeypatch, tmp_path):
     left = broken.q.qsize()
     broken.feed("mic", np.zeros(4800, dtype=np.float32), 9600)
     assert broken.q.qsize() == left
+
+
+def test_words_with_times_and_covered_spans_go_to_live_json(monkeypatch, tmp_path):
+    s1, s2 = block(0.5, 2, 0), block(0.7, 2, 2)
+    run_live(monkeypatch, tmp_path, [("sys", *s1), ("mic", np.zeros_like(s1[0]), s1[1]),
+                                     ("mic", *s2), ("sys", np.zeros_like(s2[0]), s2[1])])
+    d = live.load(tmp_path / "rec.m4a")
+    assert [(p.src, p.text) for p in d.phrases] == [("sys", "раз два три"), ("mic", "Да, согласен")]
+    mic = d.phrases[1]
+    assert [w for _, _, w in mic.words] == [" Да,", " согласен"]
+    assert mic.words[0][0] == pytest.approx(2.0 - live.PAD, abs=0.01)  # от начала записи: фраза с 2 с, кусок – с полем
+    assert sorted(d.covered) == [("mic", 0.0, 4.0), ("sys", 0.0, 4.0)]
+
+
+def test_second_session_keeps_first_one(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "_Source", FakeSource)
+    out = tmp_path / "rec.m4a"
+    model = fake_model(lambda x: "Да, согласен" if np.abs(x).max() > 0.1 else "")
+    first = live.Live(model, Path("vad"), {}, lambda e: None, out)
+    first.feed("mic", block(0.7, 2, 0)[0], 0)
+    d1 = first.close()
+    second = live.Live(model, Path("vad"), {}, lambda e: None, out, prior=d1)
+    second.feed("mic", block(0.7, 2, 10)[0], 10 * 48000)  # переключатель включили снова через 8 с
+    second.close()
+    d = live.load(out)
+    assert [p.start for p in d.phrases] == [0.0, 10.0]
+    assert sorted(d.covered) == [("mic", 0.0, 2.0), ("mic", 10.0, 12.0)]
+
+
+def test_broken_or_foreign_live_json_is_ignored(tmp_path):
+    rec = tmp_path / "rec.m4a"
+    assert live.load(rec) is None
+    live.data_path(rec).write_text("{not json", encoding="utf-8")
+    assert live.load(rec) is None
+    live.data_path(rec).write_text('{"version": 1, "model": "whisper", "covered": [], "phrases": []}', encoding="utf-8")
+    assert live.load(rec) is None
