@@ -54,7 +54,9 @@ class Voices:
     """Участники одной записи. Методы зовут поток текста на ходу (assign) и окно (add, rename, merge):
     всё под одним замком."""
 
-    def __init__(self, profiles: dict[str, np.ndarray] | None = None, me: str = ""):
+    def __init__(self, profiles: dict[str, np.ndarray] | None = None, me: str = "", name_sim: float = NAME_SIM):
+        """name_sim – настройка «Сходство с голосом» (та же, что у разметки после записи)."""
+        self.name_sim = name_sim
         self.lock = threading.RLock()
         self.profiles = {k: np.atleast_2d(v) for k, v in (profiles or {}).items()}
         self.me = me
@@ -88,11 +90,11 @@ class Voices:
                 if mean is not None:
                     m = float(mean @ emb) - JOIN
                 if v.profile is not None:
-                    m = max(m, float((v.profile @ emb).max()) - NAME_SIM)
+                    m = max(m, float((v.profile @ emb).max()) - self.name_sim)
                 if m >= 0 and (best is None or m > margin):
                     best, margin = v, m
             for name, prof in self._free_profiles():
-                m = float((prof @ emb).max()) - NAME_SIM
+                m = float((prof @ emb).max()) - self.name_sim
                 if m >= 0 and (best is None or m > margin):
                     best, margin = name, m
             if isinstance(best, str):
@@ -106,7 +108,7 @@ class Voices:
             if not v.name and len(v.embs) >= 2:  # голос набрался: может, это кто-то из «Людей»
                 mean = v.mean()
                 cands = [(float((p @ mean).max()), n) for n, p in self._free_profiles()]
-                if cands and max(cands)[0] >= NAME_SIM:
+                if cands and max(cands)[0] >= self.name_sim:
                     v.name = max(cands)[1]
                     v.profile = self.profiles[v.name]
             return v.id

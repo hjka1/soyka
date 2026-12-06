@@ -212,8 +212,41 @@ async function act(it, a) {
 // звук отдаёт player.py по http (Range – перемотка); не заиграл формат – просим перекодированный
 const audioEl = $("audio");
 let pl = {id: null, converted: false, seeking: false};
-audioEl.playbackRate = audioEl.defaultPlaybackRate = +(localStorage.getItem("sayso-rate") || 1);
-$("plRate").value = String(audioEl.playbackRate);
+const RATES = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
+const rateText = r => String(+r.toFixed(2)).replace(".", ",") + "×";
+function setRate(r, save = true) {
+  r = Math.max(0.5, Math.min(2, Math.round(+r * 20) / 20)) || 1;
+  audioEl.playbackRate = audioEl.defaultPlaybackRate = r;
+  $("plRateBtn").textContent = $("plRateVal").textContent = rateText(r);
+  $("plRateSlider").value = r;
+  $("plRates").querySelectorAll("button").forEach(b => b.classList.toggle("on", +b.dataset.r === r));
+  if (save) localStorage.setItem("sayso-rate", String(r));
+}
+$("plRates").innerHTML = RATES.map(r => `<button data-r="${r}">${rateText(r)}</button>`).join("");
+$("plRates").onclick = e => { const b = e.target.closest("[data-r]"); if (b) setRate(b.dataset.r); };
+$("plRateSlider").addEventListener("input", () => setRate($("plRateSlider").value));
+setRate(localStorage.getItem("sayso-rate") || 1, false);
+
+// громкость: значок по уровню, щелчок по значку – без звука и обратно
+const VOL_ICON = {
+  0: '<path d="M5 9v6h4l5 4V5L9 9H5z"/><path d="M17 9l5 6M22 9l-5 6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  1: '<path d="M5 9v6h4l5 4V5L9 9H5z"/><path d="M16.5 9.5a3.5 3.5 0 010 5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+  2: '<path d="M5 9v6h4l5 4V5L9 9H5z"/><path d="M16.5 9.5a3.5 3.5 0 010 5M19 7a7 7 0 010 10" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>',
+};
+let volBefore = 1;   // уровень до «без звука»
+function setVol(v, save = true) {
+  v = Math.max(0, Math.min(1, +v));
+  audioEl.volume = v; audioEl.muted = v === 0;
+  $("plVolSlider").value = v;
+  $("plVol").innerHTML = `<svg viewBox="0 0 24 24" fill="currentColor">${VOL_ICON[v === 0 ? 0 : v < 0.5 ? 1 : 2]}</svg>`;
+  $("plVol").title = v === 0 ? "Включить звук" : "Без звука";
+  if (save) localStorage.setItem("sayso-vol", String(v));
+}
+$("plVolSlider").addEventListener("input", () => { setVol($("plVolSlider").value); if (+$("plVolSlider").value > 0) volBefore = +$("plVolSlider").value; });
+$("plVol").onclick = () => {
+  if (audioEl.volume > 0) { volBefore = audioEl.volume; setVol(0); } else setVol(volBefore || 1);
+};
+{ const v = localStorage.getItem("sayso-vol"); setVol(v === null ? 1 : v, false); if (+v > 0) volBefore = +v; }
 
 async function playItem(it) {
   if (pl.id === it.id) return togglePlay();
@@ -231,7 +264,7 @@ async function loadSource(it, convert) {
   $("plName").textContent = it.name;
   if (r.error) { toast(r.error); return closePlayer(); }
   audioEl.src = r.url;
-  audioEl.playbackRate = +$("plRate").value;
+  audioEl.playbackRate = audioEl.defaultPlaybackRate;
   audioEl.play().catch(() => {});   // ошибка формата придёт событием error
   playButtons();
 }
@@ -278,7 +311,6 @@ $("plToggle").onclick = togglePlay;
 $("plBack").onclick = () => seekBy(-10);
 $("plFwd").onclick = () => seekBy(10);
 $("plClose").onclick = closePlayer;
-$("plRate").onchange = () => { audioEl.playbackRate = audioEl.defaultPlaybackRate = +$("plRate").value; localStorage.setItem("sayso-rate", $("plRate").value); };
 document.addEventListener("keydown", e => {   // пробел – пауза, если не печатают в поле
   if (e.code !== "Space" || !pl.id || !$("t-queue").classList.contains("on") || e.repeat) return;
   const t = e.target, tag = t.tagName;

@@ -619,7 +619,7 @@ class Api:
                 profiles = speakers.load_profiles()
             except (OSError, ValueError, SaysoError):
                 profiles = {}
-            self._voices = live_voices.Voices(profiles, self._me())
+            self._voices = live_voices.Voices(profiles, self._me(), self._queue.opts.voice_sim)
         return self._voices
 
     def _live_voices_event(self) -> None:

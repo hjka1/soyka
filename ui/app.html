@@ -33,10 +33,17 @@
       <span class="pl-time" id="plCur">0:00</span>
       <input type="range" id="plSeek" min="0" max="0" step="0.1" value="0">
       <span class="pl-time" id="plDur">0:00</span>
-      <select id="plRate" title="Скорость">
-        <option value="0.75">0,75×</option><option value="1">1×</option><option value="1.25">1,25×</option>
-        <option value="1.5">1,5×</option><option value="1.75">1,75×</option><option value="2">2×</option>
-      </select>
+      <div class="pl-pop-wrap">
+        <button class="pl-ico" id="plVol" title="Без звука"></button>
+        <div class="pl-pop"><div class="pl-pop-in vol"><input type="range" class="vert" id="plVolSlider" min="0" max="1" step="0.01"></div></div>
+      </div>
+      <div class="pl-pop-wrap">
+        <button class="pl-rate" id="plRateBtn">1×</button>
+        <div class="pl-pop"><div class="pl-pop-in rate">
+          <div class="rate-top"><b id="plRateVal">1×</b><input type="range" id="plRateSlider" min="0.5" max="2" step="0.05"></div>
+          <div class="rate-list" id="plRates"></div>
+        </div></div>
+      </div>
       <span class="pl-name" id="plName"></span>
       <button class="small" id="plClose" title="Закрыть">✕</button>
       <audio id="audio" preload="auto"></audio>
@@ -140,9 +147,25 @@
 
     <section>
       <h2>Дополнительно</h2>
-      <div class="srow"><div>Потоков процессора</div><div><select id="threads"><option value="0">Авто</option></select> <span class="mute small warn-text" id="threadsNote"></span></div><div></div></div>
-      <div class="srow"><div>Порог голосов</div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"> <span class="mute small">выше – меньше людей, если число участников «Авто»</span></div><div></div></div>
-      <div class="srow"><div>Сходство с голосом</div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"> <span class="mute small">с какого сходства подписывать человека по имени</span></div><div></div></div>
+      <div class="srow"><div>Потоков процессора <span class="hint" tabindex="0" data-tip="tip-threads" aria-label="Справка">?</span></div><div><select id="threads"><option value="0">Авто</option></select> <span class="mute small warn-text" id="threadsNote"></span></div><div></div></div>
+      <div class="srow"><div>Порог голосов <span class="hint" tabindex="0" data-tip="tip-threshold" aria-label="Справка">?</span></div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"></div><div></div></div>
+      <div class="srow"><div>Сходство с голосом <span class="hint" tabindex="0" data-tip="tip-voicesim" aria-label="Справка">?</span></div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"></div><div></div></div>
+      <div class="tip-src" id="tip-threads" hidden>
+        <p>Сколько потоков процессора занимает распознавание.</p>
+        <p><b>Авто</b> – по числу потоков производительных ядер (на обычном процессоре – по потоку на ядро). Это самый быстрый вариант.</p>
+        <p>Если выбрать больше, задействуются энергоэффективные ядра, и распознавание может значительно замедлиться: на i5-13500H 16 потоков считали почти вдвое дольше 8.</p>
+        <p>Меньше – если во время распознавания нужен свободный компьютер: дольше, зато остальные программы не тормозят.</p>
+      </div>
+      <div class="tip-src" id="tip-threshold" hidden>
+        <p>Насколько охотно разметка делит голоса на разных людей, когда у записи число участников «Авто».</p>
+        <p>Выше – людей меньше: похожие голоса сливаются в одного. Ниже – людей больше: один человек может распасться на двоих.</p>
+        <p><b>Рекомендуем 0,9.</b> Лишние «Спикеры» – поднимите до 0,95; двое записаны одним – опустите до 0,8. Надёжнее всего указать у записи число участников: тогда порог не используется.</p>
+      </div>
+      <div class="tip-src" id="tip-voicesim" hidden>
+        <p>С какого сходства с сохранённым голосом из «Людей» подписывать человека именем – и в расшифровке, и на ходу.</p>
+        <p>Выше – имена реже, но надёжнее: чаще останется «Спикер N». Ниже – знакомых узнаёт чаще, но выше риск подписать чужим именем.</p>
+        <p><b>Рекомендуем 0,6.</b> На проверочной записи при нём по отдельным фразам своего узнавали в 19 случаях из 24, чужое имя ставили в 2 из 48. Путает людей – 0,65–0,7; не узнаёт знакомых – 0,55.</p>
+      </div>
     </section>
   </div>
 </div>
