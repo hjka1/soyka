@@ -151,6 +151,18 @@ def delete_profile(name: str) -> bool:
     return True
 
 
+def rename_profile(old: str, new: str) -> None:
+    """Голос человека – под новым именем (сменили имя «Я»). Голоса не было – ничего не делать;
+    под новым именем уже другой голос – FileExistsError (не смешивать двух людей)."""
+    d = places.voices()
+    src, dst = d / f"{old}.npy", d / f"{new}.npy"
+    if src.parent != d or dst.parent != d or not src.exists():
+        return
+    if dst.exists() and old.lower() != new.lower():  # на Windows «анна» и «Анна» – один файл
+        raise FileExistsError(new)
+    src.rename(dst)
+
+
 def save_profile(name: str, emb: np.ndarray, keep: int = 8) -> int:
     places.voices().mkdir(parents=True, exist_ok=True)
     p = places.voices() / f"{name}.npy"

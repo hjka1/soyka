@@ -198,6 +198,13 @@ class Queue:
             item.people = [p for p in item.people if p != name]
         self.save()
 
+    def rename_person(self, old: str, new: str) -> None:
+        """Человека переименовали («Я» сменил имя): в записях очереди – новое имя."""
+        with self.lock:
+            for i in self.items:
+                i.people = [new if p == old else p for p in i.people]
+        self.save()
+
     def forget_person(self, name: str) -> None:
         """Голос удалён в настройках: убрать человека из записей очереди."""
         with self.lock:

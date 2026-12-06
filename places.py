@@ -8,6 +8,7 @@
   от папки программы. Эту настройку будет менять окно.
 - Записи диктофона – в «Документы\\Записи sayso», папку тоже можно сменить: {"recordings_dir": ...}.
 - Очередь окна – queue.json в папке программы.
+- Имя пользователя («Я») – {"me": "Имя"}: им подписывается микрофон; "" – спросили, но пропустил.
 """
 from __future__ import annotations
 
@@ -23,7 +24,7 @@ HOME = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) el
 SETTINGS = "settings.json"
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # ffmpeg и др. из окна – без чёрного окна консоли
 PATHS = ("models_dir", "recordings_dir")  # настройки-папки: строка; путь без диска – от папки программы
-STRINGS = (*PATHS, "default_model")  # default_model – метка модели: gigaam-v4-rnnt, whisper-medium
+STRINGS = (*PATHS, "default_model", "me")  # default_model – метка модели: gigaam-v4-rnnt, whisper-medium
 
 
 def settings() -> dict:
@@ -61,6 +62,11 @@ def _folder(key: str, default: str | Path) -> Path:
 def default_model() -> str:
     """Метка модели по умолчанию (окно и transcribe.bat без --asr); пусто – встроенная (asr.DEFAULT)."""
     return settings().get("default_model") or ""
+
+
+def me() -> str | None:
+    """Имя пользователя («Я»); None – ещё не спрашивали, "" – не захотел называть."""
+    return settings().get("me")
 
 
 def models() -> Path:

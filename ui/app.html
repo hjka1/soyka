@@ -125,7 +125,7 @@
     </section>
 
     <section>
-      <h2>Сохранённые голоса</h2>
+      <h2>Люди</h2>
       <div id="voices"></div>
     </section>
 
@@ -135,6 +135,16 @@
       <div class="srow"><div>Порог голосов</div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"> <span class="mute small">выше – меньше людей, если число участников «Авто»</span></div><div></div></div>
       <div class="srow"><div>Сходство с голосом</div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"> <span class="mute small">с какого сходства подписывать человека по имени</span></div><div></div></div>
     </section>
+  </div>
+</div>
+
+<div class="modal" id="meDlg" hidden>
+  <div class="mbox">
+    <h2 id="meTitle">Как вас зовут?</h2>
+    <div class="mute small">Так будут подписаны ваши реплики с микрофона</div>
+    <input type="text" id="meName" maxlength="200" spellcheck="false" autocomplete="off">
+    <div class="opt-note warn" id="meErr"></div>
+    <div class="mbtns"><button id="meSkip">Пропустить</button><button class="primary" id="meOk">Готово</button></div>
   </div>
 </div>
 

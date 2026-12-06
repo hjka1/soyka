@@ -173,7 +173,57 @@ class Api:
             return []
 
     def people(self) -> list[dict]:
-        return [{"name": n, "n": k} for n, k in speakers.list_profiles()]
+        """Сохранённые люди; «Я» – первым, даже пока его голоса нет."""
+        me, rows = self._me(), speakers.list_profiles()
+        out = [{"name": n, "n": k, "me": False} for n, k in rows if n.lower() != me.lower()]
+        if me:
+            out.insert(0, {"name": me, "n": next((k for n, k in rows if n.lower() == me.lower()), 0), "me": True})
+        return out
+
+    # ---------------------------------------------------------------- «Я»
+    def _me(self) -> str:
+        try:
+            return places.me() or ""
+        except SaysoError:
+            return ""
+
+    def me(self) -> dict:
+        """Имя пользователя; asked=False – ещё не спрашивали (окно спросит «Как вас зовут?»)."""
+        try:
+            s = places.settings()
+        except SaysoError:  # испорченные настройки скажет окно; с вопросом не приставать
+            return {"name": "", "asked": True}
+        return {"name": s.get("me") or "", "asked": "me" in s}
+
+    def set_me(self, name: str) -> dict:
+        """Имя «Я». Пустое – «Пропустить» при первом запуске. Смена имени переименовывает и голос,
+        и человека в записях очереди."""
+        name = name.strip()
+        old = self._me()
+        if not name:
+            if old:
+                return {"error": "Имя не может быть пустым"}
+            places.save_settings(me="")
+            return {"people": self.people()}
+        err = rename.check_name(name).replace("В имени файла", "В имени").replace("файл так назвать", "так назвать")
+        if err:
+            return {"error": err}
+        if old and old != name:
+            files = self._worker.files  # голоса читает распознавание и пишут правки
+            if not files.acquire(blocking=False):
+                return {"error": "Имя меняется, когда очередь стоит и правки применены"}
+            try:
+                speakers.rename_profile(old, name)
+            except FileExistsError:
+                return {"error": f"Голос «{name}» уже сохранён: удалите его в «Людях» или выберите другое имя"}
+            except OSError as e:
+                return {"error": f"Не переименовалось: {e}"}
+            finally:
+                files.release()
+            self._queue.rename_person(old, name)
+        places.save_settings(me=name)
+        self._emit({"type": "people"})
+        return {"people": self.people()}
 
     def settings(self) -> dict:
         try:
@@ -483,7 +533,8 @@ class Api:
         return {**self.models(), "message": later or ""}
 
     def delete_voice(self, name: str) -> list[dict]:
-        if speakers.delete_profile(name):
+        """Удалить голос. «Я» при этом остаётся – пропадают только образцы его голоса."""
+        if speakers.delete_profile(name) and name != self._me():
             self._queue.forget_person(name)
         return self.people()
 

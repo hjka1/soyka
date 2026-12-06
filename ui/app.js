@@ -49,6 +49,8 @@ window.sayso = {
 window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   await Promise.all([refresh(), loadPeople(), loadSettings(), loadModels(), loadRec()]);
+  const me = await api.me();
+  if (!me.asked) askMe(true);   // первый запуск: «Как вас зовут?»
   info = await api.info();   // проверка видеокарт – несколько секунд
   renderThreads(); renderDefaultModel(); renderOptions(); render();   // названия моделей в карточках
 });
@@ -374,7 +376,7 @@ function personDrop(el, it) {
 }
 function renderPool() {
   $("pool").innerHTML = voices.length
-    ? voices.map(v => `<span class="chip" draggable="true" data-p="${esc(v.name)}" title="Образцов голоса: ${v.n}">${esc(v.name)}</span>`).join("")
+    ? voices.map(v => `<span class="chip${v.me ? " me" : ""}" draggable="true" data-p="${esc(v.name)}" title="Образцов голоса: ${v.n}">${v.me ? "Я · " : ""}${esc(v.name)}</span>`).join("")
     : "";
   $("pool").querySelectorAll(".chip").forEach(c => {
     c.ondragstart = e => { dragPerson = c.dataset.p; c.classList.add("dragging"); e.dataTransfer.setData("text/plain", c.dataset.p); e.dataTransfer.effectAllowed = "copy"; };
@@ -614,15 +616,39 @@ $("chRec").onclick = async () => { const s = await api.choose_dir("recordings");
 $("openModels").onclick = async () => toast(await api.open_dir("models"));
 $("openRec").onclick = async () => toast(await api.open_dir("recordings"));
 function renderVoices() {
-  $("voices").innerHTML = voices.length ? voices.map(v => `<div class="srow"><div>${esc(v.name)}</div><div class="mute small">образцов голоса: ${v.n}</div><div><button class="small danger" data-v="${esc(v.name)}">Удалить</button></div></div>`).join("")
-    : `<div class="mute small">Пока никого</div>`;
+  const me = voices.find(v => v.me);
+  const meRow = me
+    ? `<div class="srow"><div>${esc(me.name)}<span class="me-tag">вы</span></div><div class="mute small">образцов голоса: ${me.n}</div>
+        <div><button class="small" id="meEdit">Изменить имя</button>${me.n ? ` <button class="small danger" data-v="${esc(me.name)}" data-me="1">Удалить голос</button>` : ""}</div></div>`
+    : `<div class="srow"><div>Вы</div><div></div><div><button class="small" id="meEdit">Указать имя</button></div></div>`;
+  $("voices").innerHTML = meRow + voices.filter(v => !v.me).map(v => `<div class="srow"><div>${esc(v.name)}</div><div class="mute small">образцов голоса: ${v.n}</div><div><button class="small danger" data-v="${esc(v.name)}">Удалить</button></div></div>`).join("");
+  $("meEdit").onclick = () => askMe(false, me ? me.name : "");
   $("voices").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
     const name = b.dataset.v;
-    if (!confirm(`Удалить голос «${name}»? Его уберёт и из записей в очереди.`)) return;
+    if (!confirm(b.dataset.me ? `Удалить образцы вашего голоса? Имя останется, голос запишется заново.`
+      : `Удалить голос «${name}»? Его уберёт и из записей в очереди.`)) return;
     voices = await api.delete_voice(name);
     renderPool(); renderVoices(); refresh();
   });
 }
+// ---------------------------------------------------------------- «Я»: имя пользователя
+let meFirst = false;
+function askMe(first, name = "") {   // first – первый запуск: «Пропустить»; потом – смена имени, «Отмена»
+  meFirst = first;
+  $("meTitle").textContent = first ? "Как вас зовут?" : "Ваше имя";
+  $("meSkip").textContent = first ? "Пропустить" : "Отмена";
+  $("meName").value = name; $("meErr").textContent = "";
+  $("meDlg").hidden = false; $("meName").focus(); $("meName").select();
+}
+async function saveMe(name) {
+  const r = await api.set_me(name);
+  if (r.error) { $("meErr").textContent = r.error; return; }
+  $("meDlg").hidden = true; voices = r.people; renderPool(); renderVoices(); refresh();
+}
+$("meOk").onclick = () => { const v = $("meName").value.trim(); if (v) saveMe(v); else $("meErr").textContent = "Введите имя"; };
+$("meSkip").onclick = () => { if (meFirst) saveMe(""); else $("meDlg").hidden = true; };
+$("meName").onkeydown = e => { if (e.key === "Enter") $("meOk").click(); else if (e.key === "Escape") $("meSkip").click(); };
+
 // ---------------------------------------------------------------- справка «?»
 // одна всплывающая подсказка поверх окна: боковая панель прокручивается и обрезала бы вложенную
 const tipBox = document.createElement("div");

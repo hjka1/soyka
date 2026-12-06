@@ -253,3 +253,33 @@ def test_gigaam_v4_language_is_automatic_only(api):
     w = whisper.WhisperBackend.__new__(whisper.WhisperBackend)
     w.start("auto")
     assert w.language is None  # Whisper сам определит язык, а не получит код «auto»
+
+
+def test_me_first_run_skip_rename_with_voice_and_queue(api, monkeypatch):
+    a, tmp = api
+    import numpy as np
+    monkeypatch.setattr(app.places, "HOME", tmp)
+    monkeypatch.setattr(app.places, "voices", lambda: tmp / "voices")
+    assert a.me() == {"name": "", "asked": False}  # первый запуск: окно спросит имя
+    assert a.set_me("  ")["people"] == [] and a.me() == {"name": "", "asked": True}  # «Пропустить»
+    (tmp / "voices").mkdir()
+    np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))
+    assert "нельзя" in a.set_me("Миша/Михаил")["error"]
+    people = a.set_me("Михаил")["people"]
+    assert people == [{"name": "Михаил", "n": 0, "me": True}, {"name": "Анна", "n": 2, "me": False}]
+    np.save(tmp / "voices" / "Михаил.npy", np.ones((3, 4), dtype=np.float32))
+    a.add_paths([str(tmp / "a.m4a")])
+    it = a._queue.items[0]
+    a.add_person(it.id, "Михаил")
+    assert "уже сохранён" in a.set_me("Анна")["error"]  # не смешивать с чужим голосом
+    assert a.set_me("")["error"] == "Имя не может быть пустым"
+    assert a.set_me("Миша")["people"][0] == {"name": "Миша", "n": 3, "me": True}
+    assert (tmp / "voices" / "Миша.npy").exists() and not (tmp / "voices" / "Михаил.npy").exists()
+    assert it.people == ["Миша"]
+    assert a.delete_voice("Миша")[0] == {"name": "Миша", "n": 0, "me": True}  # голос удалён, «Я» остался
+    assert it.people == ["Миша"]
+    a._worker.files.acquire()  # идёт распознавание или применяются правки
+    try:
+        assert "стоит" in a.set_me("Михаил")["error"] and a.me()["name"] == "Миша"
+    finally:
+        a._worker.files.release()
