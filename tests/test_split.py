@@ -18,7 +18,7 @@ def noise(level, sec):
 
 
 def W(a, b, text="слово"):
-    return {"start": a, "end": b, "text": " " + text}
+    return {"start": a, "end": b, "word": " " + text}
 
 
 def tracks(parts):
@@ -87,3 +87,15 @@ def test_users_voice_learns_only_similar_and_not_repeats(tmp_path, monkeypatch):
     near = np.array([0.9, 0.43, 0, 0], dtype=np.float32)
     assert speakers.learn_voice("Миша", near) == "образцов 2"
     assert "не похож" in speakers.learn_voice("Миша", np.array([0, 0, 1.0, 0], dtype=np.float32))
+
+
+def test_short_recording_without_voice_segments_is_one_speaker(tmp_path, monkeypatch):
+    import soundfile as sf
+    wav = tmp_path / "a.wav"
+    sf.write(wav, noise(0.1, 7), SR)
+    monkeypatch.setattr(speakers, "diarize", lambda *a, **k: [])  # 7 с: разметка ничего не нашла
+    monkeypatch.setattr(speakers, "load_profiles", lambda: {})
+    words = [W(0.5, 1.0, "раз"), W(2.0, 2.5, "два")]
+    r = speakers.run(wav, words, [], "a", threads=1, clusters=-1, with_prosody=False)
+    assert r["n"] == 1 and "раз два" in r["txt"]
+    assert speakers.assign_words(words, [])[0]["spk"] == 0

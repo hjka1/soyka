@@ -386,6 +386,8 @@ def _overlap(a0, a1, b0, b1):
 
 
 def assign_words(words: list[dict], segs: list[dict]) -> list[dict]:
+    if not segs:  # некому отдать слова: один говорящий
+        return [{**w, "spk": 0, "sure": False} for w in words]
     out = []
     for w in words:
         score: dict[int, float] = {}
@@ -593,6 +595,8 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
         segs = [{"start": t["start"], "end": t["end"], "spk": 0} for t in to_turns([{**w, "spk": 0} for w in words])]
     else:
         segs = diarize(samples, sr, threads, clusters, threshold, progress=progress, models_dir=models_dir)
+    if not segs and words:  # короткая запись: разметке голосов не за что зацепиться – говорил один
+        segs = [{"start": t["start"], "end": t["end"], "spk": 0} for t in to_turns([{**w, "spk": 0} for w in words])]
     t_diar = time.time() - t0
     n = len({s["spk"] for s in segs})
     named = {}
