@@ -290,7 +290,7 @@ def test_me_first_run_skip_rename_with_voice_and_queue(api, monkeypatch):
 def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monkeypatch):
     a, tmp = api
     a._downloading, a._dl_lock = "", app.threading.Lock()
-    a._live, a._live_paused_queue, a._live_on = None, False, False
+    a._live, a._live_paused_queue, a._live_on, a._voices = None, False, False, None
     a._live_lock = app.threading.Lock()
     a._emit = lambda e: None
     a._queue.set_options(speakers=False)
@@ -376,3 +376,42 @@ def test_apply_with_unlike_voices_asks_the_page(tmp_path, monkeypatch):
     r._js = lambda fn, arg: asked.append((fn, arg))
     r._apply(tmp_path / "a.json")
     assert asked == [("askNamesakes", [{"name": "Анна", "score": 0.3}])] and statuses[-1][1] is False
+
+
+def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
+    import live_voices
+    import numpy as np
+
+    a, tmp = api
+    a._downloading, a._dl_lock = "", app.threading.Lock()
+    a._live, a._live_paused_queue, a._live_on = None, False, False
+    a._live_lock = app.threading.Lock()
+    a._emit = lambda e: None
+    a._live_embed, a._live_model = None, None
+    monkeypatch.setattr(app.speakers, "load_profiles", lambda: {"Анна": np.array([[1.0, 0.0]])})
+    a._voices = None
+    monkeypatch.setattr(a, "_me", lambda: "Миша")
+    r = a.live_add("Анна")
+    assert [x["label"] for x in r["rows"]] == ["Анна"] and r["rows"][0]["known"]
+    assert "нельзя" in a.live_add("Анна/К")["error"]
+    v = a._voices
+    s = v.assign(np.array([0.0, 1.0]))
+    v.assign(np.array([1.0, 0.0]))
+    r = a.live_rename(s, "Гость")
+    assert [x["label"] for x in r["rows"]] == ["Анна", "Гость"]
+    new = tmp / "rec.m4a"
+    new.write_bytes(b"y")
+
+    class Rec:
+        def stop(self):
+            return new
+
+        def set_tap(self, fn):
+            pass
+    a._rec = Rec()
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: True)
+    monkeypatch.setattr(a._worker, "start", lambda: True)
+    a.rec_stop(True)
+    it = a._queue.items[0]
+    assert it.people == ["Анна"] and it.clusters == 2 and a._voices is None

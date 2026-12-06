@@ -4,7 +4,9 @@
 - пока человек говорит, начатая фраза распознаётся заново примерно раз в секунду – «черновик»,
   он виден серым и может меняться;
 - на паузе (или через MAX_PHRASE секунд) фраза распознаётся последний раз и закрепляется.
-Подписи – по источнику: микрофон – пользователь («Я» или его имя), звук компьютера – «Собеседники».
+Подписи – по источнику: микрофон – пользователь («Я» или его имя), звук компьютера – «Собеседники»;
+с моделью голосов (live_voices.py) – по голосу: в созвоне собеседники в звуке компьютера, в комнате –
+все в микрофоне («Анна», «Спикер 2»), панель участников в окне правит имена на ходу.
 Без наушников микрофон слышит динамики: фраза микрофона, повторяющая сказанное в звуке компьютера
 в то же время, – эхо, она выбрасывается. Поэтому фразы микрофона закрепляются с небольшой задержкой:
 ждут, пока звук компьютера закончит свою.
@@ -93,6 +95,8 @@ class Phrase:
     text: str
     who: str
     words: Words = field(default_factory=list)
+    voice: int | None = None  # участник по голосу (live_voices); None – по источнику
+    emb: np.ndarray | None = field(default=None, repr=False, compare=False)  # отпечаток голоса, не хранится
 
 
 @dataclass
@@ -100,13 +104,26 @@ class Draft:
     """Итог сеансов текста на ходу одной записи (их несколько, если переключатель выключали и включали)."""
     phrases: list[Phrase] = field(default_factory=list)
     covered: list[tuple[str, float, float]] = field(default_factory=list)  # (источник, с, по) – прослушано целиком
+    voices: dict = field(default_factory=dict)  # номер участника -> {"name", "user", "me"} (Voices.table)
 
     def to_json(self) -> dict:
         return {"version": VERSION, "model": MODEL,
                 "covered": [[src, round(a, 3), round(b, 3)] for src, a, b in sorted(self.covered, key=lambda c: c[1])],
+                "voices": self.voices,
                 "phrases": [{"src": p.src, "start": round(p.start, 3), "end": round(p.end, 3), "text": p.text,
+                             "voice": p.voice,
                              "words": [{"s": round(a, 3), "e": round(b, 3), "w": w} for a, b, w in p.words]}
                             for p in sorted(self.phrases, key=lambda p: p.start)]}
+
+    def hints(self) -> list[tuple[float, float, str, bool]]:
+        """Фразы участников с настоящими именами: (с, по, имя, имя дал пользователь) – подсказки
+        разметке голосов после «Стоп»."""
+        out = []
+        for p in self.phrases:
+            v = self.voices.get(str(p.voice)) if p.voice is not None else None
+            if v and v.get("name"):
+                out.append((p.start, p.end, v["name"], bool(v.get("user"))))
+        return out
 
 
 def load(recording: Path) -> Draft | None:
@@ -115,9 +132,11 @@ def load(recording: Path) -> Draft | None:
         d = json.loads(data_path(recording).read_text(encoding="utf-8"))
         if d.get("version") != VERSION or d.get("model") != MODEL:
             return None
+        voices = d.get("voices") or {}
         return Draft([Phrase(p["src"], p["start"], p["end"], p["text"], "",
-                             [(w["s"], w["e"], w["w"]) for w in p["words"]]) for p in d["phrases"]],
-                     [(c[0], float(c[1]), float(c[2])) for c in d["covered"]])
+                             [(w["s"], w["e"], w["w"]) for w in p["words"]], p.get("voice")) for p in d["phrases"]],
+                     [(c[0], float(c[1]), float(c[2])) for c in d["covered"]],
+                     voices if isinstance(voices, dict) else {})
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
 
@@ -210,12 +229,22 @@ class Live:
 
     def __init__(self, recognize: Callable[[np.ndarray, bool], tuple[str, Words]], vad_model: Path,
                  who: dict[str, str], emit: Callable[[dict], None], out: Path | None = None, labels: bool = True,
-                 prior: Draft | None = None):
+                 prior: Draft | None = None, voices=None, embed: Callable[[np.ndarray], np.ndarray | None] | None = None):
         """recognize(звук 16 кГц, нужно ли время слов) -> (текст, слова со временем от начала звука);
         out – запись: рядом пишутся <запись>.live.txt и .live.json;
-        prior – прошлые сеансы той же записи (текст на ходу выключали и включили снова)."""
+        prior – прошлые сеансы той же записи (текст на ходу выключали и включили снова);
+        voices (live_voices.Voices) и embed (звук фразы -> отпечаток) – подписи по голосу. labels – пишутся
+        оба источника (созвон): по голосу размечается только звук компьютера, микрофон – пользователь."""
         self.recognize, self.vad_model, self.who, self.emit = recognize, vad_model, who, emit
-        self.out, self.labels = out, labels
+        self.out = out
+        self.voices = voices if embed is not None else None
+        self.embed = embed
+        if self.voices is not None and labels:
+            self.voices.call_mode()
+        self.voice_src = set() if self.voices is None else {"sys"} if labels else {"mic", "sys"}
+        self.labels = labels or self.voices is not None
+        self.last_voice: dict[str, int] = {}  # короткая фраза – тому, кто говорил перед ней
+        self._shown: list = []  # последние участники, отправленные окну
         self.q: queue.Queue = queue.Queue()
         self.sources: dict[str, _Source] = {}
         self.finals: list[Phrase] = list(prior.phrases) if prior else []
@@ -245,7 +274,7 @@ class Live:
         if not self.done:
             self.q.put(None)
         self.thread.join()
-        draft = Draft(list(self.finals), list(self.covered))
+        draft = Draft(list(self.finals), list(self.covered), self.voices.table() if self.voices is not None else {})
         self._write_all(draft)
         return draft
 
@@ -322,6 +351,8 @@ class Live:
         if not text:
             return
         p = Phrase(s.name, s.t(lo), s.t(hi), text, self.who.get(s.name, ""), words)
+        if s.name in self.voice_src:
+            p.emb = self.embed(s.clip(lo, hi))
         if s.name == "mic" and "sys" in self.sources:
             self.held.append((p, time.monotonic()))  # проверить на эхо, когда звук компьютера договорит
         else:
@@ -349,9 +380,11 @@ class Live:
         self.held = keep
 
     def _keep(self, p: Phrase) -> None:
+        if self.voices is not None:
+            self._voice(p)
         self.finals.append(p)
         self.emit({"type": "live", "kind": "final", "src": p.src, "who": p.who if self.labels else "",
-                   "start": round(p.start, 2), "end": round(p.end, 2), "text": p.text})
+                   "voice": p.voice, "start": round(p.start, 2), "end": round(p.end, 2), "text": p.text})
         if self.out:
             try:
                 with draft_path(self.out).open("a", encoding="utf-8") as f:
@@ -359,12 +392,41 @@ class Live:
             except OSError:
                 pass  # не записалось сейчас – запишется целиком при закрытии
 
+    def _voice(self, p: Phrase) -> None:
+        from live_voices import ME
+
+        if p.src in self.voice_src:
+            vid = self.voices.assign(p.emb)
+            if vid is None:
+                vid = self.last_voice.get(p.src)
+            p.voice = vid
+            if vid is not None:
+                self.last_voice[p.src] = vid
+        elif p.src == "mic":  # созвон: микрофон – пользователь
+            p.voice = ME
+        p.emb = None
+        if p.voice is not None:
+            p.who = self.voices.label(p.voice)
+        elif p.src in self.voice_src and p.src == "mic":
+            p.who = ""  # комната: чей голос – ещё не понять
+        rows = self.voices.rows()
+        if rows != self._shown:
+            self._shown = rows
+            self.emit_voices()
+
+    def emit_voices(self) -> None:
+        """Участники и подписи всех номеров – окну (после фразы и после правки участников)."""
+        if self.voices is not None:
+            self.emit({"type": "live", "kind": "voices", "rows": self.voices.rows(),
+                       "labels": {str(k): v for k, v in self.voices.labels().items()}})
+
     def _event(self, kind: str, s: _Source, start: float, text: str) -> None:
-        self.emit({"type": "live", "kind": kind, "src": s.name, "who": self.who.get(s.name, "") if self.labels else "",
-                   "start": round(start, 2), "text": text})
+        who = "" if s.name in self.voice_src else self.who.get(s.name, "") if self.labels else ""
+        self.emit({"type": "live", "kind": kind, "src": s.name, "who": who, "start": round(start, 2), "text": text})
 
     def _line(self, p: Phrase) -> str:
-        return f"[{hms(p.start)}] {p.who}: {p.text}" if self.labels and p.who else f"[{hms(p.start)}] {p.text}"
+        who = self.voices.label(p.voice) if self.voices is not None and p.voice is not None else p.who
+        return f"[{hms(p.start)}] {who}: {p.text}" if self.labels and who else f"[{hms(p.start)}] {p.text}"
 
     def _write_all(self, draft: Draft) -> None:
         if not self.out:

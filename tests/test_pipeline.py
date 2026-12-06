@@ -483,3 +483,25 @@ def test_whole_recording_heard_live_skips_the_search_for_speech(setup, monkeypat
     runner.run(job)
     assert runner.model.calls == [([(0.0, 60.0)], 0)] and runner.model.recognized == []
     assert runner_text(tmp).splitlines() == ["[00:00:00] Привет.", "[00:00:30] Пока."]
+
+
+def test_names_from_live_reach_roles_and_named_voices_are_learned(setup, monkeypatch):
+    import live
+    import numpy as np
+    import speakers
+
+    make, job, progs, tmp = setup
+    d = live.Draft([live.Phrase("mic", 0.2, 4.0, "Привет.", "", [(0.2, 4.0, " Привет.")], voice=1),
+                    live.Phrase("mic", 6.0, 9.0, "Да.", "", [(6.0, 9.0, " Да.")], voice=2)],
+                   [("mic", 0.0, 60.0)], {"1": {"name": "Анна", "user": True, "me": False},
+                                          "2": {"name": "", "user": False, "me": False}})
+    live.data_path(job.recording).write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
+    got, learned = {}, []
+    monkeypatch.setattr(speakers, "run", lambda wav, w, *a, **k: got.update(k) or {
+        "txt": "", "md": "", "html": "", "data": {}, "n": 2, "named": {}, "learn": {"Анна": np.ones(3)}})
+    monkeypatch.setattr(speakers, "learn_voice", lambda name, e: learned.append(name) or "ок")
+    make(speakers=True).run(job)
+    assert got["hints"] == [(0.2, 4.0, "Анна", True)] and learned == ["Анна"]
+    job.restart = True  # «Заново»: без подсказок с хода
+    make(speakers=True, force=True).run(job)
+    assert got["hints"] == []

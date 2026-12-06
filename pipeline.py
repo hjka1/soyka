@@ -499,14 +499,18 @@ class Runner:
 
         o = self.opts
         t1 = time.time()
+        draft = None if job.restart else live.load(job.recording)  # имена участников с текста на ходу
+        hints = draft.hints() if draft else []
         r = speakers.run(wav, words, job.names, res.base, o.threads, job.clusters, o.threshold,
                          media=job.recording.name, voice_sim=o.voice_sim,
                          params={"asr": model.name, "model": model.model, "device": model.device,
                                  "names_given": bool(job.names), "text_sec": round(out.text_sec)},
                          progress=prog, stem=res.base, models_dir=self.models_dir, people=job.people,
-                         with_prosody=o.prosody, split=split)
+                         with_prosody=o.prosody, split=split, hints=hints)
         if split and r.get("me_emb") is not None and _me(named_only=True):  # потом узнавать и по голосу
             prog.note(f"  Голос {split[2]} с микрофона: {speakers.learn_voice(split[2], r['me_emb'])}")
+        for name, emb in (r.get("learn") or {}).items():  # назван на ходу: узнавать и в следующих записях
+            prog.note(f"  Голос {name} (назван на ходу): {speakers.learn_voice(name, emb)}")
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")

@@ -166,6 +166,9 @@ nav .soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:
 .ln .who{color:var(--acc);font-weight:500;white-space:nowrap}
 .ln .who:empty{display:none}
 .ln.sys .who{color:#c3a6ff}
+/* участники по голосу: свой цвет у каждого, пользователь (0) – как микрофон */
+.ln.v1 .who{color:#ffb454}.ln.v2 .who{color:#8be28b}.ln.v3 .who{color:#ff8fb3}.ln.v4 .who{color:#c7a3ff}
+.ln.v5 .who{color:#6ee7d8}.ln.v6 .who{color:#ffd86b}.ln.v7 .who{color:#ff9f6e}.ln.v0 .who{color:var(--acc)}
 .ln.draft .tx{color:var(--mute)}
 .ln.nw{grid-template-columns:70px 1fr}
 .switch{display:flex;align-items:center;gap:8px;user-select:none}

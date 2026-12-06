@@ -387,6 +387,34 @@ def _overlap(a0, a1, b0, b1):
     return max(0.0, min(a1, b1) - max(a0, b0))
 
 
+def hint_names(segs: list[dict], hints: list[tuple[float, float, str, bool]], skip: int | None = None
+               ) -> dict[int, tuple[str, bool]]:
+    """Имена с ходу (текст на ходу: (с, по, имя, дал ли пользователь)) -> говорящим разметки: имя
+    достаётся говорящему, с кем больше всего пересекается по времени, если это больше половины его
+    подписанного времени; каждое имя – одному. skip – пользователь (известен по микрофону)."""
+    ov: dict[tuple[int, str], float] = {}
+    tot: dict[int, float] = {}
+    user: dict[str, bool] = {}
+    for a, b, name, by_user in hints:
+        user[name] = user.get(name, False) or by_user
+    for s in segs:
+        if s["spk"] == skip:
+            continue
+        for a, b, name, _ in hints:
+            o = _overlap(s["start"], s["end"], a, b)
+            if o > 0:
+                ov[(s["spk"], name)] = ov.get((s["spk"], name), 0.0) + o
+                tot[s["spk"]] = tot.get(s["spk"], 0.0) + o
+    out: dict[int, tuple[str, bool]] = {}
+    used = set()
+    for (k, name), o in sorted(ov.items(), key=lambda x: -x[1]):
+        if k in out or name in used or o < 0.5 * tot[k]:
+            continue
+        out[k] = (name, user[name])
+        used.add(name)
+    return out
+
+
 def assign_words(words: list[dict], segs: list[dict]) -> list[dict]:
     if not segs:  # некому отдать слова: один говорящий
         return [{**w, "spk": 0, "sure": False} for w in words]
@@ -571,7 +599,8 @@ def review_html(data: dict) -> str:
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
         threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
         progress=None, stem: str = "", models_dir: Path | None = None, people: list[str] | None = None,
-        with_prosody: bool = True, split: tuple[Path, Path, str] | None = None) -> dict:
+        with_prosody: bool = True, split: tuple[Path, Path, str] | None = None,
+        hints: list[tuple[float, float, str, bool]] | None = None) -> dict:
     """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "md", "html", "data", "n", "named"}.
     names (--names) – имена по порядку появления. Без них имена берутся из voices/ по сходству голоса
     (>= voice_sim); people – кто есть на записи (отмечены в окне): голоса сравниваются только с ними,
@@ -580,7 +609,9 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     progress: объект progress.Progress или None.
     split – запись диктофона с двух источников: (дорожка микрофона, дорожка звука компьютера, имя
     пользователя) в wav 16 кГц; сказанное в микрофон – пользователя, остальные – по голосу (split_segments).
-    Тогда в ответе и "me_emb" – отпечаток голоса пользователя с микрофона (None – речи мало)."""
+    Тогда в ответе и "me_emb" – отпечаток голоса пользователя с микрофона (None – речи мало).
+    hints – имена участников с текста на ходу (hint_names): важнее сходства с сохранёнными голосами;
+    в ответе "learn" – {имя: отпечаток} тех, кого назвал пользователь: их голос пополнит профиль."""
     import time
 
     samples, sr = sf.read(str(wav), dtype="float32")
@@ -621,6 +652,22 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
         refs = speaker_embeddings(extractor(threads, models_dir), voice, sr, others)
         named = match_profiles(refs, profiles, voice_sim)
         names = [named.get(k, f"Спикер {k + 1}") for k in range(n)]
+    learn = {}
+    if split and hints:
+        hints = [h for h in hints if h[2].lower() != split[2].lower()]
+    if hints:
+        names = [names[k] if k < len(names) and names[k] else f"Спикер {k + 1}" for k in range(n)]
+        by = hint_names(segs, hints, skip=me_id)
+        for k, (name, _) in by.items():
+            for k2 in range(n):  # то же имя по сохранённому голосу у другого – уступает подсказке
+                if k2 != k and k2 not in by and names[k2] == name:
+                    names[k2] = f"Спикер {k2 + 1}"
+                    named.pop(k2, None)
+            names[k], named[k] = name, name
+        users = {k: name for k, (name, by_user) in by.items() if by_user}
+        if users:
+            refs = speaker_embeddings(extractor(threads, models_dir), voice, sr, [s for s in segs if s["spk"] in users])
+            learn = {users[k]: e for k, e in refs.items()}
     if me_id is not None:  # пользователь – по имени, собеседники без имени – «Спикер 1, 2…» подряд, без него
         given = list(names)
         names, other = [], 0
@@ -643,9 +690,10 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
         for tr in turns:
             _plain(tr)
     p = {**(params or {}), "threshold": threshold, "clusters": clusters, "voice_sim": voice_sim, "threads": threads,
-         "prosody": with_prosody, "people": people, "split": bool(split),
+         "prosody": with_prosody, "people": people, "split": bool(split), "hints": len(hints or []),
          "names_given": bool(params and params.get("names_given")), "audio_sec": round(len(samples) / sr, 1),
          "diar_sec": round(t_diar, 1), "prosody_sec": round(time.time() - t1, 1)}
     txt, md = render(turns, base, names, title)
     data = export(turns, base, names, title, media, p, stem)
-    return {"txt": txt, "md": md, "html": review_html(data), "data": data, "n": n, "named": named, "me_emb": me_emb}
+    return {"txt": txt, "md": md, "html": review_html(data), "data": data, "n": n, "named": named, "me_emb": me_emb,
+            "learn": learn}

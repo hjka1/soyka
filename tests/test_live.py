@@ -217,3 +217,52 @@ def test_broken_or_foreign_live_json_is_ignored(tmp_path):
     assert live.load(rec) is None
     live.data_path(rec).write_text('{"version": 1, "model": "whisper", "covered": [], "phrases": []}', encoding="utf-8")
     assert live.load(rec) is None
+
+
+def run_voices(monkeypatch, tmp_path, blocks, labels):
+    import live_voices
+
+    monkeypatch.setattr(live, "_Source", FakeSource)
+    monkeypatch.setattr(live, "MIN_PARTIAL", 0.0)
+    say = {0.5: "раз два три", 0.7: "Да, согласен", 0.9: "ну давайте"}
+    vec = {0.5: [1, 0, 0], 0.7: [0, 1, 0], 0.9: [0, 0, 1]}  # голос – по громкости фразы
+
+    def embed(x):
+        k = round(float(np.abs(x).max()), 1)
+        return np.asarray(vec[k], dtype=np.float32) if k in vec else None
+    events, out = [], tmp_path / "rec.m4a"
+    voices = live_voices.Voices({"Анна": np.array([[0, 0, 1]], dtype=np.float32)}, me="Миша")
+    L = live.Live(fake_model(lambda x: say.get(round(float(np.abs(x).max()), 1), "")), Path("vad"),
+                  {"mic": "Миша", "sys": "Собеседники"}, events.append, out, labels, voices=voices, embed=embed)
+    for src, x, pos in blocks:
+        L.feed(src, x, pos)
+    time.sleep(0.3)
+    d = L.close()
+    return d, events, voices, out
+
+
+def test_room_everyone_in_microphone_is_told_apart_by_voice(monkeypatch, tmp_path):
+    d, events, voices, out = run_voices(monkeypatch, tmp_path, [
+        ("mic", *block(0.5, 2, 0)), ("mic", *block(0.7, 2, 2)), ("mic", *block(0.9, 2, 4)), ("mic", *block(0.5, 2, 6))],
+        labels=False)
+    who = [e["who"] for e in events if e["kind"] == "final"]
+    assert who == ["Спикер 1", "Спикер 2", "Анна", "Спикер 1"]  # Анна – из «Людей» по сохранённому голосу
+    assert any(e["kind"] == "voices" for e in events)
+    voices.rename(d.phrases[0].voice, "Пётр")
+    L2 = live.load(out)
+    assert [h[2] for h in L2.hints()] == ["Анна"]  # файл записан при закрытии, до переименования
+    assert live.draft_path(out).read_text(encoding="utf-8").splitlines()[0] == "[00:00:00] Спикер 1: раз два три"
+
+
+def test_call_microphone_is_user_speakers_by_voice(monkeypatch, tmp_path):
+    s1, s2, s3 = block(0.5, 2, 0), block(0.7, 2, 2), block(0.9, 2, 4)
+    d, events, voices, out = run_voices(monkeypatch, tmp_path, [
+        ("sys", *s1), ("mic", np.zeros_like(s1[0]), s1[1]),
+        ("mic", *s2), ("sys", np.zeros_like(s2[0]), s2[1]),
+        ("sys", *s3), ("mic", np.zeros_like(s3[0]), s3[1])], labels=True)
+    finals = sorted((e for e in events if e["kind"] == "final"), key=lambda e: e["start"])
+    assert [(e["src"], e["who"], e["voice"]) for e in finals] == [
+        ("sys", "Спикер 1", 1), ("mic", "Миша", 0), ("sys", "Анна", 2)]
+    data = live.load(out)
+    assert data.voices["0"] == {"name": "Миша", "user": True, "me": True}
+    assert [h[2] for h in data.hints()] == ["Миша", "Анна"]

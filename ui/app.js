@@ -626,15 +626,18 @@ $("liveNote").addEventListener("click", e => { const b = e.target.closest("[data
 function renderLiveMode() {
   $("recWrap").classList.toggle("live", $("liveOn").checked || $("liveFinals").children.length > 0);
 }
+let voiceLabels = {};   // номер участника -> подпись (после переименования и объединения – новая)
 function lineEl(e, draft) {
   const d = document.createElement("div");
   d.className = `ln ${e.src}${draft ? " draft" : ""}${e.who ? "" : " nw"}`;
   d.dataset.start = e.start;
+  if (e.voice !== null && e.voice !== undefined) { d.dataset.voice = e.voice; d.classList.add("v" + (e.voice % 8)); }
   d.innerHTML = `<span class="tm">${hms(e.start)}</span><span class="who">${esc(e.who)}</span><span class="tx">${esc(e.text)}</span>`;
   return d;
 }
 function liveEvent(e) {
   if (e.kind === "error") { liveOff(e.text); return; }
+  if (e.kind === "voices") { setVoices(e); return; }
   const box = $("liveText"), bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   if (e.kind === "final") {
     const list = $("liveFinals"), el = lineEl(e, false);
@@ -653,6 +656,13 @@ function liveOff(why) {   // текст на ходу выключился са�
   setNote($("liveNote"), esc(why), true); dropDrafts(); renderLiveMode();
 }
 function clearLive() { $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
+function setVoices(e) {
+  voiceLabels = e.labels || {};
+  document.querySelectorAll("#liveFinals .ln[data-voice]").forEach(d => {
+    const w = d.querySelector(".who"), t = voiceLabels[d.dataset.voice];
+    if (t !== undefined && w.textContent !== t) w.textContent = t;
+  });
+}
 function dropDrafts() { $("liveDrafts").innerHTML = ""; }
 
 // ---------------------------------------------------------------- настройки программы: модели

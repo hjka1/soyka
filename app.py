@@ -37,6 +37,7 @@ import apply_review
 import asr
 import catalog
 import live
+import live_voices
 import places
 import player
 import recorder
@@ -96,6 +97,8 @@ class Api:
         self._live_err = ""
         self._live: live.Live | None = None  # сеанс текущей записи
         self._live_prev: live.Draft | None = None  # прошлые сеансы этой записи
+        self._live_embed = None  # отпечаток голоса фразы (модели разметки скачаны) – подписи по голосу
+        self._voices: live_voices.Voices | None = None  # участники записи (панель диктофона)
         self._live_lock = threading.Lock()
         self._live_paused_queue = False  # очередь поставил на паузу текст на ходу – он её и продолжит
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
@@ -486,6 +489,7 @@ class Api:
         self._live_prev = None
         if self._live_on:
             self._live_start()
+        self._live_voices_event()
         return {**self._rec.state(), "live": self._live_on, "live_error": live_err}
 
     def rec_stop(self, speakers: bool) -> dict:
@@ -498,6 +502,14 @@ class Api:
         finally:
             self._live_stop()
         added = self._queue.add_report([str(path)], first=True, speakers=bool(speakers))["added"]
+        v, self._voices = self._voices, None  # следующая запись – со своими участниками
+        if added and v is not None:
+            with self._queue.lock:
+                profiles = {n.lower() for n in v.profiles}
+                added[0].people = [r["label"] for r in v.rows() if r["named"] and r["label"].lower() in profiles]
+                if v.touched and v.count() > 1:  # участников поправили руками: их число – разметке голосов
+                    added[0].clusters = v.count()
+            self._queue.save()
         msg = self.start() if added and not self._worker.busy else ""  # модель не скачана – скажет
         self._emit({"type": "queue", "message": ""})
         return {"path": str(path), "id": added[0].id if added else "", "message": msg}
@@ -538,6 +550,11 @@ class Api:
 
                     self._live_vad = chunks.vad_model(d)
                     self._live_model = live.model_recognizer(d, devices.cpu_threads())
+                    if catalog.downloaded("roles", d):  # без моделей разметки – подписи по источнику
+                        try:
+                            self._live_embed = live_voices.embedder(d, 2)
+                        except Exception:  # noqa: BLE001 – текст на ходу важнее подписей
+                            self._live_embed = None
                     self._emit({"type": "live_loaded"})  # строка «Загрузка модели…» в окне гаснет
                 except (Exception, SystemExit) as e:  # noqa: BLE001 – скажет «Запись» или окно
                     self._live_err = f"Модель для текста на ходу не загрузилась: {e}"
@@ -573,7 +590,8 @@ class Api:
                     threading.Thread(target=self._live_stop, daemon=True).start()
 
             self._live = live.Live(self._live_model, self._live_vad, {"mic": me, "sys": "Собеседники"}, emit,
-                                   self._rec_path, labels=both, prior=self._live_prev)
+                                   self._rec_path, labels=both, prior=self._live_prev,
+                                   voices=self._voices_get() if self._live_embed else None, embed=self._live_embed)
             self._rec.set_tap(self._live.feed)
             if self._worker.busy and not self._worker.paused:  # распознавание очереди отнимало бы процессор
                 self._worker.pause()
@@ -590,6 +608,55 @@ class Api:
             self._live_paused_queue = False
             self._worker.resume()
             self._emit({"type": "queue", "message": ""})
+
+    # ---------------------------------------------------------------- участники записи
+    def _voices_get(self) -> live_voices.Voices:
+        if self._voices is None:
+            try:
+                profiles = speakers.load_profiles()
+            except (OSError, ValueError, SaysoError):
+                profiles = {}
+            self._voices = live_voices.Voices(profiles, self._me())
+        return self._voices
+
+    def _live_voices_event(self) -> None:
+        if self._voices is not None:
+            self._emit({"type": "live", "kind": "voices", "rows": self._voices.rows(),
+                        "labels": {str(k): v for k, v in self._voices.labels().items()}})
+
+    def live_people(self) -> dict:
+        """Участники для панели: [{"id", "label", "named", "me", "phrases", "known", "fixed"}] и подписи номеров."""
+        v = self._voices_get()
+        return {"rows": v.rows(), "labels": {str(k): x for k, x in v.labels().items()},
+                "voices": bool(self._live_embed) or not self._live_model}
+
+    def live_add(self, name: str) -> dict:
+        name = (name or "").strip()
+        if not name:
+            return self.live_people()
+        if rename.BAD_CHARS.search(name):
+            return {**self.live_people(), "error": r'В имени нельзя \ / : * ? " < > |'}
+        self._voices_get().add(name)
+        self._live_voices_event()
+        return self.live_people()
+
+    def live_rename(self, vid: int, name: str) -> dict:
+        name = (name or "").strip()
+        if rename.BAD_CHARS.search(name):
+            return {**self.live_people(), "error": r'В имени нельзя \ / : * ? " < > |'}
+        self._voices_get().rename(int(vid), name)
+        self._live_voices_event()
+        return self.live_people()
+
+    def live_merge(self, src: int, dst: int) -> dict:
+        self._voices_get().merge(int(src), int(dst))
+        self._live_voices_event()
+        return self.live_people()
+
+    def live_remove(self, vid: int) -> dict:
+        self._voices_get().remove(int(vid))
+        self._live_voices_event()
+        return self.live_people()
 
     def reveal(self, path: str) -> str:
         """Показать файл в Проводнике (сохранённую запись диктофона)."""
