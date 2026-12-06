@@ -21,6 +21,7 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
 """
 from __future__ import annotations
 
+import dataclasses
 import json
 import os
 import subprocess
@@ -182,8 +183,12 @@ class Api:
         return {**self._worker.snapshot(), "model_key": key, "missing": self._missing()}
 
     def _missing(self) -> list[dict]:
+        """Что надо скачать для очереди: модели разметки – и если «Спикеры» включены у своей записи (диктофон)."""
+        with self._queue.lock:
+            own = any(i.speakers for i in self._queue.items)
+        opts = dataclasses.replace(self._queue.opts, speakers=self._queue.opts.speakers or own)
         try:
-            return catalog.missing(self._queue.opts, places.models())
+            return catalog.missing(opts, places.models())
         except (SaysoError, OSError):  # испорченные настройки, недоступный диск: скажет сам запуск
             return []
 
@@ -483,24 +488,19 @@ class Api:
             self._live_start()
         return {**self._rec.state(), "live": self._live_on, "live_error": live_err}
 
-    def rec_stop(self, to_queue: bool) -> dict:
-        """Сохранить запись; to_queue – сразу поставить в очередь."""
+    def rec_stop(self, speakers: bool) -> dict:
+        """Сохранить запись и сразу распознать: первой в очереди, со своей настройкой «Спикеры».
+        Текст на ходу к этому времени записан в .live.json: очередь возьмёт его, а не распознает заново."""
         try:
             path = self._rec.stop()
         except Exception as e:  # noqa: BLE001
             return {"error": str(e) or type(e).__name__}
         finally:
             self._live_stop()
-        if to_queue:
-            self.add_paths([str(path)])
-        draft = live.draft_path(path)
-        return {"path": str(path), "queued": bool(to_queue), "draft": str(draft) if draft.exists() else ""}
-
-    def open_draft(self, path: str) -> str:
-        p = Path(path)
-        if not p.name.endswith(live.SUFFIX) or not p.exists():
-            return "Текста нет"
-        return _open(p)
+        added = self._queue.add_report([str(path)], first=True, speakers=bool(speakers))["added"]
+        msg = self.start() if added and not self._worker.busy else ""  # модель не скачана – скажет
+        self._emit({"type": "queue", "message": ""})
+        return {"path": str(path), "id": added[0].id if added else "", "message": msg}
 
     # ---------------------------------------------------------------- текст на ходу
     def live_set(self, on: bool) -> dict:

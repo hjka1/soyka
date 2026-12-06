@@ -87,6 +87,7 @@ function render() {
   for (const it of items) list.appendChild(itemEl(it));
   fitStatus(list);
   syncPlayer();
+  renderRecJob();
   if (snap.settings_error && snap.settings_error !== shownSettingsError) toast(shownSettingsError = snap.settings_error);
 }
 
@@ -100,13 +101,14 @@ function fitStatus(list = $("qlist")) {   // плашки – в один ряд
   list.style.setProperty("--status-w", Math.max(200, ...natural(".badges", 4)) + "px");
   list.style.setProperty("--acts-w", Math.max(32, ...natural(".acts", 5)) + "px");   // кнопки – сколько их есть
 }
-function editable(it) { return snap.options.speakers && ["queued", "paused", "error"].includes(it.state); }
+function speakersOf(it) { return it.speakers === null || it.speakers === undefined ? snap.options.speakers : it.speakers; }
+function editable(it) { return speakersOf(it) && ["queued", "paused", "error"].includes(it.state); }
 
 function itemEl(it) {
   const el = document.createElement("div");
   el.className = `item ${it.state === "running" ? "running" : it.state}`;
   el.dataset.id = it.id;
-  const roles = snap.options.speakers, can = editable(it);
+  const roles = speakersOf(it), can = editable(it);
   const opts = [`<option value="-1" ${it.clusters === -1 ? "selected" : ""}>Авто</option>`, ...Array.from({length: 10}, (_, i) => i + 1).map(n =>
     `<option value="${n}" ${it.clusters === n ? "selected" : ""} ${n < it.people.length ? "disabled" : ""}>${n}${n === 1 ? " – один" : ""}</option>`)].join("");
   const fresh = it.clusters > 0 ? it.clusters - it.people.length : 0;
@@ -179,6 +181,7 @@ function renderRunning() {   // только ячейка записи в раб
   const cell = document.querySelector(`.item[data-id="${snap.running}"] [data-status]`);
   if (it && cell) cell.innerHTML = runningHtml(it);
   renderNow();
+  renderRecJob();
 }
 
 function actsHtml(it) {
@@ -372,7 +375,7 @@ function personDrop(el, it) {
     e.preventDefault(); e.stopPropagation();
     const name = dragPerson;
     dragPerson = null;
-    if (!snap.options.speakers) toast("Включите «Спикеры»");
+    if (!speakersOf(it)) toast("Включите «Спикеры»");
     else if (it.state === "done") toast("Запись уже готова – участников меняют на странице правок");
     else toast(await api.add_person(it.id, name));
     refresh();
@@ -515,8 +518,30 @@ $("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 &&
 
 // ---------------------------------------------------------------- диктофон
 let rec = {recording: false, on: {mic: true, sys: true}, levels: {}, missing: {}, available: {}}, recTimer = null, recBusy = false;
-$("autoQueue").checked = localStorage.getItem("sayso-rec-queue") !== "0";
-$("autoQueue").onchange = () => localStorage.setItem("sayso-rec-queue", $("autoQueue").checked ? "1" : "0");
+let recJob = "";   // id сохранённой записи в очереди: её распознавание видно и здесь
+$("recSpeakers").checked = localStorage.getItem("sayso-rec-speakers") !== "0";
+$("recSpeakers").onchange = () => localStorage.setItem("sayso-rec-speakers", $("recSpeakers").checked ? "1" : "0");
+function renderRecJob() {
+  const el = $("recJob"), it = recJob && snap ? snap.items.find(x => x.id === recJob) : null;
+  let html = "";
+  if (it && it.state === "running") {
+    const l = live[it.id], name = l && l.stages[l.index];
+    html = name ? `${esc(name)}… ${Math.round(Math.min(l.frac, 1) * 100)}%` : "Распознаётся…";
+  } else if (it && it.state === "done") {
+    html = "Готово" + (it.page ? ` · <button class="link" data-rj="page">Правки</button>` : "")
+      + ` · <button class="link" data-rj="text">Текст</button>`;
+  } else if (it && it.state === "error") {
+    html = `Ошибка: ${esc(it.error)} · <button class="link" data-rj="retry">Повторить</button>`;
+  } else if (it && it.state === "paused") html = "Остановлено";
+  else if (it && it.state === "queued") html = snap.paused ? "В очереди, очередь на паузе" : "В очереди";
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+}
+$("recJob").onclick = async e => {
+  const b = e.target.closest("[data-rj]"), it = b && snap.items.find(x => x.id === recJob);
+  if (!it) return;
+  if (b.dataset.rj === "retry") { await api.retry(it.id); if (!snap.busy) toast(await api.start()); refresh(); }
+  else act(it, b.dataset.rj);
+};
 const meterWidth = peak => peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60)) * 100 : 0;   // -60..0 дБ
 function renderRec() {
   const can = s => !rec.available[s] && !rec.missing[s];
@@ -557,22 +582,22 @@ $("recBtn").onclick = async () => {
       const r = await api.rec_start();   // с текстом на ходу ждёт загрузки модели
       if (r.error) return toast(r.error);
       rec = {...r, available: rec.available};
-      $("saved").innerHTML = ""; clearLive();
+      $("saved").innerHTML = ""; recJob = ""; renderRecJob(); clearLive();
       if (r.live_error) liveOff(r.live_error + ". Запись идёт без текста на ходу");
       const lost = Object.values(rec.missing);
       if (lost.length) toast("Пишется без: " + lost.join("; "));
       recTimer = setInterval(pollRec, 100);
     } else {
       clearInterval(recTimer); recTimer = null;
-      const r = await api.rec_stop($("autoQueue").checked);
+      const r = await api.rec_stop($("recSpeakers").checked);
       if (r.error) toast(r.error);
       else {
-        $("saved").innerHTML = `Сохранено в <span class="path" title="${esc(r.path)}">${esc(r.path)}</span> <button class="link" id="openSaved">Показать в папке</button>`
-          + (r.draft ? ` · <button class="link" id="openDraft">Открыть текст</button>` : "");
+        $("saved").innerHTML = `Сохранено в <span class="path" title="${esc(r.path)}">${esc(r.path)}</span> <button class="link" id="openSaved">Показать в папке</button>`;
         $("openSaved").onclick = async () => toast(await api.reveal(r.path));
-        if (r.draft) $("openDraft").onclick = async () => toast(await api.open_draft(r.draft));
         dropDrafts();
-        if (r.queued) refresh();
+        recJob = r.id;
+        toast(r.message);
+        refresh();
       }
       await loadRec();
     }

@@ -285,3 +285,37 @@ def test_me_first_run_skip_rename_with_voice_and_queue(api, monkeypatch):
         assert "стоит" in a.set_me("Михаил")["error"] and a.me()["name"] == "Миша"
     finally:
         a._worker.files.release()
+
+
+def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monkeypatch):
+    a, tmp = api
+    a._downloading, a._dl_lock = "", app.threading.Lock()
+    a._live, a._live_paused_queue, a._live_on = None, False, False
+    a._live_lock = app.threading.Lock()
+    a._emit = lambda e: None
+    a._queue.set_options(speakers=False)
+    a.add_paths([str(tmp / "a.m4a")])
+    new = tmp / "rec.m4a"
+    new.write_bytes(b"y")
+
+    class Rec:
+        def stop(self):
+            return new
+
+        def set_tap(self, fn):
+            pass
+    a._rec = Rec()
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: key != "roles")
+    r = a.rec_stop(True)
+    first = a._queue.items[0]
+    assert first.path == str(new.resolve()) and first.speakers is True and r["id"] == first.id
+    assert "разметки голоса" in r["message"]  # «Спикеры» своей записи требуют моделей разметки
+    monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: True)
+    started = []
+    monkeypatch.setattr(a._worker, "start", lambda: started.append(1) or True)
+    new2 = tmp / "rec2.m4a"
+    new2.write_bytes(b"z")
+    a._rec.stop = lambda: new2
+    r = a.rec_stop(False)
+    assert r["message"] == "" and started and a._queue.items[0].speakers is False

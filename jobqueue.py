@@ -132,9 +132,10 @@ class Queue:
         """Добавить в конец; то, что уже в очереди, второй раз не добавляется."""
         return self.add_report(paths)["added"]
 
-    def add_report(self, paths: list[str | Path]) -> dict:
+    def add_report(self, paths: list[str | Path], first: bool = False, speakers: bool | None = None) -> dict:
         """{"added": [Item], "duplicates": [имя], "unsupported": [имя], "missing": [имя]}: что добавлено, что уже
-        было в очереди, что не запись, чего нет на диске. Не записи внутри перетащенной папки не в счёт – папки с документами обычны."""
+        было в очереди, что не запись, чего нет на диске. Не записи внутри перетащенной папки не в счёт – папки с документами обычны.
+        first – в начало очереди (запись диктофона: сразу после той, что в работе); speakers – своя настройка «Спикеры»."""
         out: dict = {"added": [], "duplicates": [], "unsupported": [], "missing": []}
         files = []
         for p in map(Path, paths):
@@ -151,9 +152,9 @@ class Queue:
                 if any(_same(p, Path(i.path)) for i in self.items):
                     out["duplicates"].append(p.name)
                     continue
-            item = Item(str(p.resolve()), duration=self.probe(p))
+            item = Item(str(p.resolve()), duration=self.probe(p), speakers=speakers)
             with self.lock:
-                self.items.append(item)
+                self.items.insert(len(out["added"]), item) if first else self.items.append(item)
             out["added"].append(item)
         self.save()
         return out
