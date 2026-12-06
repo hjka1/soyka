@@ -31,6 +31,7 @@ import audio
 SR = 48000
 BLOCK = SR // 10  # 100 мс
 SOURCES = ("mic", "sys")
+HEARD = 0.01  # пик (−40 дБ): источник действительно звучал, а не только был включён
 LAG = 1.0  # с: звук компьютера, отставший от часов записи больше этого, дополняется тишиной
 EXT = ".m4a"
 
@@ -49,7 +50,7 @@ class Track:
         self.tap: Callable[[str, np.ndarray, int], None] | None = None  # копия куска: (источник, звук, где)
         self.file = sf.SoundFile(str(path), "w", samplerate=SR, channels=1, subtype="PCM_16")
         self.on = True
-        self.used = False  # источник был включён хоть раз: его дорожка не пустая
+        self.peak = 0.0  # самый громкий звук, пока источник включён: звучал ли он вообще
         self.written = 0
         self.level = 0.0  # пик последнего куска, 0..1 (для индикатора)
         self.lock = threading.Lock()
@@ -65,7 +66,8 @@ class Track:
             if behind > 0 and (self.written == 0 or (self.fill_gaps and behind > LAG * SR)):
                 self._write(np.zeros(behind, dtype=np.float32))
             chunk = mono if self.on else np.zeros_like(mono)
-            self.used = self.used or self.on
+            if self.on and len(chunk):
+                self.peak = max(self.peak, float(np.abs(chunk).max()))
             self.level = float(np.abs(chunk).max()) if len(chunk) else 0.0
             self._write(chunk)
 
@@ -269,7 +271,9 @@ class Recorder:
             t.pad_to(frames)
             t.close()
         parts = [t.path for t in tracks.values()]
-        both = len(tracks) == len(SOURCES) and all(t.used for t in tracks.values())
+        # отдельные дорожки – только если звучали оба: запись в переговорке с молчащими динамиками
+        # обычная, иначе всех в комнате подписало бы пользователем
+        both = len(tracks) == len(SOURCES) and all(t.peak > HEARD for t in tracks.values())
         try:
             audio.mix(parts, path, names=list(tracks) if both else None)
         except audio.AudioError as e:  # дорожки остаются рядом – записанное не пропало

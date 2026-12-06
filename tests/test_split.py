@@ -72,3 +72,18 @@ def test_their_word_without_their_segment_never_goes_to_user(monkeypatch):
                                                               {"start": 0.0, "end": 0.0, "spk": 1}])
     segs, me, labeled = speakers.split_segments(words, mic, sys_, SR, clusters=-1, threshold=0.9, threads=1)
     assert [w["spk"] == me for w in labeled] == [False, False, True]
+
+
+def test_silent_speakers_are_not_a_two_source_recording():
+    assert speakers.has_speech(noise(0.3, 5), SR)
+    assert not speakers.has_speech(np.concatenate([noise(0.0005, 60), noise(0.3, 1)]), SR)  # один «дзынь»
+
+
+def test_users_voice_learns_only_similar_and_not_repeats(tmp_path, monkeypatch):
+    monkeypatch.setattr(speakers.places, "voices", lambda: tmp_path)
+    a = np.array([1.0, 0, 0, 0], dtype=np.float32)
+    assert speakers.learn_voice("Миша", a) == "образцов 1"
+    assert speakers.learn_voice("Миша", a) == "такой образец уже есть"
+    near = np.array([0.9, 0.43, 0, 0], dtype=np.float32)
+    assert speakers.learn_voice("Миша", near) == "образцов 2"
+    assert "не похож" in speakers.learn_voice("Миша", np.array([0, 0, 1.0, 0], dtype=np.float32))

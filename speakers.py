@@ -163,6 +163,22 @@ def rename_profile(old: str, new: str) -> None:
     src.rename(dst)
 
 
+SAME_PERSON = 0.55  # ниже этого новый голос под старым именем считаем ошибкой и не сохраняем
+REPEAT = 0.98  # выше – тот же образец ещё раз (запись распознали заново): не копить одинаковые
+
+
+def learn_voice(name: str, emb: np.ndarray) -> str:
+    """Пополнить профиль голоса образцом, если он похож на прежние и не повтор. -> что сделано."""
+    old = load_profiles().get(name)
+    if old is not None:
+        score = float((old @ emb).max())
+        if score < SAME_PERSON:
+            return f"не похож на сохранённый (сходство {score:.2f}), не записан"
+        if score > REPEAT:
+            return "такой образец уже есть"
+    return f"образцов {save_profile(name, emb)}"
+
+
 def save_profile(name: str, emb: np.ndarray, keep: int = 8) -> int:
     places.voices().mkdir(parents=True, exist_ok=True)
     p = places.voices() / f"{name}.npy"
@@ -291,6 +307,12 @@ def _rms(x: np.ndarray, sr: int) -> np.ndarray:
     n = int(FRAME * sr)
     k = len(x) // n
     return np.sqrt(np.mean(x[: k * n].reshape(k, n) ** 2, axis=1)) if k else np.zeros(0)
+
+
+def has_speech(x: np.ndarray, sr: int, min_sec: float = 3.0) -> bool:
+    """В дорожке есть заметный звук (громче −46 дБ) хотя бы min_sec секунд: звук компьютера не молчал
+    всю запись. У звука компьютера своего шума нет, поэтому порог – один для всех."""
+    return float((_rms(x, sr) > 0.005).sum()) * FRAME >= min_sec
 
 
 def mic_words(words: list[dict], mic: np.ndarray, sys_: np.ndarray, sr: int) -> list[bool]:
@@ -563,6 +585,9 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     if split:
         mic, _ = sf.read(str(split[0]), dtype="float32")
         voice, _ = sf.read(str(split[1]), dtype="float32")
+        if not has_speech(voice, sr):  # динамики молчали (встреча в комнате): обычная разметка голосов
+            split, voice = None, samples
+    if split:
         segs, me_id, labeled = split_segments(words, mic, voice, sr, clusters, threshold, threads, progress, models_dir)
     elif clusters == 1:  # один человек: размечать голоса незачем, речь – его (отрезки по словам, без тишины)
         segs = [{"start": t["start"], "end": t["end"], "spk": 0} for t in to_turns([{**w, "spk": 0} for w in words])]

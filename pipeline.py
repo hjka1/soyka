@@ -433,8 +433,8 @@ class Runner:
                                  "names_given": bool(job.names), "text_sec": round(out.text_sec)},
                          progress=prog, stem=res.base, models_dir=self.models_dir, people=job.people,
                          with_prosody=o.prosody, split=split)
-        if split and r.get("me_emb") is not None and _me(named_only=True):
-            speakers.save_profile(split[2], r["me_emb"])  # потом узнавать и по голосу, без микрофона
+        if split and r.get("me_emb") is not None and _me(named_only=True):  # потом узнавать и по голосу
+            prog.note(f"  Голос {split[2]} с микрофона: {speakers.learn_voice(split[2], r['me_emb'])}")
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")

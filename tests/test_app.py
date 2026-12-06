@@ -265,6 +265,8 @@ def test_me_first_run_skip_rename_with_voice_and_queue(api, monkeypatch):
     (tmp / "voices").mkdir()
     np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))
     assert "нельзя" in a.set_me("Миша/Михаил")["error"]
+    assert a.set_me("Анна") == {"confirm": "Голос «Анна» уже сохранён. Это ваш голос?"}  # своего голоса нет
+    assert a.me()["name"] == ""
     people = a.set_me("Михаил")["people"]
     assert people == [{"name": "Михаил", "n": 0, "me": True}, {"name": "Анна", "n": 2, "me": False}]
     np.save(tmp / "voices" / "Михаил.npy", np.ones((3, 4), dtype=np.float32))

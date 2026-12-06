@@ -25,7 +25,7 @@ from errors import SaysoError
 
 MIN_LABELS = 30
 MIN_VOICE_SEC = 3.0
-SAME_PERSON = 0.55  # ниже этого новый голос под старым именем считаем ошибкой и не сохраняем
+SAME_PERSON = sp.SAME_PERSON  # ниже этого новый голос под старым именем считаем ошибкой и не сохраняем
 
 
 def find_json(arg: Path) -> Path:

@@ -42,6 +42,7 @@ window.sayso = {
       case "models": downloading = ""; statusText = ""; renderStatus(); toast(e.text); loadModels(); refresh(); break;
       case "applied": refresh(); break;
       case "live": liveEvent(e); break;
+      case "live_loaded": if (/^Загрузка модели/.test(statusText) && !(snap && snap.busy)) { statusText = ""; renderStatus(); } break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
   },
@@ -548,6 +549,7 @@ $("recBtn").onclick = async () => {
       if (r.error) return toast(r.error);
       rec = {...r, available: rec.available};
       $("saved").innerHTML = ""; clearLive();
+      if (r.live_error) liveOff(r.live_error + ". Запись идёт без текста на ходу");
       const lost = Object.values(rec.missing);
       if (lost.length) toast("Пишется без: " + lost.join("; "));
       recTimer = setInterval(pollRec, 100);
@@ -574,8 +576,10 @@ $("recBtn").onclick = async () => {
 let liveBusy = false;
 async function setLive(on, quiet = false) {
   liveBusy = true; $("liveOn").disabled = true;
-  const r = await api.live_set(on);
-  liveBusy = false; $("liveOn").disabled = false;
+  let r;
+  try { r = await api.live_set(on); }
+  catch (e) { r = {on: false, error: String(e.message || e)}; }
+  finally { liveBusy = false; $("liveOn").disabled = false; }
   $("liveOn").checked = r.on;
   localStorage.setItem("sayso-live", r.on ? "1" : "0");
   setNote($("liveNote"), r.need ? `${esc(r.error)} <button class="link" data-go="${r.need}">Перейти в настройки</button>`
@@ -596,7 +600,7 @@ function lineEl(e, draft) {
   return d;
 }
 function liveEvent(e) {
-  if (e.kind === "error") { setNote($("liveNote"), esc(e.text), true); return; }
+  if (e.kind === "error") { liveOff(e.text); return; }
   const box = $("liveText"), bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
   if (e.kind === "final") {
     const list = $("liveFinals"), el = lineEl(e, false);
@@ -609,6 +613,10 @@ function liveEvent(e) {
   }
   renderLiveMode();
   if (bottom) box.scrollTop = box.scrollHeight;   // прокрутка – только если не листали вверх
+}
+function liveOff(why) {   // текст на ходу выключился сам: модель не загрузилась, сломался, не успевает
+  $("liveOn").checked = false; localStorage.setItem("sayso-live", "0");
+  setNote($("liveNote"), esc(why), true); dropDrafts(); renderLiveMode();
 }
 function clearLive() { $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
 function dropDrafts() { $("liveDrafts").innerHTML = ""; }
@@ -692,8 +700,9 @@ function askMe(first, name = "") {   // first – первый запуск: «�
   $("meName").value = name; $("meErr").textContent = "";
   $("meDlg").hidden = false; $("meName").focus(); $("meName").select();
 }
-async function saveMe(name) {
-  const r = await api.set_me(name);
+async function saveMe(name, sure = false) {
+  const r = await api.set_me(name, sure);
+  if (r.confirm) { if (confirm(r.confirm)) saveMe(name, true); else $("meErr").textContent = "Выберите другое имя"; return; }
   if (r.error) { $("meErr").textContent = r.error; return; }
   $("meDlg").hidden = true; voices = r.people; renderPool(); renderVoices(); refresh();
 }

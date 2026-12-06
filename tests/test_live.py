@@ -149,3 +149,25 @@ def test_tap_failure_does_not_break_recording(tmp_path):
 @pytest.mark.parametrize("sec,expected", [(0, "00:00:00"), (3725.9, "01:02:05")])
 def test_hms(sec, expected):
     assert live.hms(sec) == expected
+
+
+def test_lagging_or_broken_session_stops_taking_audio(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "_Source", FakeSource)
+    monkeypatch.setattr(live, "MAX_BACKLOG", 5)
+    events = []
+    slow = live.Live(lambda x: time.sleep(0.5) or "", Path("vad"), {}, events.append)
+    for i in range(20):
+        slow.feed("mic", np.full(4800, 0.7, dtype=np.float32), i * 4800)
+    assert slow.error == live.LAGGING and [e["kind"] for e in events].count("error") == 1
+    assert slow.q.qsize() <= 7  # дальше звук не копится
+    slow.close()
+
+    events.clear()
+    broken = live.Live(lambda x: 1 / 0, Path("vad"), {}, events.append)
+    broken.feed("mic", np.full(4800, 0.7, dtype=np.float32), 0)
+    broken.feed("mic", np.zeros(4800, dtype=np.float32), 4800)
+    broken.close()
+    assert broken.done and "остановился" in broken.error and events[-1]["kind"] == "error"
+    left = broken.q.qsize()
+    broken.feed("mic", np.zeros(4800, dtype=np.float32), 9600)
+    assert broken.q.qsize() == left

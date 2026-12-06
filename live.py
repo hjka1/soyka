@@ -35,6 +35,8 @@ MIN_PARTIAL = 0.6  # с: черновик – когда речи набрало
 KEEP = 40.0  # с: сколько звука держать на источник (фраза + поля)
 ECHO_SHARE = 0.6  # доля слов фразы микрофона, найденных в звуке компьютера того же времени: эхо
 ECHO_WAIT = 3.0  # с: дольше фраза микрофона не ждёт фразу звука компьютера
+MAX_BACKLOG = 600  # кусков по 100 мс в очереди (~30 с звука двух источников): больше – не успевает
+LAGGING = "Текст на ходу не успевает за записью и выключен, запись продолжается"
 SUFFIX = ".live.txt"
 MODEL = "gigaam-v4-rnnt"  # модель текста на ходу: быстрая, а Whisper на процессоре не успевает
 
@@ -176,18 +178,29 @@ class Live:
         self.finals: list[Phrase] = list(prior or [])
         self.held: list[tuple[Phrase, float]] = []  # фразы микрофона ждут проверки на эхо: (фраза, когда)
         self.error = ""
+        self.done = False  # поток закончил: дальше звук не принимается
         self.thread = threading.Thread(target=self._run, daemon=True)
         self.thread.start()
 
     # ---------------------------------------------------------------- из потока диктофона
     def feed(self, src: str, block: np.ndarray, pos: int) -> None:
-        """Кусок звука 48 кГц; pos – номер его первого отсчёта от начала записи."""
+        """Кусок звука 48 кГц; pos – номер его первого отсчёта от начала записи. Сломался или не
+        успевает – звук не копится (ошибка уходит в окно событием error один раз)."""
+        if self.error or self.done:
+            return
+        if self.q.qsize() > MAX_BACKLOG:
+            self.error = LAGGING
+            self.q.put(None)
+            self.emit({"type": "live", "kind": "error", "text": self.error})
+            return
         self.q.put((src, block, pos))
 
-    def close(self, timeout: float = 30.0) -> list[Phrase]:
-        """Дораспознать начатое, записать черновой текст по порядку; -> закреплённые фразы."""
-        self.q.put(None)
-        self.thread.join(timeout)
+    def close(self) -> list[Phrase]:
+        """Дораспознать начатое (очередь не длиннее MAX_BACKLOG), записать черновой текст по порядку;
+        -> закреплённые фразы. Ждёт поток до конца: модель после этого свободна для следующего сеанса."""
+        if not self.done:
+            self.q.put(None)
+        self.thread.join()
         self._write_all()
         return list(self.finals)
 
@@ -215,8 +228,10 @@ class Live:
                     self._event("partial", s, s.t(s.fed), "")
             self._release(force=True)
         except Exception as e:  # noqa: BLE001 – окно должно узнать, запись при этом не страдает
-            self.error = str(e) or type(e).__name__
+            self.error = f"Текст на ходу остановился: {e or type(e).__name__}"
             self.emit({"type": "live", "kind": "error", "text": self.error})
+        finally:
+            self.done = True
 
     def _take(self, src: str, block: np.ndarray, pos: int) -> None:
         s = self.sources.get(src)

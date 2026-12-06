@@ -209,9 +209,10 @@ class Api:
             return {"name": "", "asked": True}
         return {"name": s.get("me") or "", "asked": "me" in s}
 
-    def set_me(self, name: str) -> dict:
+    def set_me(self, name: str, sure: bool = False) -> dict:
         """Имя «Я». Пустое – «Пропустить» при первом запуске. Смена имени переименовывает и голос,
-        и человека в записях очереди."""
+        и человека в записях очереди. Под этим именем уже есть голос, а своего нет – сначала спросить
+        (confirm): это может быть сам пользователь из прошлых правок, а может – другой человек."""
         name = name.strip()
         old = self._me()
         if not name:
@@ -222,6 +223,10 @@ class Api:
         err = rename.check_name(name).replace("В имени файла", "В имени").replace("файл так назвать", "так назвать")
         if err:
             return {"error": err}
+        mine = old and (places.voices() / f"{old}.npy").exists()
+        theirs = (places.voices() / f"{name}.npy").exists() and name.lower() != old.lower()
+        if theirs and not mine and not sure:
+            return {"confirm": f"Голос «{name}» уже сохранён. Это ваш голос?"}
         if old and old != name:
             files = self._worker.files  # голоса читает распознавание и пишут правки
             if not files.acquire(blocking=False):
@@ -463,10 +468,11 @@ class Api:
         return self._rec.state()
 
     def rec_start(self) -> dict:
+        live_err = ""
         if self._live_on:  # модель – до записи, чтобы первые слова не потерялись
-            err = self._live_ready()
-            if err:
-                return {"error": err}
+            live_err = self._live_ready()
+            if live_err:  # встреча важнее текста на ходу: пишем без него
+                self._live_on = False
         try:
             self._rec_path = self._rec.start(places.recordings())
         except (Exception, SystemExit) as e:  # noqa: BLE001 – кнопка не должна зависнуть
@@ -474,7 +480,7 @@ class Api:
         self._live_finals = []
         if self._live_on:
             self._live_start()
-        return self._rec.state()
+        return {**self._rec.state(), "live": self._live_on, "live_error": live_err}
 
     def rec_stop(self, to_queue: bool) -> dict:
         """Сохранить запись; to_queue – сразу поставить в очередь."""
@@ -531,7 +537,7 @@ class Api:
 
                     self._live_vad = chunks.vad_model(d)
                     self._live_model = live.model_recognizer(d, devices.cpu_threads())
-                    self._emit({"type": "loaded"})  # строка «Загрузка модели…» в окне гаснет
+                    self._emit({"type": "live_loaded"})  # строка «Загрузка модели…» в окне гаснет
                 except (Exception, SystemExit) as e:  # noqa: BLE001 – скажет «Запись» или окно
                     self._live_err = f"Модель для текста на ходу не загрузилась: {e}"
                     self._emit({"type": "live", "kind": "error", "text": self._live_err})
@@ -540,10 +546,17 @@ class Api:
             self._live_loader.start()
 
     def _live_ready(self) -> str:
+        """Дождаться модели; не загрузилась раньше – ещё одна попытка."""
         loader = self._live_loader
+        if not self._live_model and (loader is None or not loader.is_alive()):
+            try:
+                self._live_load(places.models())
+            except SaysoError as e:
+                return str(e)
+            loader = self._live_loader
         if loader:
             loader.join(120)
-        return "" if self._live_model else self._live_err or "Модель для текста на ходу ещё загружается"
+        return "" if self._live_model else self._live_err or "Модель для текста на ходу не успела загрузиться"
 
     def _live_start(self) -> None:
         with self._live_lock:
@@ -551,11 +564,17 @@ class Api:
                 return
             me = self._me() or "Я"
             both = not self._rec.state()["missing"]  # открылись оба источника: подписывать, кто говорит
-            self._live = live.Live(self._live_model, self._live_vad, {"mic": me, "sys": "Собеседники"}, self._emit,
+
+            def emit(e: dict) -> None:
+                self._emit(e)
+                if e.get("kind") == "error":  # сеанс сломался или не успевает: отцепить, очередь продолжить
+                    self._live_on = False
+                    threading.Thread(target=self._live_stop, daemon=True).start()
+
+            self._live = live.Live(self._live_model, self._live_vad, {"mic": me, "sys": "Собеседники"}, emit,
                                    live.draft_path(self._rec_path), labels=both, prior=self._live_finals)
             self._rec.set_tap(self._live.feed)
-            snap = self._worker.snapshot()
-            if self._worker.busy and not snap["paused"]:  # распознавание очереди отнимало бы процессор
+            if self._worker.busy and not self._worker.paused:  # распознавание очереди отнимало бы процессор
                 self._worker.pause()
                 self._live_paused_queue = True
                 self._emit({"type": "queue", "message": "Очередь на паузе, пока идёт текст на ходу"})

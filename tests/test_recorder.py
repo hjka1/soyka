@@ -124,7 +124,17 @@ def test_both_sources_heard_keep_their_own_tracks(tmp_path, monkeypatch):
     r.set_source("sys", False)  # звук компьютера выключен всю запись: его дорожка пустая, хранить незачем
     r.start(tmp_path)
     r.stop()
-    assert calls == [["mic", "sys"], None]
+    r.set_source("sys", True)
+    monkeypatch.setattr(recorder, "_System", lambda track: Silent(track))  # включён, но молчал: встреча в комнате
+    r.start(tmp_path)
+    r.stop()
+    assert calls == [["mic", "sys"], None, None]
+
+
+class Silent(FakeInput):
+    def __init__(self, track):
+        self.track = track
+        track.put(np.zeros(SR // 10, dtype=np.float32))
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="нет ffmpeg")
