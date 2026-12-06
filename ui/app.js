@@ -528,7 +528,12 @@ function renderThreads() {   // авто – сколько выбрал бы с
   $("threads").innerHTML = `<option value="0">Авто – ${info.cpu_threads}</option>` +
     n.sort((a, b) => a - b).map(v => `<option value="${v}">${v}</option>`).join("");
   if (snap) $("threads").value = String(snap.options.threads);
-  threadsNote();
+  threadsNote(); threadsTip();
+}
+function threadsTip() {   // подсказка – под свой процессор: с энергоэффективными ядрами или без
+  const h = document.querySelector('[data-tip^="tip-threads"]');
+  h.dataset.tip = info.cpu_hybrid ? "tip-threads" : "tip-threads-plain";
+  h.setAttribute("aria-describedby", h.dataset.tip);
 }
 function threadsNote() {
   const more = info && info.cpu_hybrid && +$("threads").value > info.cpu_threads;   // auto = потоки производительных ядер
