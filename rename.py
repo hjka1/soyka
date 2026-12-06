@@ -122,7 +122,9 @@ def plan(recording: Path, new_name: str) -> Plan:
     final_dir = folder.with_name(new_stem) if own else folder
     inner = folder / new_name  # запись внутри папки до переименования самой папки
     new_rec = final_dir / new_name
-    shared = _recordings(folder, old_stem, but=recording)  # рядом запись с тем же именем: чьи результаты – не понять
+    if len(str(new_rec)) > MAX_PATH:  # до exists(): на Linux слишком длинное имя роняет и её
+        raise RenameError(f"Слишком длинное имя для этой папки: «{new_rec.name}» не поместится в путь Windows")
+    shared =_recordings(folder, old_stem, but=recording)  # рядом запись с тем же именем: чьи результаты – не понять
     if own and shared:
         raise RenameError(f"В папке записи есть ещё «{shared[0].name}»: переименуйте вручную")
     other = _recordings(folder, new_stem, but=recording)
