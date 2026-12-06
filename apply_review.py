@@ -60,7 +60,12 @@ def rebuild(data: dict, base: Path, log=print) -> list[dict]:
     return turns
 
 
-def update_voices(data: dict, media: Path, threads: int, log=print) -> None:
+def update_voices(data: dict, media: Path, threads: int, log=print, same: frozenset = frozenset(),
+                  ask: bool = False) -> list[dict]:
+    """Пополнить профили голосов людей с настоящими именами. Голос не похож на сохранённый под тем же
+    именем – другой человек с тем же именем или ошибка разметки: такой образец не записывается, кроме
+    имён из same (оператор подтвердил: тот же человек). ask – при таких голосах не записывать ничего
+    и вернуть их [{"name", "score"}]: окно спросит, кто это."""
     names = [s["name"].strip() for s in data["speakers"]]
     spans: dict[int, list] = {}
     for tr in data["turns"]:
@@ -70,29 +75,32 @@ def update_voices(data: dict, media: Path, threads: int, log=print) -> None:
             and sum(b - a for a, b in v) >= MIN_VOICE_SEC}
     if not todo:
         log("Голоса: настоящих имён нет, профили не обновлены (имена задаются в карточках сверху страницы)")
-        return
+        return []
     if not media.exists():
         log(f"Голоса: запись {media} не найдена, профили не обновлены")
-        return
+        return []
     samples, sr = audio.read(media)
     ext = sp.extractor(threads)
     old = sp.load_profiles()
-    for k, v in todo.items():
-        e = sp.span_embedding(ext, samples, sr, v)
-        if e is None:
-            continue
+    got = {k: e for k, v in todo.items() if (e := sp.span_embedding(ext, samples, sr, v)) is not None}
+    score = {k: float((old[names[k]] @ e).max()) for k, e in got.items() if names[k] in old}
+    unlike = [{"name": names[k], "score": round(s, 2)} for k, s in score.items()
+              if s < SAME_PERSON and names[k] not in same]
+    if unlike and ask:
+        log("Голоса не записаны: " + ", ".join(f"{u['name']} не похож на сохранённый голос" for u in unlike))
+        return unlike
+    for k, e in got.items():
         name = names[k]
-        if name in old:
-            score = float((old[name] @ e).max())
-            if score < SAME_PERSON:
-                log(f"Голоса: {name}: новый голос не похож на сохранённый (косинус {score:.2f}), "
-                      f"не записан. Другой человек с тем же именем? Удали voices/{name}.npy, если профиль устарел")
-                continue
-            n = sp.save_profile(name, e)
-            log(f"Голоса: {name}: добавлен образец (сходство со старыми {score:.2f}), всего {n}")
-        else:
+        if k not in score:
             sp.save_profile(name, e)
-            log(f"Голоса: {name}: новый профиль, {sum(b - a for a, b in v):.0f} с речи")
+            log(f"Голоса: {name}: новый профиль, {sum(b - a for a, b in todo[k]):.0f} с речи")
+        elif score[k] < SAME_PERSON and name not in same:
+            log(f"Голоса: {name}: новый голос не похож на сохранённый (косинус {score[k]:.2f}), "
+                f"не записан. Другой человек с тем же именем? Удали voices/{name}.npy, если профиль устарел")
+        else:
+            n = sp.save_profile(name, e)
+            log(f"Голоса: {name}: добавлен образец (сходство со старыми {score[k]:.2f}), всего {n}")
+    return unlike
 
 
 def update_contours(data: dict, key: str, log=print) -> None:
@@ -143,8 +151,10 @@ def main() -> int:
     return 0
 
 
-def apply(js: Path, threads: int = 8, voices: bool = True, log=print) -> None:
-    """Всё по одному .review.json: пересборка файлов, голоса, контуры. log – куда писать (окно: в страницу)."""
+def apply(js: Path, threads: int = 8, voices: bool = True, log=print, same: frozenset = frozenset(),
+          ask: bool = False) -> list[dict]:
+    """Всё по одному .review.json: пересборка файлов, голоса, контуры. log – куда писать (окно: в страницу).
+    same и ask – как у update_voices; -> голоса, не похожие на сохранённые под тем же именем."""
     if results.parse(js) is None:
         raise SaysoError(f"{js.name}: в имени нет модели (встреча.<модель>.review.json). Это правки старой версии: "
                          f"переименуйте старые результаты Whisper – venv\\Scripts\\python.exe rename_whisper_results.py "
@@ -154,9 +164,18 @@ def apply(js: Path, threads: int = 8, voices: bool = True, log=print) -> None:
     media = js.with_name(data.get("media") or "")
     log(f"Правки: {js.name}, сохранены {data.get('saved', '?')}, правок на странице {data.get('edits', '?')}")
     rebuild(data, base, log)
-    if voices:
-        update_voices(data, media, threads, log)
+    unlike = update_voices(data, media, threads, log, same, ask) if voices else []
     update_contours(data, results.recording_stem(js, data), log)
+    return unlike
+
+
+def rename_speaker(js: Path, old: str, new: str) -> None:
+    """Другой человек с тем же именем: у всех говорящих с именем old в правках – имя new."""
+    data = json.loads(js.read_text(encoding="utf-8"))
+    for s in data["speakers"]:
+        if s["name"].strip() == old:
+            s["name"] = new
+    js.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":

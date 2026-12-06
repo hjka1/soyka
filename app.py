@@ -685,7 +685,30 @@ class Review:
         threading.Thread(target=self._apply, args=(target,)).start()
         return {"ok": True, "text": "Сохранено, применяю правки…"}
 
-    def _apply(self, js: Path) -> None:
+    def namesakes(self, answers: dict) -> dict:
+        """Ответ окна «кто это» на непохожие голоса: {имя: ""} – тот же человек (образец записать),
+        {имя: "новое имя"} – другой человек, в правках он получает новое имя. Потом правки применяются снова."""
+        js = self._base.with_name(self._base.name + REVIEW)
+        same = set()
+        for old, new in answers.items():
+            new = (new or "").strip()
+            if not new:
+                same.add(old)
+                continue
+            if new == old:
+                return {"ok": False, "text": f"Укажите имя, отличное от «{old}»"}
+            if rename.BAD_CHARS.search(new):  # имя станет файлом голоса voices/<имя>.npy
+                return {"ok": False, "text": r'В имени нельзя \ / : * ? " < > |'}
+        try:
+            for old, new in answers.items():
+                if (new or "").strip():
+                    apply_review.rename_speaker(js, old, new.strip())
+        except (OSError, ValueError, KeyError) as e:
+            return {"ok": False, "text": f"Не сохранилось: {e}"}
+        threading.Thread(target=self._apply, args=(js, frozenset(same))).start()
+        return {"ok": True, "text": "Применяю правки…"}
+
+    def _apply(self, js: Path, same: frozenset = frozenset()) -> None:
         def log(line: str) -> None:
             print(line)
             self._status(line)
@@ -699,15 +722,27 @@ class Review:
             if not threads:
                 from asr.devices import cpu_threads
                 threads = cpu_threads()
-            apply_review.apply(js, threads, log=log)
+            unlike = apply_review.apply(js, threads, log=log, same=same, ask=True)
         except (Exception, SystemExit) as e:  # noqa: BLE001 – страница должна узнать о любой ошибке
             self._status(f"Правки сохранены, но не применились: {e}", done=False)
             return
         finally:
             files.release()
+        if unlike:  # голоса не записаны, пока оператор не скажет, кто это
+            self._status("Сохранено. Голоса не записаны: уточните, кто это", done=False)
+            self._js("askNamesakes", unlike)
+            return
         self._status(f"Сохранено и применено {time.strftime('%H:%M')}", done=True)
         self._app._emit({"type": "people"})
         self._app._emit({"type": "applied"})
+
+    def _js(self, fn: str, arg) -> None:
+        if self._window is None:
+            return
+        try:
+            self._window.evaluate_js(f"window.{fn} && {fn}({json.dumps(arg, ensure_ascii=False)})")
+        except Exception:  # noqa: BLE001 – окно правок закрыли
+            pass
 
     def _status(self, text: str, done: bool | None = None) -> None:
         w = self._window
@@ -720,7 +755,7 @@ class Review:
             pass
 
 
-HOOK = "appliedStatus"  # есть в странице из нынешнего review_template.html
+HOOK = "askNamesakes"  # есть в странице из нынешнего review_template.html
 
 
 def _with_hook(page: Path) -> None:

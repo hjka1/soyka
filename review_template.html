@@ -41,6 +41,17 @@ select.fixed{border-color:var(--warn)}
 .ops button{padding:2px 7px}
 #filepick{display:none}
 .banner{background:#2a2212;border:1px solid var(--warn);border-radius:6px;padding:6px 10px;margin:8px 0;font-size:13px}
+.modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
+.modal[hidden]{display:none}
+.mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;width:440px;max-width:92vw}
+.mbox h2{font-size:16px;margin:0 0 10px}
+.ns{border-top:1px solid var(--line);padding:10px 0}
+.ns .q{margin-bottom:8px}
+.ns .ch{display:flex;gap:8px;flex-wrap:wrap}
+.ns button.on{border-color:var(--acc);color:var(--acc)}
+.ns input{margin-top:8px;width:100%;background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:5px 8px;font:inherit}
+.mbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
+.merr{color:var(--bad);font-size:13px;min-height:18px}
 kbd{background:#0f1115;border:1px solid var(--line);border-radius:3px;padding:0 4px;font-size:12px}
 </style>
 </head>
@@ -59,6 +70,14 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:3px;padding:0 
   </div>
   <audio id="au" preload="metadata"></audio>
 </header>
+<div class="modal" id="nsDlg" hidden>
+  <div class="mbox">
+    <h2>Кто это?</h2>
+    <div id="nsList"></div>
+    <div class="merr" id="nsErr"></div>
+    <div class="mbtns"><button id="nsLater">Позже</button><button class="primary" id="nsOk">Готово</button></div>
+  </div>
+</div>
 <main>
   <div id="banner"></div>
   <div id="speakers"></div>
@@ -265,6 +284,46 @@ document.getElementById("reset").onclick = () => {
   if (!confirm("Убрать все правки и вернуть исходную расшифровку?")) return;
   localStorage.removeItem(KEY); data = clone(EMBEDDED); edits = 0; cur = -1;
   document.getElementById("banner").innerHTML = ""; setStatus(""); renderAll();
+};
+
+// голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
+function askNamesakes(list){
+  const box = document.getElementById("nsList");
+  box.innerHTML = "";
+  list.forEach(u => {
+    const d = document.createElement("div");
+    d.className = "ns"; d.dataset.name = u.name;
+    d.innerHTML = `<div class="q">Голос «<b></b>» не похож на сохранённый голос с этим именем</div>
+      <div class="ch"><button data-a="same">Тот же человек</button><button data-a="other">Другой человек</button></div>
+      <input type="text" hidden maxlength="200" spellcheck="false">`;
+    d.querySelector("b").textContent = u.name;
+    const inp = d.querySelector("input");
+    d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
+      d.querySelectorAll("[data-a]").forEach(x => x.classList.toggle("on", x === b));
+      d.dataset.a = b.dataset.a;
+      inp.hidden = b.dataset.a !== "other";
+      if (!inp.hidden) { if (!inp.value) inp.value = u.name + " "; inp.focus(); }
+    });
+    box.appendChild(d);
+  });
+  document.getElementById("nsErr").textContent = "";
+  document.getElementById("nsDlg").hidden = false;
+}
+document.getElementById("nsLater").onclick = () => { document.getElementById("nsDlg").hidden = true; };
+document.getElementById("nsOk").onclick = async () => {
+  const answers = {}, err = document.getElementById("nsErr");
+  for (const d of document.querySelectorAll("#nsList .ns")) {
+    if (!d.dataset.a) { err.textContent = `«${d.dataset.name}»: тот же человек или другой?`; return; }
+    const v = d.dataset.a === "other" ? d.querySelector("input").value.trim() : "";
+    if (d.dataset.a === "other" && (!v || v === d.dataset.name)) { err.textContent = `Другое имя для «${d.dataset.name}»`; return; }
+    answers[d.dataset.name] = v;
+  }
+  const r = await window.pywebview.api.namesakes(answers);
+  if (!r.ok) { err.textContent = r.text; return; }
+  data.speakers.forEach(s => { if (answers[s.name]) s.name = answers[s.name]; });   // страница – с новыми именами
+  persist(); renderAll();
+  document.getElementById("nsDlg").hidden = true;
+  setStatus(r.text);
 };
 
 window.addEventListener("pywebviewready", () => {

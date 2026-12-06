@@ -106,7 +106,7 @@ def test_gpu_titles_by_vendor():
 
 def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch):
     applied = []
-    monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log: applied.append(js))
+    monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log, **k: applied.append(js) or [])
     host = app.Api.__new__(app.Api)
     host._window = None
     host._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
@@ -130,7 +130,7 @@ def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
     host._queue.set_options(threads=2)
     host._worker = jobqueue.Worker(host._queue)
     order, statuses = [], []
-    monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log: order.append("apply"))
+    monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log, **k: order.append("apply") or [])
     r = app.Review(host, tmp_path / "a.gigaam-v4-rnnt.review.html")
     r._status = lambda text, done=None: statuses.append(text)
     host._worker.files.acquire()  # идёт распознавание
@@ -319,3 +319,60 @@ def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monke
     a._rec.stop = lambda: new2
     r = a.rec_stop(False)
     assert r["message"] == "" and started and a._queue.items[0].speakers is False
+
+
+def test_unlike_voice_under_known_name_is_asked_not_saved(tmp_path, monkeypatch):
+    import numpy as np
+
+    sp = app.apply_review.sp
+    media = tmp_path / "a.m4a"
+    media.write_bytes(b"x")
+    data = {"speakers": [{"name": "Анна"}, {"name": "Борис"}, {"name": "Спикер 3"}],
+            "turns": [{"spk": k, "words": [{"s": 0.0, "e": 5.0}]} for k in range(3)]}
+    old = {"Анна": np.array([[1.0, 0.0]]), "Борис": np.array([[0.0, 1.0]])}
+    voice = {0: np.array([0.0, 1.0]), 1: np.array([0.0, 1.0]), 2: np.array([1.0, 0.0])}  # «Анна» звучит как Борис
+    saved = []
+    monkeypatch.setattr(app.apply_review.audio, "read", lambda p: (np.zeros(10), 16000))
+    monkeypatch.setattr(sp, "extractor", lambda threads: None)
+    monkeypatch.setattr(sp, "load_profiles", lambda: old)
+    calls = iter([0, 1, 0, 1, 0, 1])
+    monkeypatch.setattr(sp, "span_embedding", lambda ext, x, sr, v: voice[next(calls)])
+    monkeypatch.setattr(sp, "save_profile", lambda name, e: saved.append(name) or 1)
+    unlike = app.apply_review.update_voices(data, media, 2, log=lambda s: None, ask=True)
+    assert [u["name"] for u in unlike] == ["Анна"] and saved == []  # ничего не записано, пока не ответят
+    app.apply_review.update_voices(data, media, 2, log=lambda s: None)
+    assert saved == ["Борис"]  # без вопроса – как раньше: непохожий пропущен
+    saved.clear()
+    app.apply_review.update_voices(data, media, 2, log=lambda s: None, same=frozenset({"Анна"}), ask=True)
+    assert saved == ["Анна", "Борис"]  # оператор сказал «тот же человек»
+
+
+def test_namesakes_answer_renames_other_person_and_reapplies(tmp_path):
+    host = app.Api.__new__(app.Api)
+    r = app.Review(host, tmp_path / "a.gigaam-v4-rnnt.review.html")
+    js = tmp_path / "a.gigaam-v4-rnnt.review.json"
+    js.write_text(app.json.dumps({"speakers": [{"name": "Анна"}, {"name": "Борис "}]}), encoding="utf-8")
+    runs = []
+    r._apply = lambda js, same=frozenset(): runs.append(same)
+    assert not r.namesakes({"Анна": "Анна"})["ok"]  # то же имя
+    assert not r.namesakes({"Анна": "Анна/К"})["ok"]  # имя файла голоса
+    assert runs == []
+    assert r.namesakes({"Анна": "Анна К.", "Борис": ""})["ok"]
+    app.threading.Event().wait(0.2)
+    names = [s["name"] for s in app.json.loads(js.read_text(encoding="utf-8"))["speakers"]]
+    assert names == ["Анна К.", "Борис "] and runs == [frozenset({"Борис"})]
+
+
+def test_apply_with_unlike_voices_asks_the_page(tmp_path, monkeypatch):
+    host = app.Api.__new__(app.Api)
+    host._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
+    host._queue.set_options(threads=2)
+    host._worker = jobqueue.Worker(host._queue)
+    host._emit = lambda e: None
+    monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log, **k: [{"name": "Анна", "score": 0.3}])
+    r = app.Review(host, tmp_path / "a.gigaam-v4-rnnt.review.html")
+    statuses, asked = [], []
+    r._status = lambda text, done=None: statuses.append((text, done))
+    r._js = lambda fn, arg: asked.append((fn, arg))
+    r._apply(tmp_path / "a.json")
+    assert asked == [("askNamesakes", [{"name": "Анна", "score": 0.3}])] and statuses[-1][1] is False
