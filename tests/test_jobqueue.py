@@ -34,6 +34,7 @@ def env(tmp_path, monkeypatch):
     def make_runner(opts):
         r = pipeline.Runner(opts, runs=tmp_path / "runs.jsonl", models_dir=tmp_path)
         r.model = Fake(SEGS, lambda i: hooks.get("chunk", lambda i: None)(i))
+        r.roles_ready = True  # модели разметки голосов не качать
         return r
     events = []
     w = jobqueue.Worker(q, events.append, make_runner)
@@ -288,11 +289,14 @@ def test_pause_pressed_between_items_holds_the_next(env):
 def test_damaged_queue_file_and_settings_do_not_break_the_window(env, tmp_path, monkeypatch):
     q, w, events, hooks, recs = env
     (tmp_path / "queue.json").write_text(json.dumps({"version": 1, "options": "x", "items": [
-        {"path": str(recs / "a.m4a"), "people": None, "clusters": "2", "restart": 1}, {"path": 5}]}),
+        {"path": str(recs / "a.m4a"), "people": None, "clusters": "2", "restart": 1, "speakers": "да"}, {"path": 5},
+        {"path": str(recs / "b.mp4"), "speakers": False}]}),
         encoding="utf-8")
     again = jobqueue.Queue(tmp_path / "queue.json")
-    assert len(again.items) == 1 and again.items[0].people == [] and again.items[0].clusters == -1
+    assert len(again.items) == 2 and again.items[0].people == [] and again.items[0].clusters == -1
     assert again.items[0].restart is False and again.opts.speakers is True
+    assert again.items[0].speakers is None and again.items[1].speakers is False  # своя настройка записи
+    assert again.items[1].job().speakers is False
     w2 = jobqueue.Worker(again)
     monkeypatch.setattr(jobqueue, "Runner", lambda *a, **k: (_ for _ in ()).throw(SaysoError("settings.json не читается")))
     snap = w2.snapshot()

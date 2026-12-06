@@ -319,11 +319,13 @@ def mic_words(words: list[dict], mic: np.ndarray, sys_: np.ndarray, sr: int) -> 
     """Какие слова сказаны в микрофон, а не пришли из динамиков. Слово – пользователя, если в
     микрофоне звук, а в динамиках тишина, или микрофон намного громче, чем объясняет эхо: насколько
     тише динамики слышны в микрофоне, видно по самой записи (медиана, пока звучат динамики)."""
+    if all("src" in w for w in words):  # текст на ходу: источник каждого слова известен, эхо уже убрано
+        return [w["src"] == "mic" for w in words]
     m, s = _rms(mic, sr), _rms(sys_, sr)
     n = min(len(m), len(s))
     m, s = m[:n], s[:n]
     if not n:
-        return [False] * len(words)
+        return [w.get("src") == "mic" for w in words]
     floor_m = max(1e-3, 3 * float(np.percentile(m, 10)))
     floor_s = max(1e-3, 3 * float(np.percentile(s, 10)))
     loud = s > floor_s
@@ -334,7 +336,7 @@ def mic_words(words: list[dict], mic: np.ndarray, sys_: np.ndarray, sr: int) -> 
         a = int(w["start"] / FRAME)
         b = max(a + 1, int(np.ceil(w["end"] / FRAME)))
         part = me[a:b]
-        out.append(bool(part.size) and float(part.mean()) >= 0.5)
+        out.append(w["src"] == "mic" if "src" in w else bool(part.size) and float(part.mean()) >= 0.5)
     return out
 
 

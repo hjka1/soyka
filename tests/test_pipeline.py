@@ -52,15 +52,21 @@ class Fake:
     def __init__(self, segs, hook=None):
         self.segs, self.hook, self.calls = segs, hook, []
 
-    def transcribe(self, wav, lang, words, spans=None, first=0):
+    def transcribe(self, wav, lang, words, spans=None, first=0, ready=None):
         """One chunk per segment; hook(i) runs while chunk i is being recognised."""
         self.calls.append((spans, first))
         spans = spans or [(s.start, s.end) for s in self.segs]
+        self.recognized = []
 
         def gen():
             for i in range(first, len(spans)):
+                got = ready(spans, i) if ready else None
+                if got is not None:
+                    yield Chunk(i, *spans[i], got)
+                    continue
                 if self.hook:
                     self.hook(i)
+                self.recognized.append(i)
                 yield Chunk(i, *spans[i], [self.segs[i]])
         return Transcript(60.0, spans, gen())
 
@@ -92,6 +98,7 @@ def setup(tmp_path, monkeypatch):
             return progs[-1]
         runner = pipeline.Runner(pipeline.Options(threads=4, **opts), progress=progress, runs=tmp_path / "runs.jsonl")
         runner.model = Fake(SEGS, hook)
+        runner.roles_ready = True
         return runner
     return make, pipeline.Job(rec), progs, tmp_path
 
@@ -394,3 +401,85 @@ def test_plain_recording_has_no_split(setup, monkeypatch):
         "txt": "", "md": "", "html": "", "data": {}, "n": 1, "named": {}})
     make(speakers=True).run(job)
     assert got["split"] is None
+
+
+# ---------------------------------------------------------------- текст на ходу вместо распознавания
+def live_draft(tmp, covered, phrases):
+    import live
+
+    d = live.Draft([live.Phrase(src, a, b, text, "", [(a, b, " " + text)]) for src, a, b, text in phrases], covered)
+    live.data_path(tmp / "встреча.m4a").write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
+
+
+def test_live_text_replaces_recognition_where_heard_and_keeps_sources(setup, monkeypatch):
+    import speakers
+
+    make, job, progs, tmp = setup
+    # прослушано 0–9 с обоими источниками: кусок 10–20 распознаётся, 6–10 – нет (конец 10 в пределах LIVE_EDGE)
+    live_draft(tmp, [("mic", 0.0, 9.6), ("sys", 0.0, 9.6)],
+               [("sys", 0.2, 4.0, "Привет."), ("mic", 6.5, 9.0, "Да."), ("sys", 5.2, 5.6, "Ага.")])
+    words = {}
+    monkeypatch.setattr(speakers, "run", lambda wav, w, *a, **k: words.update(w=w) or {
+        "txt": "", "md": "", "html": "", "data": {}, "n": 2, "named": {}})
+    runner = make(speakers=True)
+    out = runner.run(job)
+    assert runner.model.recognized == [3] and out.from_live == 3
+    assert runner_text(tmp).splitlines() == ["[00:00:00] Привет.", "[00:00:05] Ага.", "[00:00:06] Да.",
+                                             "[00:00:10] Три."]
+    assert [(w["word"], w.get("src")) for w in words["w"]] == [
+        (" Привет.", "sys"), (" Ага.", "sys"), (" Да.", "mic"), (" Три.", None)]
+    assert not (tmp / "runs.jsonl").exists()  # быстрый текст не портит оценку скорости
+
+
+def test_live_text_is_ignored_for_another_model_or_restart(setup):
+    make, job, progs, tmp = setup
+    live_draft(tmp, [("mic", 0.0, 60.0)], [("mic", 0.2, 4.0, "Привет.")])
+    runner = make(asr="whisper")
+    runner.tag = "whisper-medium"
+    runner.run(job)
+    assert runner.model.recognized == [0, 1, 2, 3]
+    job.restart = True
+    runner = make(force=True)
+    runner.run(job)
+    assert runner.model.recognized == [0, 1, 2, 3]
+    job.restart = False
+    runner = make(force=True)
+    runner.run(job)
+    assert runner.model.recognized == [0, 1, 2, 3]  # --force – тоже заново
+    runner = make()
+    assert runner.live_share(job) == 1.0
+
+
+def test_own_speakers_setting_of_a_recording_wins(setup, monkeypatch):
+    import speakers
+
+    make, job, progs, tmp = setup
+    called = []
+    monkeypatch.setattr(speakers, "run", lambda *a, **k: called.append(1) or {
+        "txt": "роли\n", "md": "", "html": "", "data": {}, "n": 1, "named": {}})
+    runner = make(speakers=False)
+    runner.roles_ready = True  # модели разметки не качать
+    job.speakers = True
+    runner.run(job)
+    assert called and (tmp / "встреча.gigaam-v4-rnnt.speakers.txt").exists() and runner.done(job)
+    job.speakers = False
+    assert make(speakers=True).done(job)  # своя настройка без спикеров: текста достаточно
+
+
+def test_mic_words_trusts_known_source():
+    import numpy as np
+    import speakers
+
+    words = [{"start": 0.0, "end": 0.5, "word": " да", "src": "sys"}, {"start": 0.5, "end": 1.0, "word": " нет", "src": "mic"}]
+    loud = np.ones(16000, dtype=np.float32)
+    assert speakers.mic_words(words, loud, np.zeros(16000, dtype=np.float32), 16000) == [False, True]
+
+
+def test_whole_recording_heard_live_skips_the_search_for_speech(setup, monkeypatch):
+    make, job, progs, tmp = setup
+    live_draft(tmp, [("mic", 0.0, 59.8)], [("mic", 0.2, 4.0, "Привет."), ("mic", 30.0, 31.0, "Пока.")])
+    monkeypatch.setattr(pipeline, "_wav_seconds", lambda wav: 60.0)
+    runner = make()
+    runner.run(job)
+    assert runner.model.calls == [([(0.0, 60.0)], 0)] and runner.model.recognized == []
+    assert runner_text(tmp).splitlines() == ["[00:00:00] Привет.", "[00:00:30] Пока."]

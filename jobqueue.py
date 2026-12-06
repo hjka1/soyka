@@ -40,14 +40,15 @@ UPDATE_EVERY = 0.25  # не чаще – события прогресса ок�
 NUM = (int, float)
 # типы полей в queue.json: файл правят руками и старые версии – чужое значение берётся по умолчанию
 ITEM_TYPES = {"path": str, "id": str, "clusters": int, "people": list, "duration": (*NUM, type(None)),
-              "restart": bool, "pending_name": str, "error": str, "rename_error": str}
+              "restart": bool, "pending_name": str, "error": str, "rename_error": str, "speakers": (bool, type(None))}
 OPTION_TYPES = {"asr": str, "device": str, "model": (str, type(None)), "lang": str, "speakers": bool,
                 "prosody": bool, "threads": int, "threshold": NUM, "voice_sim": NUM}
 
 
 def _typed(raw: dict, types: dict) -> dict:
     out = {k: v for k, v in raw.items()
-           if k in types and isinstance(v, types[k]) and not (isinstance(v, bool) and types[k] is not bool)}
+           if k in types and isinstance(v, types[k])
+           and not (isinstance(v, bool) and bool not in (types[k] if isinstance(types[k], tuple) else (types[k],)))}
     if "people" in out:
         out["people"] = [p for p in out["people"] if isinstance(p, str)]
     return out
@@ -64,9 +65,10 @@ class Item:
     pending_name: str = ""  # новое имя, когда распознавание этой записи закончится
     error: str = ""  # почему не получилось в прошлый раз
     rename_error: str = ""
+    speakers: bool | None = None  # своя настройка «Спикеры» (запись диктофона); None – общая очереди
 
     def job(self) -> Job:
-        return Job(Path(self.path), self.clusters, [], list(self.people), self.restart)
+        return Job(Path(self.path), self.clusters, [], list(self.people), self.restart, self.speakers)
 
 
 def media_files(paths: list[str | Path]) -> list[Path]:
@@ -453,7 +455,9 @@ class Worker:
             row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st, "recognized": recognized(Path(it.path))}
             if st["state"] in ("queued", "paused") and it.duration:
                 done = st["pos"] / st["total"] if st["state"] == "paused" and st["total"] else 0.0
-                e = estimate.estimate(it.duration, runner.tag, o.device, o.speakers, it.clusters, done, runs)
+                job = it.job()
+                done = max(done, runner.live_share(job))  # текст на ходу уже прослушал эту часть
+                e = estimate.estimate(it.duration, runner.tag, o.device, runner.speakers(job), it.clusters, done, runs)
                 row["eta"], row["eta_basis"] = round(e.sec), e.basis
                 total += e.sec
             out.append(row)

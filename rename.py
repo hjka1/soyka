@@ -32,6 +32,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import errors
+import live
 import places
 import results
 from pipeline import MEDIA_EXT
@@ -134,9 +135,10 @@ def plan(recording: Path, new_name: str) -> Plan:
             text = _fixed(src, kind, res, recording.name, new_rec.name, new_stem)
             if text is not None:
                 edits[dst] = text
-    prog = folder / (old_stem + PROGRESS)
-    if prog.exists() and not shared:
-        moves.append((prog, folder / (new_stem + PROGRESS)))
+    for tail in (PROGRESS, live.SUFFIX, live.DATA):  # ход распознавания, текст на ходу
+        p = folder / (old_stem + tail)
+        if p.exists() and not shared:
+            moves.append((p, folder / (new_stem + tail)))
     for src, dst in moves:
         if len(str(dst)) > MAX_PATH:  # до exists(): на Linux слишком длинное имя роняет и её
             raise RenameError(f"Слишком длинное имя для этой папки: «{dst.name}» не поместится в путь Windows")

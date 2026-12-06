@@ -33,6 +33,8 @@ def folder(tmp_path, monkeypatch):
     (tmp_path / "встреча.gigaam-v4-ctc.partial.json").write_text(
         json.dumps({"media": "встреча.m4a", "size": 5, "next": 1}), encoding="utf-8")
     (tmp_path / "встреча.progress.txt").write_text("Готово", encoding="utf-8")
+    (tmp_path / "встреча.live.txt").write_text("[00:00:00] Раз.", encoding="utf-8")
+    (tmp_path / "встреча.live.json").write_text("{}", encoding="utf-8")
     (tmp_path / "встреча.v2.gigaam-v4-rnnt.txt").write_text("чужое", encoding="utf-8")
     return tmp_path
 
@@ -48,6 +50,7 @@ def test_renames_recording_all_models_results_and_names_inside(folder):
     assert left == []  # nothing of the old name stayed behind
     assert (folder / "встреча.v2.gigaam-v4-rnnt.txt").exists() and (folder / "встреча.v2.m4a").exists()
     assert (folder / "Планёрка 05.12.progress.txt").exists()
+    assert (folder / "Планёрка 05.12.live.txt").exists() and (folder / "Планёрка 05.12.live.json").exists()
     auto = json.loads((folder / "Планёрка 05.12.whisper-medium.auto.json").read_text(encoding="utf-8"))
     assert auto == {"title": "Планёрка 05.12.whisper-medium", "media": "Планёрка 05.12.m4a",
                     "stem": "Планёрка 05.12.whisper-medium", "turns": []}

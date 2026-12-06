@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Iterator
+from typing import Callable, Iterator
 
 from errors import SaysoError
 
@@ -25,6 +25,7 @@ class Segment:
     end: float
     text: str
     words: list[Word] = field(default_factory=list)
+    src: str = ""  # источник записи диктофона ("mic", "sys"), если фраза взята из текста на ходу
 
 
 @dataclass
@@ -111,13 +112,17 @@ class Backend:
         return f"{self.name} {self.model}" if self.model else self.name
 
     def transcribe(self, wav: Path, lang: str, words: bool, spans: list[tuple[float, float]] | None = None,
-                   first: int = 0) -> Transcript:
+                   first: int = 0,
+                   ready: Callable[[list[tuple[float, float]], int], list[Segment] | None] | None = None
+                   ) -> Transcript:
         """wav 16 кГц моно -> куски по паузам (до 25 с, asr/chunks.py), распознанные по одному.
 
         Куски независимы, поэтому распознавание можно продолжить с любого: spans – границы кусков
         прошлого прогона (иначе их найдёт детектор речи), first – с какого куска начать.
         Куски отдаются генератором, чтобы прогресс шёл по ходу распознавания.
-        words=False разрешает не считать время слов, если без него быстрее."""
+        words=False разрешает не считать время слов, если без него быстрее.
+        ready(границы всех кусков, номер куска) – уже готовые фразы куска (время – от начала записи)
+        или None: тогда кусок распознаётся (текст на ходу прослушал не всё)."""
         import soundfile as sf
 
         from . import chunks
@@ -134,6 +139,10 @@ class Backend:
         def run() -> Iterator[Chunk]:
             for i in range(first, len(spans)):
                 lo, hi = spans[i]
+                got = ready(spans, i) if ready else None
+                if got is not None:
+                    yield Chunk(i, lo, hi, got)
+                    continue
                 segs = self.recognize(samples[int(lo * sr):int(hi * sr)], lang, words)
                 yield Chunk(i, lo, hi, [shift(s, lo) for s in segs])
 
