@@ -513,7 +513,7 @@ class Api:
         except SaysoError as e:
             return {"on": False, "error": str(e)}
         if not catalog.downloaded(live.MODEL, d):
-            return {"on": False, "need": f"row-{live.MODEL}", "error": "Нужна модель GigaAM v4 RNN-T"}
+            return {"on": False, "need": f"row-{live.MODEL}", "error": "Модель GigaAM v4 RNN-T необходимо скачать"}
         self._live_on = True
         self._live_load(d)
         if self._rec.recording:

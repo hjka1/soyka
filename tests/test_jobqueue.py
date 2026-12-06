@@ -80,6 +80,10 @@ def test_worker_runs_items_in_order_and_skips_done(env):
     assert states(w) == [("a.m4a", "done"), ("b.mp4", "done"), ("c.wav", "done")]
     assert [e["id"] for e in events if e["type"] == "done"] == [i.id for i in q.items]
     assert events[-1]["type"] == "idle"
+    rows = w.snapshot()["items"]
+    assert [r["page"] for r in rows] == [False] * 3  # без спикеров – страницы правок нет
+    (recs / f"a.{rows[0]['result'].split('.', 1)[1]}.review.html").write_text("x", encoding="utf-8")
+    assert w.snapshot()["items"][0]["page"] is True
     events.clear()
     w.start()
     w.wait(10)

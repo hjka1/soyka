@@ -184,7 +184,9 @@ function renderRunning() {   // только ячейка записи в раб
 function actsHtml(it) {
   const s = it.state;
   const rm = `<button class="small danger" data-act="remove" title="Убрать из очереди (файлы остаются)">✕</button>`;
-  if (s === "done") return `<button class="small" data-act="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>
+  const page = it.page ? `<button class="small" data-act="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>`
+    : `<button class="small" disabled title="Распознана без спикеров. Включите «Спикеры» и распознайте заново (↻)">Правки</button>`;
+  if (s === "done") return `${page}
     <button class="small" data-act="text">Текст</button><button class="small" data-act="folder">Папка</button>
     <button class="small" data-act="restart" title="Распознать заново: прежний результат заменится только полным">↻</button>${rm}`;
   if (s === "running") return "";
@@ -490,6 +492,13 @@ function renderDefaultModel(key) {
   key = key || defaultKey;
   fill($("defModel"), info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join(""));
   if (key) $("defModel").value = key;
+  renderDefNote();
+}
+function renderDefNote() {   // модель по умолчанию не скачана – сказать и дать скачать
+  const r = modelRows.find(x => x.key === $("defModel").value);
+  const need = r && !r.downloaded && r.key !== downloading;
+  $("defNote").innerHTML = need ? `<span class="warn-text small">Модель необходимо скачать</span> <button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button>` : "";
+  $("defNote").querySelectorAll("[data-get]").forEach(b => b.onclick = () => getModel(b.dataset.get));
 }
 // устройство и язык под модель подбирает catalog.fit_options – то же правило, что у модели по умолчанию
 $("model").onchange = async () => { toast(await api.choose_model($("model").value)); refresh(); };
@@ -641,14 +650,17 @@ function modelRow(r) {   // как таблица в Проводнике: со�
   return `<div class="srow mrow" id="row-${r.key}"><div>${esc(r.title)}</div><div class="mute small">${state}</div>` +
     `<div class="mute small size">${size}</div><div class="mbtn">${btn}</div></div>`;
 }
+async function getModel(key) {
+  downloading = key; statusText = ""; renderModels(); renderOptions();   // до вызова: конец может прийти раньше ответа
+  const msg = await api.download_model(key);
+  if (msg) { toast(msg); loadModels(); }
+}
 function renderModels() {
   for (const g of ["asr", "roles"]) $("models-" + g).innerHTML = modelRows.filter(r => r.group === g).map(modelRow).join("");
   $("ovHelp").hidden = !modelRows.some(r => r.key === "openvino");
-  $("t-settings").querySelectorAll("[data-get]").forEach(b => b.onclick = async () => {
-    downloading = b.dataset.get; statusText = ""; renderModels(); renderOptions();   // до вызова: конец может прийти раньше ответа
-    const msg = await api.download_model(b.dataset.get);
-    if (msg) { toast(msg); loadModels(); }
-  });
+  $("models-asr").querySelectorAll("[data-get]").forEach(b => b.onclick = () => getModel(b.dataset.get));
+  $("models-roles").querySelectorAll("[data-get]").forEach(b => b.onclick = () => getModel(b.dataset.get));
+  renderDefNote();
   $("t-settings").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const r = modelRows.find(x => x.key === b.dataset.del);
     if (!confirm(`Удалить «${r.title}» (${sizeText(r.mb)})? ${r.cache ? "При следующем запуске на видеокарте они подготовятся заново." : "Понадобится – скачается снова."}`)) return;

@@ -424,7 +424,8 @@ class Worker:
         runner = runner or self.probe()
         job = item.job()
         if not item.restart and runner.done(job):
-            return {"state": "done", "result": str(runner.result(job).base)}
+            res = runner.result(job)  # страница правок есть, только если распознано со спикерами
+            return {"state": "done", "result": str(res.base), "page": res.path(results.PAGE).exists()}
         if item.error:  # раньше места остановки: такую запись очередь сама не берёт
             return {"state": "error", "error": item.error}
         state, why = runner.resumable(job)
