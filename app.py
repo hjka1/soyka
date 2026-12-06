@@ -100,6 +100,7 @@ class Api:
         self._live_embed = None  # отпечаток голоса фразы (модели разметки скачаны) – подписи по голосу
         self._voices: live_voices.Voices | None = None  # участники записи (панель диктофона)
         self._live_lock = threading.Lock()
+        self._live_close = threading.Lock()  # закрытие сеанса – по одному (_live_stop)
         self._live_paused_queue = False  # очередь поставил на паузу текст на ходу – он её и продолжит
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
         self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
@@ -501,14 +502,13 @@ class Api:
             return {"error": str(e) or type(e).__name__}
         finally:
             self._live_stop()
+            v, self._voices = self._voices, None  # следующая запись – со своими участниками
+        live.stamp(path)  # .live.json – к этому файлу записи
         added = self._queue.add_report([str(path)], first=True, speakers=bool(speakers))["added"]
-        v, self._voices = self._voices, None  # следующая запись – со своими участниками
-        if added and v is not None:
+        # имена с хода уходят разметке подсказками (.live.json); «Люди» для сравнения голосов не сужаются
+        if added and v is not None and v.touched and v.count() > 1:  # участников поправили руками: их число
             with self._queue.lock:
-                profiles = {n.lower() for n in v.profiles}
-                added[0].people = [r["label"] for r in v.rows() if r["named"] and r["label"].lower() in profiles]
-                if v.touched and v.count() > 1:  # участников поправили руками: их число – разметке голосов
-                    added[0].clusters = v.count()
+                added[0].clusters = v.count()
             self._queue.save()
         msg = self.start() if added and not self._worker.busy else ""  # модель не скачана – скажет
         self._emit({"type": "queue", "message": ""})
@@ -599,15 +599,18 @@ class Api:
                 self._emit({"type": "queue", "message": "Очередь на паузе, пока идёт текст на ходу"})
 
     def _live_stop(self) -> None:
-        with self._live_lock:
-            session, self._live = self._live, None
-            self._rec.set_tap(None)
-        if session:
-            self._live_prev = session.close()
-        if self._live_paused_queue and not (self._live_on and self._rec.recording):
-            self._live_paused_queue = False
-            self._worker.resume()
-            self._emit({"type": "queue", "message": ""})
+        """По одному: сеанс, который закрывает другой поток (текст на ходу сломался или отстал), «Стоп»
+        дождётся – .live.json должен быть записан до очереди."""
+        with self._live_close:
+            with self._live_lock:
+                session, self._live = self._live, None
+                self._rec.set_tap(None)
+            if session:
+                self._live_prev = session.close()
+            if self._live_paused_queue and not (self._live_on and self._rec.recording):
+                self._live_paused_queue = False
+                self._worker.resume()
+                self._emit({"type": "queue", "message": ""})
 
     # ---------------------------------------------------------------- участники записи
     def _voices_get(self) -> live_voices.Voices:
@@ -798,6 +801,7 @@ class Review:
         if unlike:  # голоса не записаны, пока оператор не скажет, кто это
             self._status("Сохранено. Голоса не записаны: уточните, кто это", done=False)
             self._js("askNamesakes", unlike)
+            self._app._emit({"type": "applied"})  # файлы расшифровки уже пересобраны
             return
         self._status(f"Сохранено и применено {time.strftime('%H:%M')}", done=True)
         self._app._emit({"type": "people"})

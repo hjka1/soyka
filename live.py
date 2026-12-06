@@ -120,17 +120,43 @@ class Draft:
         разметке голосов после «Стоп»."""
         out = []
         for p in self.phrases:
+            if p.voice == 0:  # пользователь созвона: всё с микрофона, его знает и разметка (split)
+                continue
             v = self.voices.get(str(p.voice)) if p.voice is not None else None
             if v and v.get("name"):
                 out.append((p.start, p.end, v["name"], bool(v.get("user"))))
         return out
 
 
+def fingerprint(recording: Path) -> dict | None:
+    try:
+        st = recording.stat()
+    except OSError:
+        return None
+    return {"size": st.st_size, "mtime": round(st.st_mtime, 3)}
+
+
+def stamp(recording: Path) -> None:
+    """Записать в .live.json, к какому файлу записи он относится (после сохранения записи): потом
+    текст не возьмётся для другого файла с тем же именем или изменённой записи."""
+    p = data_path(recording)
+    try:
+        d = json.loads(p.read_text(encoding="utf-8"))
+        d["media"] = fingerprint(recording)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(p)
+    except (OSError, ValueError):
+        pass
+
+
 def load(recording: Path) -> Draft | None:
-    """<запись>.live.json -> Draft; нет файла, другая версия или модель, испорчен – None."""
+    """<запись>.live.json -> Draft; нет файла, другая версия или модель, другой файл записи, испорчен – None."""
     try:
         d = json.loads(data_path(recording).read_text(encoding="utf-8"))
         if d.get("version") != VERSION or d.get("model") != MODEL:
+            return None
+        if d.get("media") is None or d["media"] != fingerprint(recording):
             return None
         voices = d.get("voices") or {}
         return Draft([Phrase(p["src"], p["start"], p["end"], p["text"], "",
@@ -177,6 +203,7 @@ class _Source:
         self.fed = 0  # сколько отсчётов отдано детектору
         self.speech_from: int | None = None  # где примерно началась начатая фраза
         self.closed_to = 0  # конец последней закреплённой фразы
+        self.kept_to = 0  # до куда фразы распознаны и сохранены (или ждут проверки на эхо)
         self.next_partial = 0.0
         self.partial = ""
 
@@ -306,7 +333,7 @@ class Live:
             self.error = f"Текст на ходу остановился: {e or type(e).__name__}"
             self.emit({"type": "live", "kind": "error", "text": self.error})
             for s in self.sources.values():  # надёжно – только до последней закреплённой фразы
-                end = min([s.t(s.closed_to)] + [p.start for p, _ in self.held if p.src == s.name])
+                end = min([s.t(s.kept_to)] + [p.start for p, _ in self.held if p.src == s.name])
                 if end > s.t0:
                     self.covered.append((s.name, s.t0, end))
         finally:
@@ -349,6 +376,7 @@ class Live:
         s.next_partial = 0.0
         self._event("partial", s, s.t(lo), "")
         if not text:
+            s.kept_to = hi
             return
         p = Phrase(s.name, s.t(lo), s.t(hi), text, self.who.get(s.name, ""), words)
         if s.name in self.voice_src:
@@ -357,6 +385,7 @@ class Live:
             self.held.append((p, time.monotonic()))  # проверить на эхо, когда звук компьютера договорит
         else:
             self._keep(p)
+        s.kept_to = hi
 
     def _echo(self, p: Phrase) -> bool:
         sys_ = self.sources.get("sys")

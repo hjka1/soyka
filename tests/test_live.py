@@ -46,7 +46,7 @@ class FakeSource:
         self.name, self.t0 = name, t0
         self.resample = lambda x: x[::3]
         self.fed, self.speech_from, self.partial, self.next_partial = 0, None, "", 0.0
-        self.base, self.closed_to = 0, 0
+        self.base, self.closed_to, self.kept_to = 0, 0, 0
         self.audio = np.zeros(0, dtype=np.float32)
 
     def t(self, sample):
@@ -81,12 +81,14 @@ def run_live(monkeypatch, tmp_path, blocks, labels=True):
     events = []
     say = {0.5: "раз два три", 0.7: "Да, согласен"}  # громкость фразы -> «распознанный» текст
     out = tmp_path / "rec.m4a"
+    out.write_bytes(b"m4a")
     L = live.Live(fake_model(lambda x: say.get(round(float(np.abs(x).max()), 1), "")), Path("vad"),
                   {"mic": "Миша", "sys": "Собеседники"}, events.append, out, labels)
     for src, x, pos in blocks:
         L.feed(src, x, pos)
     time.sleep(0.3)
     finals = L.close().phrases
+    live.stamp(out)
     return finals, events, live.draft_path(out).read_text(encoding="utf-8")
 
 
@@ -205,6 +207,8 @@ def test_second_session_keeps_first_one(monkeypatch, tmp_path):
     second = live.Live(model, Path("vad"), {}, lambda e: None, out, prior=d1)
     second.feed("mic", block(0.7, 2, 10)[0], 10 * 48000)  # переключатель включили снова через 8 с
     second.close()
+    out.write_bytes(b"m4a")
+    live.stamp(out)
     d = live.load(out)
     assert [p.start for p in d.phrases] == [0.0, 10.0]
     assert sorted(d.covered) == [("mic", 0.0, 2.0), ("mic", 10.0, 12.0)]
@@ -231,6 +235,7 @@ def run_voices(monkeypatch, tmp_path, blocks, labels):
         k = round(float(np.abs(x).max()), 1)
         return np.asarray(vec[k], dtype=np.float32) if k in vec else None
     events, out = [], tmp_path / "rec.m4a"
+    out.write_bytes(b"m4a")
     voices = live_voices.Voices({"Анна": np.array([[0, 0, 1]], dtype=np.float32)}, me="Миша")
     L = live.Live(fake_model(lambda x: say.get(round(float(np.abs(x).max()), 1), "")), Path("vad"),
                   {"mic": "Миша", "sys": "Собеседники"}, events.append, out, labels, voices=voices, embed=embed)
@@ -238,6 +243,7 @@ def run_voices(monkeypatch, tmp_path, blocks, labels):
         L.feed(src, x, pos)
     time.sleep(0.3)
     d = L.close()
+    live.stamp(out)
     return d, events, voices, out
 
 
@@ -265,4 +271,34 @@ def test_call_microphone_is_user_speakers_by_voice(monkeypatch, tmp_path):
         ("sys", "Спикер 1", 1), ("mic", "Миша", 0), ("sys", "Анна", 2)]
     data = live.load(out)
     assert data.voices["0"] == {"name": "Миша", "user": True, "me": True}
-    assert [h[2] for h in data.hints()] == ["Миша", "Анна"]
+    assert [h[2] for h in data.hints()] == ["Анна"]  # пользователь созвона – не подсказка: его знает микрофон
+
+
+def test_failure_inside_a_phrase_does_not_mark_it_heard(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "_Source", FakeSource)
+    out = tmp_path / "rec.m4a"
+    calls = []
+
+    def model(x, words=False):
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("модель упала")
+        return "Да, согласен", [(0.0, 0.5, " Да,")] if words else []
+    L = live.Live(model, Path("vad"), {}, lambda e: None, out)
+    L.feed("mic", block(0.7, 2, 0)[0], 0)  # первая фраза сохранена
+    L.feed("mic", block(0.7, 2, 2)[0], 2 * 48000)  # на второй модель падает
+    d = L.close()
+    assert [p.start for p in d.phrases] == [0.0] and d.covered == [("mic", 0.0, d.covered[0][2])]
+    assert d.covered[0][2] <= 2.0  # вторая фраза не считается прослушанной: очередь её распознает
+
+
+def test_live_json_belongs_to_its_recording_file(tmp_path):
+    rec = tmp_path / "rec.m4a"
+    rec.write_bytes(b"m4a")
+    d = live.Draft([live.Phrase("mic", 0, 1, "Да", "")], [("mic", 0.0, 1.0)])
+    live.data_path(rec).write_text(live.json.dumps(d.to_json()), encoding="utf-8")
+    assert live.load(rec) is None  # без отметки о файле не берётся
+    live.stamp(rec)
+    assert live.load(rec).phrases[0].text == "Да"
+    rec.write_bytes(b"other recording")  # запись заменили
+    assert live.load(rec) is None

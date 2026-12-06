@@ -409,6 +409,7 @@ def live_draft(tmp, covered, phrases):
 
     d = live.Draft([live.Phrase(src, a, b, text, "", [(a, b, " " + text)]) for src, a, b, text in phrases], covered)
     live.data_path(tmp / "встреча.m4a").write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
+    live.stamp(tmp / "встреча.m4a")
 
 
 def test_live_text_replaces_recognition_where_heard_and_keeps_sources(setup, monkeypatch):
@@ -447,7 +448,7 @@ def test_live_text_is_ignored_for_another_model_or_restart(setup):
     runner.run(job)
     assert runner.model.recognized == [0, 1, 2, 3]  # --force – тоже заново
     runner = make()
-    assert runner.live_share(job) == 1.0
+    assert runner.live_share(job, 60.0) == 1.0 and runner.live_share(job, 120.0) == 0.5
 
 
 def test_own_speakers_setting_of_a_recording_wins(setup, monkeypatch):
@@ -496,6 +497,7 @@ def test_names_from_live_reach_roles_and_named_voices_are_learned(setup, monkeyp
                    [("mic", 0.0, 60.0)], {"1": {"name": "Анна", "user": True, "me": False},
                                           "2": {"name": "", "user": False, "me": False}})
     live.data_path(job.recording).write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
+    live.stamp(job.recording)
     got, learned = {}, []
     monkeypatch.setattr(speakers, "run", lambda wav, w, *a, **k: got.update(k) or {
         "txt": "", "md": "", "html": "", "data": {}, "n": 2, "named": {}, "learn": {"Анна": np.ones(3)}})

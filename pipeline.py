@@ -285,6 +285,7 @@ class Runner:
         self.runs = places.runs() if runs is True else (runs or None)
         self.model: asr.Backend | None = None
         self.roles_ready = False  # модели разметки голосов скачаны
+        self._shares: dict = {}  # live_share: (файл, mtime, размер, длина) -> доля
 
     def result(self, job: Job) -> Result:
         return Result.of(job.recording, self.tag)
@@ -300,15 +301,27 @@ class Runner:
         d = live.load(job.recording)
         return d if d and d.covered else None
 
-    def live_share(self, job: Job) -> float:
-        """Какая доля записи уже прослушана текстом на ходу (для оценки времени)."""
-        d = self.live_draft(job)
-        if not d:
+    def live_share(self, job: Job, duration: float | None) -> float:
+        """Какая доля записи длиной duration уже прослушана текстом на ходу (для оценки времени).
+        .live.json бывает в мегабайты: прочитанное помнится, пока файл не изменится."""
+        if job.restart or self.opts.force or self.tag != live.MODEL or not duration:
             return 0.0
-        srcs = {c[0] for c in d.covered}
-        per = [sum(b - a for s, a, b in d.covered if s == src) for src in srcs]
-        end = max(b for _, _, b in d.covered)
-        return min(1.0, min(per) / end) if end > 0 else 0.0
+        p = live.data_path(job.recording)
+        try:
+            st = p.stat()
+        except OSError:
+            return 0.0
+        key = (str(p), st.st_mtime, st.st_size, duration)
+        if key not in self._shares:
+            d = live.load(job.recording)
+            share = 0.0
+            if d and d.covered:
+                srcs = {c[0] for c in d.covered}
+                per = [sum(max(0.0, min(b, duration) - max(a, 0.0)) for s, a, b in d.covered if s == src) for src in srcs]
+                share = min(1.0, min(per) / duration)
+            self._shares = {k: v for k, v in self._shares.items() if k[0] != str(p)}
+            self._shares[key] = share
+        return self._shares[key]
 
     def done(self, job: Job) -> bool:
         """Готово то, что просили: текст, роли, интонация. Включили интонацию после прогона без неё –

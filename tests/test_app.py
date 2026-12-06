@@ -291,7 +291,7 @@ def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monke
     a, tmp = api
     a._downloading, a._dl_lock = "", app.threading.Lock()
     a._live, a._live_paused_queue, a._live_on, a._voices = None, False, False, None
-    a._live_lock = app.threading.Lock()
+    a._live_lock, a._live_close = app.threading.Lock(), app.threading.Lock()
     a._emit = lambda e: None
     a._queue.set_options(speakers=False)
     a.add_paths([str(tmp / "a.m4a")])
@@ -385,7 +385,7 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
     a, tmp = api
     a._downloading, a._dl_lock = "", app.threading.Lock()
     a._live, a._live_paused_queue, a._live_on = None, False, False
-    a._live_lock = app.threading.Lock()
+    a._live_lock, a._live_close = app.threading.Lock(), app.threading.Lock()
     a._emit = lambda e: None
     a._live_embed, a._live_model = None, None
     monkeypatch.setattr(app.speakers, "load_profiles", lambda: {"Анна": np.array([[1.0, 0.0]])})
@@ -414,4 +414,4 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
     monkeypatch.setattr(a._worker, "start", lambda: True)
     a.rec_stop(True)
     it = a._queue.items[0]
-    assert it.people == ["Анна"] and it.clusters == 2 and a._voices is None
+    assert it.people == [] and it.clusters == 2 and a._voices is None  # «Люди» не сужаются: имена – подсказками

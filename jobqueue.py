@@ -457,7 +457,7 @@ class Worker:
             if st["state"] in ("queued", "paused") and it.duration:
                 done = st["pos"] / st["total"] if st["state"] == "paused" and st["total"] else 0.0
                 job = it.job()
-                done = max(done, runner.live_share(job))  # текст на ходу уже прослушал эту часть
+                done = max(done, runner.live_share(job, it.duration))  # текст на ходу уже прослушал эту часть
                 e = estimate.estimate(it.duration, runner.tag, o.device, runner.speakers(job), it.clusters, done, runs)
                 row["eta"], row["eta_basis"] = round(e.sec), e.basis
                 total += e.sec
