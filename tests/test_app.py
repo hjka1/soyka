@@ -415,3 +415,18 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
     a.rec_stop(True)
     it = a._queue.items[0]
     assert it.people == [] and it.clusters == 2 and a._voices is None  # «Люди» не сужаются: имена – подсказками
+
+
+def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatch):
+    a, tmp = api
+    base = "a.gigaam-v4-rnnt"
+    row = {"id": "x", "path": str(tmp / "a.m4a"), "result": base}
+    monkeypatch.setattr(a, "snapshot", lambda: {"items": [row]})
+    assert a.result_lines("x") == {"lines": []}
+    (tmp / f"{base}.txt").write_text("[00:00:01] Привет: как дела\n", encoding="utf-8")
+    assert a.result_lines("x")["lines"] == [{"start": 1, "who": "", "text": "Привет: как дела"}]  # без спикеров – весь текст
+    (tmp / f"{base}.speakers.txt").write_text(
+        "# a\n\n- Анна: 00:00:05 речи\n- Спикер 2: 00:00:02 речи\n\n[00:00:01] Анна: да: нет\n[01:02:03] Спикер 2: ок\n",
+        encoding="utf-8")
+    assert a.result_lines("x")["lines"] == [{"start": 1, "who": "Анна", "text": "да: нет"},
+                                            {"start": 3723, "who": "Спикер 2", "text": "ок"}]

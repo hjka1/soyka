@@ -24,6 +24,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -48,6 +49,8 @@ import status
 from errors import SaysoError
 from jobqueue import OPTION_KEYS, Queue, Worker
 from results import PAGE, REVIEW, SPEAKERS, TEXT
+
+RESULT_LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)\] (.*)")  # строка готового текста: [00:01:23] Имя: текст
 
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
 SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
@@ -428,6 +431,29 @@ class Api:
         self._reviews[key] = w
         w.events.closed += lambda: self._reviews.pop(key, None)
         return ""
+
+    def result_lines(self, id: str) -> dict:
+        """Готовый текст записи для диктофона: [{start, who, text}] из .speakers.txt (или .txt без спикеров).
+        После распознавания и после правок диктофон показывает его вместо текста на ходу."""
+        spk = self._result(id, SPEAKERS)
+        p = spk or self._result(id, TEXT)
+        if not p:
+            return {"lines": []}
+        try:
+            rows = p.read_text(encoding="utf-8").splitlines()
+        except (OSError, ValueError) as e:
+            return {"lines": [], "error": f"Текст не прочитался: {e}"}
+        out = []
+        for line in rows:
+            m = RESULT_LINE.match(line)
+            if not m:
+                continue
+            h, mi, s, rest = m.groups()
+            who, sep, text = rest.partition(": ") if spk else ("", "", rest)
+            if not sep:
+                who, text = "", rest
+            out.append({"start": int(h) * 3600 + int(mi) * 60 + int(s), "who": who, "text": text})
+        return {"lines": out}
 
     def open_text(self, id: str) -> str:
         p = self._result(id, SPEAKERS) or self._result(id, TEXT)

@@ -314,3 +314,13 @@ def test_recognized_lists_models_with_finished_text(tmp_path):
     (tmp_path / "встреча 2.gigaam-v4-ctc.txt").write_text("другая запись\n", encoding="utf-8")
     assert jobqueue.recognized(rec) == ["gigaam-v4-rnnt"]
     assert jobqueue.recognized(tmp_path / "нет.m4a") == []
+
+
+def test_found_speakers_from_the_head_of_speakers_txt(tmp_path):
+    p = tmp_path / "a.gigaam-v4-rnnt.speakers.txt"
+    assert jobqueue.found_speakers(p) == []
+    p.write_text("# a\n\n- Анна: 00:00:05 речи, голос 180 Гц\n- Спикер 2: 00:00:02 речи\n\n[00:00:01] Анна: - да\n",
+                 encoding="utf-8")
+    assert jobqueue.found_speakers(p) == ["Анна", "Спикер 2"]
+    p.write_text("# a\n\n- Борис: 00:00:05 речи\n\n[00:00:01] Борис: да\n", encoding="utf-8")
+    assert jobqueue.found_speakers(p) == ["Борис"]  # файл поменялся (правки) – перечитан

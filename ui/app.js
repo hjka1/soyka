@@ -40,7 +40,7 @@ window.sayso = {
       case "people": loadPeople(); break;
       case "devices": api.info().then(i => { info = i; fill($("device"), ""); renderOptions(); }); break;
       case "models": downloading = ""; statusText = ""; renderStatus(); toast(e.text); loadModels(); refresh(); break;
-      case "applied": refresh(); break;
+      case "applied": recFinal = ""; refresh(); break;   // правки применены: готовый текст – заново
       case "live": liveEvent(e); break;
       case "live_loaded": if (/^Загрузка модели/.test(statusText) && !(snap && snap.busy)) { statusText = ""; renderStatus(); } break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
@@ -113,18 +113,20 @@ function itemEl(it) {
   const opts = [`<option value="-1" ${it.clusters === -1 ? "selected" : ""}>Авто</option>`, ...Array.from({length: 10}, (_, i) => i + 1).map(n =>
     `<option value="${n}" ${it.clusters === n ? "selected" : ""} ${n < it.people.length ? "disabled" : ""}>${n}${n === 1 ? " – один" : ""}</option>`)].join("");
   const fresh = it.clusters > 0 ? it.clusters - it.people.length : 0;
-  const who = roles ? it.people.map(p => can
+  // спикеры: у готовой – кто говорит в расшифровке, у остальных – кого положили на запись
+  const who = it.state === "done" ? (it.found || []).map(p => `<span class="pchip found" title="Говорит в расшифровке">${esc(p)}</span>`).join("")
+    : roles ? it.people.map(p => can
       ? `<span class="pchip">${esc(p)}<button data-rm="${esc(p)}" title="Убрать">✕</button></span>`
       : `<span class="pchip fixed">${esc(p)}</span>`).join("")
     + (fresh > 0 && it.people.length ? `<span class="newp">+ ${fresh} ${plural(fresh, "новый", "новых", "новых")}</span>` : "") : "";
   el.innerHTML = `
     <div class="row">
       <div class="grip" title="Перетащите, чтобы поменять порядок" draggable="${it.state !== "running"}">⋮⋮</div>
-      <div style="min-width:0">
+      <div class="nm-cell">
         ${nameHtml(it)}
         <div class="sub">${it.duration ? hms(it.duration) : "длина неизвестна"}</div>
-        <div class="who">${who}</div>
       </div>
+      <div class="who">${who}</div>
       <div class="ppl ${roles ? "" : "off"}">
         <div class="lbl">Участников</div>
         <select data-a="ppl" ${can ? "" : "disabled"}>${opts}</select>
@@ -568,6 +570,20 @@ $("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 &&
 // ---------------------------------------------------------------- диктофон
 let rec = {recording: false, on: {mic: true, sys: true}, levels: {}, missing: {}, available: {}}, recTimer = null, recBusy = false;
 let recJob = "";   // id сохранённой записи в очереди: её распознавание видно и здесь
+let recFinal = "";   // id записи, чей готовый текст показан вместо текста на ходу
+async function showRecFinal(id) {   // распознана или поправлена: в диктофоне – готовый текст с именами
+  recFinal = id;
+  const r = await api.result_lines(id);
+  if (recJob !== id || !r.lines || !r.lines.length) return;
+  const order = [];
+  dropDrafts(); $("liveFinals").innerHTML = "";
+  for (const l of r.lines) {
+    const d = lineEl({src: "fin", start: l.start, who: l.who, text: l.text, voice: null}, false);
+    if (l.who) { if (!order.includes(l.who)) order.push(l.who); d.classList.add("v" + order.indexOf(l.who) % 8); }
+    $("liveFinals").appendChild(d);
+  }
+  renderLiveMode();
+}
 $("recSpeakers").checked = localStorage.getItem("sayso-rec-speakers") !== "0";
 $("recSpeakers").onchange = () => localStorage.setItem("sayso-rec-speakers", $("recSpeakers").checked ? "1" : "0");
 function renderRecJob() {
@@ -577,10 +593,13 @@ function renderRecJob() {
     const l = live[it.id], name = l && l.stages[l.index];
     html = name ? `${esc(name)}… ${Math.round(Math.min(l.frac, 1) * 100)}%` : "Распознаётся…";
   } else if (it && it.state === "done") {
-    html = "Готово" + (it.page ? ` · <button class="link" data-rj="page">Правки</button>` : "")
-      + ` · <button class="link" data-rj="text">Текст</button>`;
+    html = `<span class="badge b-done">Готово</span>`
+      + (it.page ? `<button class="small" data-rj="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>`
+        : `<button class="small" disabled title="Распознана без спикеров">Правки</button>`)
+      + `<button class="small" data-rj="text">Текст</button><button class="small" data-rj="folder">Папка</button>`;
+    if (recFinal !== it.id) showRecFinal(it.id);
   } else if (it && it.state === "error") {
-    html = `Ошибка: ${esc(it.error)} · <button class="link" data-rj="retry">Повторить</button>`;
+    html = `<span class="badge b-error">Ошибка</span> ${esc(it.error)} <button class="small" data-rj="retry">Повторить</button>`;
   } else if (it && it.state === "paused") html = "Остановлено";
   else if (it && it.state === "queued") html = snap.paused ? "В очереди, очередь на паузе" : "В очереди";
   if (el._html !== html) { el.innerHTML = html; el._html = html; }

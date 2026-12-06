@@ -292,6 +292,33 @@ def recognized(recording: Path) -> list[str]:
         return []
 
 
+_FOUND: dict[str, tuple[tuple, list[str]]] = {}  # found_speakers: файл -> (размер и время, имена)
+
+
+def found_speakers(path: Path) -> list[str]:
+    """Кто говорит в готовой расшифровке, по шапке .speakers.txt («- Имя: 00:01:23 речи»): для карточки.
+    Файл перечитывается, только когда изменился (правки, новый прогон)."""
+    try:
+        st = path.stat()
+    except OSError:
+        return []
+    sig = (st.st_mtime_ns, st.st_size)
+    got = _FOUND.get(str(path))
+    if got and got[0] == sig:
+        return got[1]
+    names: list[str] = []
+    try:
+        for line in path.read_text(encoding="utf-8").splitlines()[1:]:
+            if line.startswith("- "):
+                names.append(line[2:].split(": ", 1)[0])
+            elif names or line.startswith("["):
+                break
+    except (OSError, ValueError):
+        return []
+    _FOUND[str(path)] = (sig, names)
+    return names
+
+
 class Worker:
     """Распознаёт записи очереди по порядку в своём потоке. emit(событие) зовётся из этого потока."""
 
@@ -428,7 +455,8 @@ class Worker:
         job = item.job()
         if not item.restart and runner.done(job):
             res = runner.result(job)  # страница правок есть, только если распознано со спикерами
-            return {"state": "done", "result": str(res.base), "page": res.path(results.PAGE).exists()}
+            return {"state": "done", "result": str(res.base), "page": res.path(results.PAGE).exists(),
+                    "found": found_speakers(res.path(results.SPEAKERS))}
         if item.error:  # раньше места остановки: такую запись очередь сама не берёт
             return {"state": "error", "error": item.error}
         state, why = runner.resumable(job)
