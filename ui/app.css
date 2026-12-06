@@ -170,6 +170,22 @@ nav .soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:
 .ln.v1 .who{color:#ffb454}.ln.v2 .who{color:#8be28b}.ln.v3 .who{color:#ff8fb3}.ln.v4 .who{color:#c7a3ff}
 .ln.v5 .who{color:#6ee7d8}.ln.v6 .who{color:#ffd86b}.ln.v7 .who{color:#ff9f6e}.ln.v0 .who{color:var(--acc)}
 .ln.draft .tx{color:var(--mute)}
+/* участники записи: панель над текстом на ходу */
+.pp{display:none}
+.rec-wrap.live .pp:not([hidden]){display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:8px 16px;border-bottom:1px solid var(--line)}
+.chip{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:14px;padding:2px 10px;font-size:13px;
+  background:var(--panel);cursor:grab;user-select:none}
+.chip .dot{width:8px;height:8px;border-radius:50%;background:var(--acc)}
+.chip.v1 .dot{background:#ffb454}.chip.v2 .dot{background:#8be28b}.chip.v3 .dot{background:#ff8fb3}.chip.v4 .dot{background:#c7a3ff}
+.chip.v5 .dot{background:#6ee7d8}.chip.v6 .dot{background:#ffd86b}.chip.v7 .dot{background:#ff9f6e}
+.chip.unnamed .nm{color:var(--mute)}
+.chip.fixed{cursor:default}
+.chip.over{border-color:var(--acc);background:#1a2230}
+.chip .x{border:none;background:none;padding:0 0 0 2px;color:var(--mute);font-size:11px;cursor:pointer}
+.chip .x:hover{color:var(--bad)}
+.chip input,.pp .add{background:transparent;border:none;color:var(--fg);font:inherit;font-size:13px;width:130px;outline:none;padding:0}
+.pp .add{border:1px dashed var(--line);border-radius:14px;padding:2px 10px;width:150px}
+.pp .add:focus{border-color:var(--acc)}
 .ln.nw{grid-template-columns:70px 1fr}
 .switch{display:flex;align-items:center;gap:8px;user-select:none}
 .switch input{display:none}

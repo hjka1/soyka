@@ -563,6 +563,7 @@ function renderRec() {
 }
 async function loadRec() {
   rec = await api.rec_info(); renderRec();
+  if (!rec.recording) loadPP();
   if (localStorage.getItem("sayso-live") === "1" && !rec.live) setLive(true, true);   // модель – заранее
   else { $("liveOn").checked = !!rec.live; renderLiveMode(); }
 }
@@ -582,7 +583,7 @@ $("recBtn").onclick = async () => {
       const r = await api.rec_start();   // с текстом на ходу ждёт загрузки модели
       if (r.error) return toast(r.error);
       rec = {...r, available: rec.available};
-      $("saved").innerHTML = ""; recJob = ""; renderRecJob(); clearLive();
+      $("saved").innerHTML = ""; recJob = ""; renderRecJob(); clearLive(); loadPP();
       if (r.live_error) liveOff(r.live_error + ". Запись идёт без текста на ходу");
       const lost = Object.values(rec.missing);
       if (lost.length) toast("Пишется без: " + lost.join("; "));
@@ -598,6 +599,7 @@ $("recBtn").onclick = async () => {
         recJob = r.id;
         toast(r.message);
         refresh();
+        loadPP();   // следующая запись – со своими участниками
       }
       await loadRec();
     }
@@ -656,7 +658,78 @@ function liveOff(why) {   // текст на ходу выключился са�
   setNote($("liveNote"), esc(why), true); dropDrafts(); renderLiveMode();
 }
 function clearLive() { $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
+
+// ---------------------------------------------------------------- участники записи (панель над текстом)
+// появляются сами (по голосу: из «Людей» с именем, иначе «Спикер N»), их можно добавить заранее,
+// переименовать (двойной щелчок), объединить (перетащить на другого), убрать, пока не говорили
+let ppRows = [], ppOn = true, ppDrag = null;
+async function loadPP() { applyPP(await api.live_people()); }
+function applyPP(r) {
+  if (!r) return;
+  if (r.error) toast(r.error);
+  ppRows = r.rows || []; ppOn = r.voices !== false;
+  if (r.labels) setVoices(r);
+  renderPP();
+}
+function renderPP() {
+  const box = $("pp");
+  box.hidden = !ppOn;
+  if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // правят имя
+  $("ppPeople").innerHTML = (voices || []).map(p => `<option value="${esc(p.name)}">`).join("");
+  box.innerHTML = ppRows.map(r => `<span class="chip v${r.id % 8}${r.named ? "" : " unnamed"}${r.fixed ? " fixed" : ""}" data-id="${r.id}"
+      ${r.fixed ? "" : 'draggable="true"'} title="${r.fixed ? "Сказанное в микрофон" : "Двойной щелчок – переименовать, перетащить на другого – объединить"}">
+      <i class="dot"></i><span class="nm">${r.me ? "Я · " : ""}${esc(r.label)}</span>${!r.fixed && !r.phrases ? '<button class="x" title="Убрать">✕</button>' : ""}</span>`).join("")
+    + `<input class="add" id="ppAdd" list="ppPeople" placeholder="+ участник" maxlength="200" spellcheck="false">`;
+}
+$("pp").addEventListener("keydown", async e => {
+  if (e.target.id === "ppAdd" && e.key === "Enter" && e.target.value.trim()) {
+    const name = e.target.value; e.target.value = ""; e.target.blur(); applyPP(await api.live_add(name));
+  }
+});
+$("pp").addEventListener("click", async e => {
+  const x = e.target.closest(".x"), chip = e.target.closest(".chip");
+  if (x && chip) applyPP(await api.live_remove(+chip.dataset.id));
+});
+$("pp").addEventListener("dblclick", e => {
+  const chip = e.target.closest(".chip");
+  if (!chip || chip.classList.contains("fixed")) return;
+  const r = ppRows.find(r => r.id === +chip.dataset.id), nm = chip.querySelector(".nm");
+  nm.innerHTML = `<input list="ppPeople" maxlength="200" spellcheck="false">`;
+  const inp = nm.querySelector("input");
+  inp.value = r && r.named ? r.label : ""; inp.focus(); inp.select();
+  let done = false;
+  const finish = async ok => {
+    if (done) return; done = true;
+    const v = inp.value.trim();
+    inp.blur();
+    if (ok && v && (!r || v !== r.label)) applyPP(await api.live_rename(+chip.dataset.id, v)); else renderPP();
+  };
+  inp.onkeydown = e => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); };
+  inp.onblur = () => finish(true);
+});
+$("pp").addEventListener("dragstart", e => {
+  const chip = e.target.closest(".chip");
+  if (!chip || chip.classList.contains("fixed")) return;
+  ppDrag = +chip.dataset.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "");
+});
+$("pp").addEventListener("dragover", e => {
+  const chip = e.target.closest(".chip");
+  if (ppDrag === null || !chip || +chip.dataset.id === ppDrag) return;
+  e.preventDefault();
+  document.querySelectorAll("#pp .chip.over").forEach(c => c !== chip && c.classList.remove("over"));
+  chip.classList.add("over");
+});
+$("pp").addEventListener("dragleave", e => { const chip = e.target.closest(".chip"); if (chip && !chip.contains(e.relatedTarget)) chip.classList.remove("over"); });
+$("pp").addEventListener("drop", async e => {
+  const chip = e.target.closest(".chip"), src = ppDrag;
+  ppDrag = null;
+  if (!chip || src === null || +chip.dataset.id === src) return;
+  e.preventDefault();
+  applyPP(await api.live_merge(src, +chip.dataset.id));
+});
+$("pp").addEventListener("dragend", () => { ppDrag = null; document.querySelectorAll("#pp .chip.over").forEach(c => c.classList.remove("over")); });
 function setVoices(e) {
+  if (e.rows && e.kind === "voices") { ppRows = e.rows; renderPP(); }
   voiceLabels = e.labels || {};
   document.querySelectorAll("#liveFinals .ln[data-voice]").forEach(d => {
     const w = d.querySelector(".who"), t = voiceLabels[d.dataset.voice];
