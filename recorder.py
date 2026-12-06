@@ -2,7 +2,9 @@
 
 Как в OBS: оба источника открыты всю запись, кнопка только приглушает свой, поэтому файл не рвётся.
 Каждый источник пишется своей дорожкой рядом с будущим файлом (<имя>.mic.part.wav, <имя>.sys.part.wav),
-по «Стоп» ffmpeg сводит их в <имя>.m4a и дорожки удаляются. Если программа упала посреди записи,
+по «Стоп» ffmpeg сводит их в <имя>.m4a и дорожки удаляются. Если звучали оба источника, в .m4a
+остаются и они сами, отдельными дорожками после общей (audio.mix): так распознавание знает, что
+сказано в микрофон. Если программа упала посреди записи,
 дорожки остаются и записанное не пропадает.
 
 - Микрофон – sounddevice (PortAudio): работает с любым форматом микрофона.
@@ -44,6 +46,7 @@ class Track:
         self.path, self.t0, self.fill_gaps = path, t0, fill_gaps
         self.file = sf.SoundFile(str(path), "w", samplerate=SR, channels=1, subtype="PCM_16")
         self.on = True
+        self.used = False  # источник был включён хоть раз: его дорожка не пустая
         self.written = 0
         self.level = 0.0  # пик последнего куска, 0..1 (для индикатора)
         self.lock = threading.Lock()
@@ -59,6 +62,7 @@ class Track:
             if behind > 0 and (self.written == 0 or (self.fill_gaps and behind > LAG * SR)):
                 self._write(np.zeros(behind, dtype=np.float32))
             chunk = mono if self.on else np.zeros_like(mono)
+            self.used = self.used or self.on
             self.level = float(np.abs(chunk).max()) if len(chunk) else 0.0
             self._write(chunk)
 
@@ -246,8 +250,9 @@ class Recorder:
             t.pad_to(frames)
             t.close()
         parts = [t.path for t in tracks.values()]
+        both = len(tracks) == len(SOURCES) and all(t.used for t in tracks.values())
         try:
-            audio.mix(parts, path)
+            audio.mix(parts, path, names=list(tracks) if both else None)
         except audio.AudioError as e:  # дорожки остаются рядом – записанное не пропало
             raise RecorderError(f"{e}. Записанное – в {', '.join(p.name for p in parts)} в {path.parent}") from None
         for p in parts:

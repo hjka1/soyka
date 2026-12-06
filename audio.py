@@ -1,5 +1,9 @@
 """Звук через ffmpeg: дорожка для распознавания (wav 16 кГц моно), длина записи, сведение дорожек
-диктофона. ffmpeg и ffprobe ищутся здесь и только здесь (exe): рядом с программой – в папке ffmpeg\\
+диктофона.
+
+Запись диктофона с микрофоном и звуком компьютера – .m4a с тремя дорожками: общая (её играют плееры
+и берёт ffmpeg по умолчанию), микрофон, звук компьютера. Дорожки помечены handler_name sayso-mix,
+sayso-mic, sayso-sys: по ним распознавание знает, кто говорил в микрофон. ffmpeg и ffprobe ищутся здесь и только здесь (exe): рядом с программой – в папке ffmpeg\\
 (или ffmpeg\\bin, как в архиве gyan.dev) или в самой папке программы (так их положит сборка .exe),
 иначе – в PATH.
 """
@@ -48,9 +52,14 @@ def _why(r: subprocess.CompletedProcess, last_line: bool = True) -> str:
     return err.splitlines()[-1] if last_line else err[-300:]
 
 
-def to_wav(src: Path, dst: Path) -> None:
-    """Звук записи (любой формат, и видео) -> wav 16 кГц моно."""
-    r = _run("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+TRACK = "sayso-"  # метка дорожек диктофона: sayso-mix, sayso-mic, sayso-sys
+
+
+def to_wav(src: Path, dst: Path, track: int | None = None) -> None:
+    """Звук записи (любой формат, и видео) -> wav 16 кГц моно. track – номер звуковой дорожки
+    (tracks()); без него – дорожка, которую ffmpeg выберет сам (у записи диктофона – общая)."""
+    pick = ["-map", f"0:a:{track}"] if track is not None else []
+    r = _run("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), *pick,
                         "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)])
     if r.returncode:
         raise AudioError(f"ffmpeg не смог прочитать звук из {src.name}: {_why(r)}")
@@ -84,14 +93,41 @@ def duration(path: Path) -> float | None:
         return None
 
 
-def mix(parts: list[Path], out: Path) -> None:
-    """Дорожки -> один моно .m4a (AAC). Источники складываются без ослабления, пики срезает лимитер."""
+def tracks(path: Path) -> dict[str, int]:
+    """Дорожки записи диктофона: {"mix": 0, "mic": 1, "sys": 2}; {} – обычная запись или не узнать."""
+    try:
+        r = _run("ffprobe", ["-v", "error", "-select_streams", "a", "-show_entries", "stream_tags=handler_name",
+                             "-of", "csv=p=0", str(path)], timeout=30)
+    except (AudioError, OSError, subprocess.SubprocessError):
+        return {}
+    if r.returncode:
+        return {}
+    names = [line.strip() for line in r.stdout.splitlines()]
+    out = {n[len(TRACK):]: i for i, n in enumerate(names) if n.startswith(TRACK)}
+    return out if {"mix", "mic", "sys"} <= set(out) else {}
+
+
+def mix(parts: list[Path], out: Path, names: list[str] | None = None) -> None:
+    """Дорожки -> .m4a (AAC). Источники складываются без ослабления, пики срезает лимитер.
+    names (mic, sys) – сохранить и сами дорожки, помеченными, после общей (запись с двух источников)."""
     args = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"]
     for p in parts:
         args += ["-i", str(p)]
     if len(parts) > 1:
-        args += ["-filter_complex", f"amix=inputs={len(parts)}:duration=longest:normalize=0,alimiter=limit=0.97"]
-    args += ["-ac", "1", "-c:a", "aac", "-b:a", "96k", str(out)]
+        pads = "".join(f"[{i}:a]" for i in range(len(parts))) if names else ""  # дорожки нужны и сами
+        args += ["-filter_complex", f"{pads}amix=inputs={len(parts)}:duration=longest:normalize=0,alimiter=limit=0.97"
+                 + ("[mix]" if names else "")]
+    if names and len(parts) > 1:
+        args += ["-map", "[mix]"]
+        for i in range(len(parts)):
+            args += ["-map", f"{i}:a"]
+        args += ["-ac", "1", "-c:a", "aac", "-b:a:0", "96k", "-metadata:s:a:0", f"handler_name={TRACK}mix",
+                 "-disposition:a:0", "default"]
+        for i, n in enumerate(names, 1):
+            args += [f"-b:a:{i}", "64k", f"-metadata:s:a:{i}", f"handler_name={TRACK}{n}", f"-disposition:a:{i}", "0"]
+        args += [str(out)]
+    else:
+        args += ["-ac", "1", "-c:a", "aac", "-b:a", "96k", str(out)]
     r = _run("ffmpeg", args)
     if r.returncode:
         raise AudioError(f"ffmpeg не собрал запись: {_why(r, last_line=False)}")

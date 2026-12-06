@@ -67,7 +67,7 @@ def test_one_source_missing_records_the_other_and_mix_is_called(tmp_path, monkey
     mixed = []
     monkeypatch.setattr(recorder, "_Mic", FakeInput)
     monkeypatch.setattr(recorder, "_System", broken)
-    monkeypatch.setattr(audio, "mix", lambda parts, out: (mixed.append([p.name for p in parts]), out.write_bytes(b"m4a")))
+    monkeypatch.setattr(audio, "mix", lambda parts, out, names=None: (mixed.append([p.name for p in parts]), out.write_bytes(b"m4a")))
     r = recorder.Recorder()
     r.set_source("sys", False)
     path = r.start(tmp_path)
@@ -93,7 +93,7 @@ def test_failed_mix_keeps_the_tracks(tmp_path, monkeypatch):
     monkeypatch.setattr(recorder, "_Mic", FakeInput)
     monkeypatch.setattr(recorder, "_System", FakeInput)
 
-    def fail(parts, out):
+    def fail(parts, out, names=None):
         raise audio.AudioError("ffmpeg не собрал запись")
 
     monkeypatch.setattr(audio, "mix", fail)
@@ -113,6 +113,44 @@ def test_mix_two_tracks_into_one_m4a(tmp_path):
     assert abs(audio.duration(tmp_path / "out.m4a") - 2.0) < 0.1  # по самой длинной дорожке
 
 
+def test_both_sources_heard_keep_their_own_tracks(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(recorder, "_Mic", FakeInput)
+    monkeypatch.setattr(recorder, "_System", FakeInput)
+    monkeypatch.setattr(audio, "mix", lambda parts, out, names=None: (calls.append(names), out.write_bytes(b"m")))
+    r = recorder.Recorder()
+    r.start(tmp_path)
+    r.stop()
+    r.set_source("sys", False)  # звук компьютера выключен всю запись: его дорожка пустая, хранить незачем
+    r.start(tmp_path)
+    r.stop()
+    assert calls == [["mic", "sys"], None]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="нет ffmpeg")
+def test_three_track_m4a_mix_first_sources_marked(tmp_path):
+    t = np.arange(SR * 2) / SR
+    mic, sys_ = tmp_path / "mic.wav", tmp_path / "sys.wav"
+    sf.write(mic, (0.3 * np.sin(2 * np.pi * 440 * t)).astype(np.float32), SR)
+    sf.write(sys_, (0.3 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32), SR)
+    out = tmp_path / "rec.m4a"
+    audio.mix([mic, sys_], out, names=["mic", "sys"])
+    assert audio.tracks(out) == {"mix": 0, "mic": 1, "sys": 2}
+
+    def level(track):  # сила тонов 440 и 1000 Гц в дорожке (окно 1 с: номер отсчёта спектра = Гц)
+        w = tmp_path / f"{track}.wav"
+        audio.to_wav(out, w, track)
+        a, sr = sf.read(w, dtype="float32")
+        spec = np.abs(np.fft.rfft(a[sr // 2: sr // 2 + sr]))
+        return spec[435:446].max(), spec[995:1006].max()
+
+    (m4, m10), (s4, s10), (x4, x10) = level(1), level(2), level(None)
+    assert m4 > 50 * m10 and s10 > 50 * s4  # микрофон и звук компьютера – каждый своё
+    assert x4 > 0.3 * m4 and x10 > 0.3 * s10  # по умолчанию – общая
+    audio.mix([mic, sys_], tmp_path / "plain.m4a")
+    assert audio.tracks(tmp_path / "plain.m4a") == {}  # обычная запись
+
+
 def test_first_chunk_lands_where_it_was_heard(tmp_path):
     t = recorder.Track(tmp_path / "m.wav", t0=0.0)  # микрофон: пропуски не заполняются, но начало – на место
     t.put(np.full(SR // 10, 0.5, dtype=np.float32), now=0.7)  # устройство открылось через 0,6 с
@@ -127,7 +165,7 @@ def test_source_lost_midway_is_reported(tmp_path, monkeypatch):
 
     monkeypatch.setattr(recorder, "_Mic", FakeInput)
     monkeypatch.setattr(recorder, "_System", Dying)
-    monkeypatch.setattr(audio, "mix", lambda parts, out: out.write_bytes(b"m4a"))
+    monkeypatch.setattr(audio, "mix", lambda parts, out, names=None: out.write_bytes(b"m4a"))
     r = recorder.Recorder()
     r.start(tmp_path)
     r.inputs["sys"].error = "устройство отключено"
