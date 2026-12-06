@@ -28,6 +28,7 @@ import asr
 import audio
 import places
 import results
+from errors import SaysoError
 from asr.base import Segment, Word
 from results import AUTO, PAGE, PARTIAL, PROSODY, SPEAKERS, SRT, TEXT, Result
 
@@ -217,6 +218,15 @@ def _progress(recording: Path, stage_names: list[str]):
     return Progress(recording, stage_names)
 
 
+def _me(named_only: bool = False) -> str:
+    """Имя пользователя для его реплик с микрофона; не назвался – «Я» (named_only: тогда пусто)."""
+    try:
+        name = places.me() or ""
+    except SaysoError:
+        name = ""
+    return name if name or named_only else "Я"
+
+
 class Runner:
     """progress(запись, этапы) -> объект с методами stage/update/note/finish/stopped/fail
     (progress.Progress для терминала, своё у окна)."""
@@ -323,7 +333,14 @@ class Runner:
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "audio.wav"
             prog.stage(STAGE_AUDIO)
-            audio.to_wav(job.recording, wav)
+            tracks = audio.tracks(job.recording) if o.speakers else {}  # запись диктофона с двух источников
+            audio.to_wav(job.recording, wav, tracks.get("mix"))
+            split = None
+            if tracks:
+                mic, sys_ = Path(tmp) / "mic.wav", Path(tmp) / "sys.wav"
+                audio.to_wav(job.recording, mic, tracks["mic"])
+                audio.to_wav(job.recording, sys_, tracks["sys"])
+                split = (mic, sys_, _me())
             prog.stage(STAGE_TEXT)
             t_text = time.time()  # без извлечения звука: время самого распознавания
             text, interrupted = self._text(model, wav, job, res, prog, stop, out, state, had)
@@ -342,7 +359,7 @@ class Runner:
                     st = text.state(text.spans, _fingerprint(job.recording), self.tag, o.lang, True)
                     res.path(PARTIAL).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
                 try:
-                    roles = self._roles(model, job, res, wav, text.words(), _Watch(prog, stop), out)
+                    roles = self._roles(model, job, res, wav, text.words(), _Watch(prog, stop), out, split)
                 except Stopped:
                     out.stopped = ("на ролях: текст готов, при следующем запуске посчитаются только роли и интонация"
                                    if keep else "на ролях: прежний полный результат не тронут, новый отброшен")
@@ -400,8 +417,10 @@ class Runner:
         text.spans = tr.spans
         return text, interrupted
 
-    def _roles(self, model, job: Job, res: Result, wav: Path, words: list, prog, out: Outcome) -> dict[str, str]:
-        """-> {вид файла: содержимое} ролей и интонации. Файлы не пишет."""
+    def _roles(self, model, job: Job, res: Result, wav: Path, words: list, prog, out: Outcome,
+               split: tuple[Path, Path, str] | None = None) -> dict[str, str]:
+        """-> {вид файла: содержимое} ролей и интонации. Файлы результата не пишет; запись с двух
+        источников (split) пополняет профиль голоса пользователя, если он назвал себя."""
         if not words:  # речи нет: пометка, чтобы запись считалась готовой и не распознавалась каждый раз
             return {SPEAKERS: f"# {res.base}\n\n{NO_SPEECH}\n"}
         import speakers
@@ -413,7 +432,9 @@ class Runner:
                          params={"asr": model.name, "model": model.model, "device": model.device,
                                  "names_given": bool(job.names), "text_sec": round(out.text_sec)},
                          progress=prog, stem=res.base, models_dir=self.models_dir, people=job.people,
-                         with_prosody=o.prosody)
+                         with_prosody=o.prosody, split=split)
+        if split and r.get("me_emb") is not None and _me(named_only=True):
+            speakers.save_profile(split[2], r["me_emb"])  # потом узнавать и по голосу, без микрофона
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")

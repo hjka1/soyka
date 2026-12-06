@@ -20,7 +20,7 @@ from test_pipeline import SEGS, Fake  # noqa: E402
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst: None)
+    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None: None)
     monkeypatch.setattr(estimate.places, "runs", lambda: tmp_path / "runs.jsonl")
     recs = tmp_path / "rec"
     recs.mkdir()

@@ -282,6 +282,82 @@ def _merge_clusters(segs, samples, sr, threads, min_total, sim, progress=None, m
     return segs
 
 
+# ---------------------------------------------------------------- запись диктофона: микрофон и звук компьютера
+FRAME = 0.05  # с: шаг сравнения громкости дорожек
+ME_SPEECH = 10.0  # с: столько речи в микрофоне – и голос пользователя пополняет его профиль
+
+
+def _rms(x: np.ndarray, sr: int) -> np.ndarray:
+    n = int(FRAME * sr)
+    k = len(x) // n
+    return np.sqrt(np.mean(x[: k * n].reshape(k, n) ** 2, axis=1)) if k else np.zeros(0)
+
+
+def mic_words(words: list[dict], mic: np.ndarray, sys_: np.ndarray, sr: int) -> list[bool]:
+    """Какие слова сказаны в микрофон, а не пришли из динамиков. Слово – пользователя, если в
+    микрофоне звук, а в динамиках тишина, или микрофон намного громче, чем объясняет эхо: насколько
+    тише динамики слышны в микрофоне, видно по самой записи (медиана, пока звучат динамики)."""
+    m, s = _rms(mic, sr), _rms(sys_, sr)
+    n = min(len(m), len(s))
+    m, s = m[:n], s[:n]
+    if not n:
+        return [False] * len(words)
+    floor_m = max(1e-3, 3 * float(np.percentile(m, 10)))
+    floor_s = max(1e-3, 3 * float(np.percentile(s, 10)))
+    loud = s > floor_s
+    echo = float(np.median(m[loud] / s[loud])) if loud.sum() >= 20 else 0.0
+    me = (m > floor_m) & (~loud | (m > 3 * echo * s + floor_m))
+    out = []
+    for w in words:
+        a = int(w["start"] / FRAME)
+        b = max(a + 1, int(np.ceil(w["end"] / FRAME)))
+        part = me[a:b]
+        out.append(bool(part.size) and float(part.mean()) >= 0.5)
+    return out
+
+
+def split_segments(words: list[dict], mic: np.ndarray, sys_: np.ndarray, sr: int, clusters: int, threshold: float,
+                   threads: int, progress=None, models_dir: Path | None = None
+                   ) -> tuple[list[dict], int | None, list[dict]]:
+    """Отрезки говорящих записи с двух источников -> (отрезки, номер пользователя или None, слова
+    с говорящим: слова микрофона – пользователя сразу, остальные – по отрезкам собеседников).
+    Микрофон – пользователь (отрезки по его словам); остальные размечаются по голосу только в звуке
+    компьютера: там чистые голоса собеседников. clusters – участников вместе с пользователем."""
+    mine = mic_words(words, mic, sys_, sr)
+    me_segs = [{"start": t["start"], "end": t["end"], "spk": 0}
+               for t in to_turns([{**w, "spk": 0} for w, f in zip(words, mine) if f])]
+    rest = [w for w, f in zip(words, mine) if not f]
+    others = clusters - 1 if clusters > 0 else -1
+    if not rest or others == 0:
+        other_segs = []
+        if rest:  # один участник, а слова из динамиков есть: всё равно его
+            me_segs = [{"start": t["start"], "end": t["end"], "spk": 0} for t in to_turns([{**w, "spk": 0} for w in words])]
+    elif others == 1:
+        other_segs = [{"start": t["start"], "end": t["end"], "spk": 1} for t in to_turns([{**w, "spk": 1} for w in rest])]
+    else:
+        other_segs = [{**s, "spk": s["spk"] + 1}
+                      for s in diarize(sys_, sr, threads, others, threshold, progress=progress, models_dir=models_dir)]
+        if not other_segs:  # разметка ничего не нашла: собеседники – один человек
+            other_segs = [{"start": t["start"], "end": t["end"], "spk": 1} for t in to_turns([{**w, "spk": 1} for w in rest])]
+    segs = me_segs + other_segs
+    if not segs:
+        return segs, None, []
+    if not other_segs:
+        mine = [True] * len(words)
+    # слова собеседника – только собеседникам: «ближайший отрезок» не должен отдать их пользователю
+    theirs = iter(assign_words([w for w, f in zip(words, mine) if not f], other_segs) if other_segs else [])
+    labeled = [{**w, "spk": 0, "sure": True} if f else next(theirs) for w, f in zip(words, mine)]
+    # номера подряд по первому появлению; пользователь – свой номер
+    order = {}
+    for s in sorted(segs, key=lambda s: s["start"]):
+        order.setdefault(s["spk"], len(order))
+    for s in segs:
+        s["spk"] = order[s["spk"]]
+    for w in labeled:
+        w["spk"] = order[w["spk"]]
+    return segs, (order[0] if me_segs else None), labeled
+
+
 # ---------------------------------------------------------------- слова -> спикеры -> реплики
 def _overlap(a0, a1, b0, b1):
     return max(0.0, min(a1, b1) - max(a0, b0))
@@ -469,18 +545,26 @@ def review_html(data: dict) -> str:
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
         threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
         progress=None, stem: str = "", models_dir: Path | None = None, people: list[str] | None = None,
-        with_prosody: bool = True) -> dict:
+        with_prosody: bool = True, split: tuple[Path, Path, str] | None = None) -> dict:
     """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "md", "html", "data", "n", "named"}.
     names (--names) – имена по порядку появления. Без них имена берутся из voices/ по сходству голоса
     (>= voice_sim); people – кто есть на записи (отмечены в окне): голоса сравниваются только с ними,
     а один человек при одном участнике подписывается сразу, без сравнения.
     with_prosody=False – без интонации: контуры «?», .prosody.md не нужен (md всё равно строится).
-    progress: объект progress.Progress или None."""
+    progress: объект progress.Progress или None.
+    split – запись диктофона с двух источников: (дорожка микрофона, дорожка звука компьютера, имя
+    пользователя) в wav 16 кГц; сказанное в микрофон – пользователя, остальные – по голосу (split_segments).
+    Тогда в ответе и "me_emb" – отпечаток голоса пользователя с микрофона (None – речи мало)."""
     import time
 
     samples, sr = sf.read(str(wav), dtype="float32")
     t0 = time.time()
-    if clusters == 1:  # один человек: размечать голоса незачем, речь – его (отрезки по словам, без тишины)
+    me_id, me_emb, voice = None, None, samples  # voice – где сравнивать голоса с сохранёнными
+    if split:
+        mic, _ = sf.read(str(split[0]), dtype="float32")
+        voice, _ = sf.read(str(split[1]), dtype="float32")
+        segs, me_id, labeled = split_segments(words, mic, voice, sr, clusters, threshold, threads, progress, models_dir)
+    elif clusters == 1:  # один человек: размечать голоса незачем, речь – его (отрезки по словам, без тишины)
         segs = [{"start": t["start"], "end": t["end"], "spk": 0} for t in to_turns([{**w, "spk": 0} for w in words])]
     else:
         segs = diarize(samples, sr, threads, clusters, threshold, progress=progress, models_dir=models_dir)
@@ -488,16 +572,36 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     n = len({s["spk"] for s in segs})
     named = {}
     people = [p.strip() for p in (people or []) if p.strip()]
-    if not names and clusters == 1 and len(people) == 1:
+    if not names and clusters == 1 and len(people) == 1 and not split:
         names = people
     profiles = {} if names else load_profiles()
     if people:
         profiles = {k: v for k, v in profiles.items() if k in people}
+    if split:  # пользователь известен по микрофону: с голосами сверяются только остальные
+        me = split[2]
+        profiles = {k: v for k, v in profiles.items() if k.lower() != me.lower()}
+        if me_id is not None:
+            spans = [(s["start"], s["end"]) for s in segs if s["spk"] == me_id]
+            if sum(b - a for a, b in spans) >= ME_SPEECH:
+                me_emb = span_embedding(extractor(threads, models_dir), mic, sr, spans)
+        names = list(names or [])
     if profiles:
-        refs = speaker_embeddings(extractor(threads, models_dir), samples, sr, segs)
+        others = [s for s in segs if s["spk"] != me_id]
+        refs = speaker_embeddings(extractor(threads, models_dir), voice, sr, others)
         named = match_profiles(refs, profiles, voice_sim)
         names = [named.get(k, f"Спикер {k + 1}") for k in range(n)]
-    turns = to_turns(assign_words(words, segs))
+    if me_id is not None:  # пользователь – по имени, собеседники без имени – «Спикер 1, 2…» подряд, без него
+        given = list(names)
+        names, other = [], 0
+        for k in range(n):
+            if k == me_id:
+                names.append(split[2])
+                continue
+            other += 1
+            known = k in named or (k < len(given) and given[k] and given[k] != f"Спикер {k + 1}")
+            names.append(given[k] if known else f"Спикер {other}")
+        named.pop(me_id, None)
+    turns = to_turns(labeled if split else assign_words(words, segs))
     t1 = time.time()
     if with_prosody:
         if progress:
@@ -508,9 +612,9 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
         for tr in turns:
             _plain(tr)
     p = {**(params or {}), "threshold": threshold, "clusters": clusters, "voice_sim": voice_sim, "threads": threads,
-         "prosody": with_prosody, "people": people,
+         "prosody": with_prosody, "people": people, "split": bool(split),
          "names_given": bool(params and params.get("names_given")), "audio_sec": round(len(samples) / sr, 1),
          "diar_sec": round(t_diar, 1), "prosody_sec": round(time.time() - t1, 1)}
     txt, md = render(turns, base, names, title)
     data = export(turns, base, names, title, media, p, stem)
-    return {"txt": txt, "md": md, "html": review_html(data), "data": data, "n": n, "named": named}
+    return {"txt": txt, "md": md, "html": review_html(data), "data": data, "n": n, "named": named, "me_emb": me_emb}

@@ -81,7 +81,7 @@ SEGS = [Segment(0, 5, "Раз.", [Word(0, 5, " Раз.")]), Segment(5, 6, "", []
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst: None)
+    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None: None)
     rec = tmp_path / "встреча.m4a"
     rec.write_bytes(b"")
     progs = []
@@ -357,3 +357,40 @@ def test_apply_review_keeps_a_run_without_intonation_without_it(tmp_path, monkey
     apply_review.rebuild(data, base)
     assert (tmp_path / "встреча.gigaam-v4-rnnt.speakers.txt").exists()
     assert not (tmp_path / "встреча.gigaam-v4-rnnt.prosody.md").exists()
+
+
+def test_two_source_recording_gives_tracks_to_roles_and_feeds_users_voice(setup, monkeypatch):
+    import numpy as np
+    import speakers
+
+    make, job, progs, tmp = setup
+    monkeypatch.setattr(pipeline.audio, "tracks", lambda p: {"mix": 0, "mic": 1, "sys": 2})
+    pulled = []
+    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None: pulled.append((dst.name, track)))
+    monkeypatch.setattr(pipeline.places, "me", lambda: "Миша")
+    got, saved = {}, []
+
+    def roles(wav, words, *a, **k):
+        got.update(k)
+        return {"txt": "роли\n", "md": "", "html": "", "data": {}, "n": 2, "named": {}, "me_emb": np.ones(4)}
+    monkeypatch.setattr(speakers, "run", roles)
+    monkeypatch.setattr(speakers, "save_profile", lambda name, emb: saved.append(name))
+    make(speakers=True).run(job)
+    assert pulled == [("audio.wav", 0), ("mic.wav", 1), ("sys.wav", 2)]
+    assert [p.name for p in got["split"][:2]] == ["mic.wav", "sys.wav"] and got["split"][2] == "Миша"
+    assert saved == ["Миша"]
+    monkeypatch.setattr(pipeline.places, "me", lambda: "")  # не назвался: подпись «Я», голос не копится
+    make(speakers=True, force=True).run(job)
+    assert got["split"][2] == "Я" and saved == ["Миша"]
+
+
+def test_plain_recording_has_no_split(setup, monkeypatch):
+    import speakers
+
+    make, job, progs, tmp = setup
+    monkeypatch.setattr(pipeline.audio, "tracks", lambda p: {})
+    got = {}
+    monkeypatch.setattr(speakers, "run", lambda wav, words, *a, **k: got.update(k) or {
+        "txt": "", "md": "", "html": "", "data": {}, "n": 1, "named": {}})
+    make(speakers=True).run(job)
+    assert got["split"] is None
