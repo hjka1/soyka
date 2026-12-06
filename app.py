@@ -12,6 +12,7 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
 - Закрытие окна во время распознавания: «Стоп» с сохранением места, запись потом продолжится.
 - Диктофон (recorder.py): микрофон и звук компьютера в один файл в папке записей; по «Стоп» запись
   сохраняется и, если отмечено, встаёт в очередь. Закрытие окна во время записи её сохраняет.
+- Плеер: звук записи отдаёт player.py (локальный сервер с перемоткой); mkv/mov/avi перекодируются.
 - «Правки» открывают страницу правок (.review.html) отдельным окном; «Сохранить» в нём пишет
   .review.json рядом с записью и сразу применяет его (apply_review.apply): пересборка файлов, голоса.
 """
@@ -32,6 +33,7 @@ import apply_review
 import asr
 import catalog
 import places
+import player
 import recorder
 import rename
 import results
@@ -84,6 +86,7 @@ class Api:
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
         self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
         self._reviews: dict[str, webview.Window] = {}  # открытые окна правок: путь .review.html -> окно
+        self._player = player.Player(self._path_of)
         if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
             self._use_default_model()
 
@@ -127,6 +130,12 @@ class Api:
 
     def _item(self, id: str):
         return self._queue.get(id)
+
+    def _path_of(self, id: str) -> Path | None:
+        try:
+            return Path(self._queue.get(id).path)
+        except KeyError:
+            return None
 
     # ---------------------------------------------------------------- что есть
     def info(self) -> dict:
@@ -302,6 +311,11 @@ class Api:
 
     def stop_after(self, on: bool) -> None:
         self._worker.set_stop_after(bool(on))
+
+    # ---------------------------------------------------------------- плеер
+    def play_source(self, id: str, convert: bool = False) -> dict:
+        """Адрес звука записи для плеера окна (player.py); convert – перекодировать в любом случае."""
+        return self._player.source(id, bool(convert))
 
     # ---------------------------------------------------------------- открыть
     def _result(self, id: str, kind: str) -> Path | None:
@@ -567,7 +581,10 @@ def main() -> int:
     window = webview.create_window("Sayso", url=str(places.resource("ui") / "app.html"), js_api=api,
                                    width=1320, height=820, min_size=(1040, 620), background_color="#14161a")
     api._bind(window)
-    webview.start(private_mode=False)
+    try:
+        webview.start(private_mode=False)
+    finally:
+        api._player.close()  # перекодированный звук – из временной папки
     return 0
 
 

@@ -82,6 +82,7 @@ function render() {
   list.innerHTML = `<div class="drop">${items.length ? "Перетащите файлы сюда" : `<div class="empty">Перетащите файлы сюда</div>`}</div>`;
   for (const it of items) list.appendChild(itemEl(it));
   fitStatus(list);
+  syncPlayer();
   if (snap.settings_error && snap.settings_error !== shownSettingsError) toast(shownSettingsError = snap.settings_error);
 }
 
@@ -127,6 +128,7 @@ function itemEl(it) {
   el.querySelector("[data-a=ppl]").onchange = async e => { toast(await api.set_clusters(it.id, +e.target.value)); refresh(); };
   el.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { toast(await api.remove_person(it.id, b.dataset.rm)); refresh(); });
   el.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(it, b.dataset.act));
+  const pb = el.querySelector("[data-play]"); if (pb) pb.onclick = () => playItem(it);
   renameHandlers(el, it);
   dragHandlers(el, it);
   personDrop(el, it);
@@ -197,12 +199,92 @@ async function act(it, a) {
   refresh();
 }
 
+// ---------------------------------------------------------------- плеер
+// звук отдаёт player.py по http (Range – перемотка); не заиграл формат – просим перекодированный
+const audioEl = $("audio");
+let pl = {id: null, converted: false, seeking: false};
+audioEl.playbackRate = audioEl.defaultPlaybackRate = +(localStorage.getItem("sayso-rate") || 1);
+$("plRate").value = String(audioEl.playbackRate);
+
+async function playItem(it) {
+  if (pl.id === it.id) return togglePlay();
+  await loadSource(it, false);
+}
+async function loadSource(it, convert) {
+  pl = {id: it.id, converted: convert, seeking: false};
+  $("player").hidden = false; $("player").classList.add("loading");
+  $("plName").textContent = $("plName").title = it.name;
+  $("plCur").textContent = $("plDur").textContent = "0:00"; $("plSeek").value = 0;
+  if (convert) $("plName").textContent = "Готовлю звук…";
+  audioEl.removeAttribute("src"); audioEl.load();
+  const r = await api.play_source(it.id, convert);
+  if (pl.id !== it.id) return;   // пока готовился, выбрали другую запись
+  $("plName").textContent = it.name;
+  if (r.error) { toast(r.error); return closePlayer(); }
+  audioEl.src = r.url;
+  audioEl.playbackRate = +$("plRate").value;
+  audioEl.play().catch(() => {});   // ошибка формата придёт событием error
+  playButtons();
+}
+function togglePlay() { if (!pl.id) return; audioEl.paused ? audioEl.play().catch(() => {}) : audioEl.pause(); }
+function closePlayer() {
+  pl = {id: null, converted: false, seeking: false};
+  audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load();
+  $("player").hidden = true; playButtons();
+}
+function seekBy(sec) { if (pl.id && isFinite(audioEl.duration)) audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, audioEl.currentTime + sec)); }
+function playButtons() {
+  const on = pl.id && !audioEl.paused;
+  $("plToggle").textContent = on ? "⏸" : "▶";
+  document.querySelectorAll(".item [data-play]").forEach(b => {
+    const mine = b.closest(".item").dataset.id === pl.id;
+    b.classList.toggle("on", !!mine); b.textContent = mine && on ? "⏸" : "▶";
+  });
+}
+function syncPlayer() {   // запись убрали или файла не стало – плеер закрывается; переименовали – новое имя
+  if (!pl.id) return playButtons();
+  const it = snap.items.find(x => x.id === pl.id);
+  if (!it || it.state === "missing") return closePlayer();
+  if ($("plName").textContent !== "Готовлю звук…") $("plName").textContent = $("plName").title = it.name;
+  playButtons();
+}
+audioEl.addEventListener("loadedmetadata", () => {
+  $("player").classList.remove("loading");
+  $("plSeek").max = audioEl.duration || 0; $("plDur").textContent = ms(audioEl.duration);
+});
+audioEl.addEventListener("timeupdate", () => {
+  if (pl.seeking) return;
+  $("plSeek").value = audioEl.currentTime; $("plCur").textContent = ms(audioEl.currentTime);
+});
+for (const ev of ["play", "pause", "ended"]) audioEl.addEventListener(ev, playButtons);
+audioEl.addEventListener("error", () => {
+  if (!pl.id || !audioEl.getAttribute("src")) return;
+  const it = snap.items.find(x => x.id === pl.id);
+  if (it && !pl.converted) loadSource(it, true);   // кодек внутри файла окну незнаком – через ffmpeg
+  else { toast("Запись не воспроизводится"); closePlayer(); }
+});
+$("plSeek").addEventListener("input", () => { pl.seeking = true; $("plCur").textContent = ms(+$("plSeek").value); });
+$("plSeek").addEventListener("change", () => { audioEl.currentTime = +$("plSeek").value; pl.seeking = false; });
+$("plToggle").onclick = togglePlay;
+$("plBack").onclick = () => seekBy(-10);
+$("plFwd").onclick = () => seekBy(10);
+$("plClose").onclick = closePlayer;
+$("plRate").onchange = () => { audioEl.playbackRate = audioEl.defaultPlaybackRate = +$("plRate").value; localStorage.setItem("sayso-rate", $("plRate").value); };
+document.addEventListener("keydown", e => {   // пробел – пауза, если не печатают в поле
+  if (e.code !== "Space" || !pl.id || !$("t-queue").classList.contains("on") || e.repeat) return;
+  const t = e.target, tag = t.tagName;
+  if (tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && t.type !== "range" && t.type !== "checkbox")) return;
+  e.preventDefault();   // и не нажимать кнопку в фокусе
+  togglePlay();
+});
+
 // ---------------------------------------------------------------- переименование
 function nameHtml(it) {
   const [stem, ext] = split(it.name);
   if (editing === it.id) return `<div class="name"><input id="renIn" value="${esc(stem)}" spellcheck="false"><span class="ext">${esc(ext)}</span></div>`;
   const err = renameErr[it.id] || (it.rename_error ? {msg: it.rename_error, busy: !!it.pending_name, name: it.pending_name} : null);
-  return `<div class="name"><span class="t" title="${esc(it.path)}\nДвойной щелчок – переименовать">${esc(it.name)}</span>
+  const play = it.state === "missing" ? "" : `<button class="play" data-play title="Слушать">▶</button>`;
+  return `<div class="name">${play}<span class="t" title="${esc(it.path)}\nДвойной щелчок – переименовать">${esc(it.name)}</span>
       ${it.state === "missing" ? "" : `<button class="ren" title="Переименовать">✎</button>`}</div>` +
     (it.pending_name && !it.rename_error ? `<div class="pending">Станет «${esc(it.pending_name)}», когда распознавание закончится или остановится</div>` : "") +
     (err ? `<div class="rerr">${esc(err.msg)}

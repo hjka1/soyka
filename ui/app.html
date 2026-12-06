@@ -27,6 +27,21 @@
       <button class="small" id="clearDone">Убрать готовые</button>
     </div>
     <div class="qlist" id="qlist"></div>
+    <div class="player" id="player" hidden>
+      <button class="pl-play" id="plToggle" title="Пауза – пробел">▶</button>
+      <button class="small" id="plBack" title="Назад на 10 с">−10</button>
+      <button class="small" id="plFwd" title="Вперёд на 10 с">+10</button>
+      <span class="pl-time" id="plCur">0:00</span>
+      <input type="range" id="plSeek" min="0" max="0" step="0.1" value="0">
+      <span class="pl-time" id="plDur">0:00</span>
+      <select id="plRate" title="Скорость">
+        <option value="0.75">0,75×</option><option value="1">1×</option><option value="1.25">1,25×</option>
+        <option value="1.5">1,5×</option><option value="1.75">1,75×</option><option value="2">2×</option>
+      </select>
+      <span class="pl-name" id="plName"></span>
+      <button class="small" id="plClose" title="Закрыть">✕</button>
+      <audio id="audio" preload="auto"></audio>
+    </div>
     <div class="controls">
       <button class="primary" id="start">▶ Начать</button>
       <button id="pause" disabled>⏸ Пауза</button>

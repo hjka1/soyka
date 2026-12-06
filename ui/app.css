@@ -129,6 +129,20 @@ nav .soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:
 .controls .total b{color:var(--fg);font-weight:600}
 .after-on{border-color:var(--warn)!important;color:var(--warn)}
 
+/* плеер */
+.player{flex:none;display:flex;align-items:center;gap:8px;background:var(--panel2);border-top:1px solid var(--line);padding:7px 16px}
+.player[hidden]{display:none}
+.pl-play{width:34px;height:30px;padding:0;font-size:13px}
+.pl-time{font-size:12px;color:var(--mute);font-variant-numeric:tabular-nums;min-width:38px;text-align:center}
+#plSeek{flex:1;min-width:120px;accent-color:var(--acc);cursor:pointer}
+#plRate{padding:2px 4px;font-size:12px}
+.pl-name{font-size:12px;color:var(--mute);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.player.loading #plSeek{opacity:.4}
+.name .play{background:none;border:1px solid var(--line);border-radius:50%;width:22px;height:22px;padding:0;flex:none;
+  font-size:9px;color:var(--mute);line-height:1}
+.name .play:hover{color:var(--acc)}
+.name .play.on{color:var(--acc);border-color:var(--acc)}
+
 /* диктофон */
 .center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
 .rec-btn{width:88px;height:88px;border-radius:50%;background:#2a1a1d;border:2px solid var(--bad);color:var(--bad);font-size:15px;font-weight:600}

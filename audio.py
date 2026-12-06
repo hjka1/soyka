@@ -56,6 +56,14 @@ def to_wav(src: Path, dst: Path) -> None:
         raise AudioError(f"ffmpeg не смог прочитать звук из {src.name}: {_why(r)}")
 
 
+def to_m4a(src: Path, dst: Path) -> None:
+    """Звук записи (любой формат, и видео) -> .m4a (AAC) для плеера окна; каналы не сводятся."""
+    r = _run("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src),
+                        "-vn", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4", str(dst)])
+    if r.returncode:
+        raise AudioError(f"ffmpeg не смог прочитать звук из {src.name}: {_why(r)}")
+
+
 def read(src: Path):
     """Звук записи в память: (отсчёты float32, частота 16000)."""
     import soundfile as sf
