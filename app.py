@@ -48,7 +48,21 @@ import speakers
 import status
 from errors import SaysoError
 from jobqueue import OPTION_KEYS, Queue, Worker
-from results import PAGE, REVIEW, SPEAKERS, TEXT
+from results import AUTO, PAGE, REVIEW, SPEAKERS, TEXT
+
+def person_name_error(name: str) -> str:
+    """Ошибка в имени человека из «Людей» или "". Имя – файл голоса voices/<имя>.npy: точка в конце ему не мешает
+    («Анна К.»), а запрещённые знаки и имена устройств Windows – мешают."""
+    if not name.strip():
+        return "Имя не может быть пустым"
+    if rename.BAD_CHARS.search(name):
+        return 'В имени нельзя \\ / : * ? " < > |'
+    if rename.RESERVED.fullmatch(name):
+        return f"«{name}» – имя устройства Windows, так назвать нельзя"
+    if len(name) > 200:
+        return "Слишком длинное имя"
+    return ""
+
 
 RESULT_LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)\] (.*)")  # строка готового текста: [00:01:23] Имя: текст
 
@@ -233,7 +247,7 @@ class Api:
                 return {"error": "Имя не может быть пустым"}
             places.save_settings(me="")
             return {"people": self.people()}
-        err = rename.check_name(name).replace("В имени файла", "В имени").replace("файл так назвать", "так назвать")
+        err = person_name_error(name)
         if err:
             return {"error": err}
         mine = old and (places.voices() / f"{old}.npy").exists()
@@ -256,6 +270,102 @@ class Api:
         places.save_settings(me=name)
         self._emit({"type": "people"})
         return {"people": self.people()}
+
+    def _transcripts_with(self, name: str) -> list[Path]:
+        """Готовые расшифровки, где говорит name: в папке записей (со вложенными) и у записей очереди.
+        -> пути без вида файла (C:/rec/встреча.gigaam-v4-rnnt)."""
+        try:
+            home = places.recordings()
+        except SaysoError:
+            home = None
+        with self._queue.lock:
+            dirs = {Path(i.path).parent for i in self._queue.items}
+        found: dict[str, Path] = {}
+        scans = [(d, False) for d in dirs] + ([(home, True)] if home else [])
+        for d, deep in scans:
+            for kind in (REVIEW, AUTO):
+                try:
+                    files = list(d.rglob(f"*{kind}") if deep else d.glob(f"*{kind}"))
+                except OSError:
+                    continue
+                for p in files:
+                    base = p.with_name(p.name[: -len(kind)])
+                    if str(base).lower() in found or results.parse(p) is None:
+                        continue
+                    try:
+                        raw = p.read_text(encoding="utf-8")
+                        if any(s.get("name", "").strip() == name for s in json.loads(raw).get("speakers", [])):
+                            found[str(base).lower()] = base
+                    except (OSError, ValueError, AttributeError):
+                        continue
+        return sorted(found.values())
+
+    def person_usage(self, name: str) -> dict:
+        """Для окна «Переименовать»: в скольких готовых расшифровках есть этот человек."""
+        return {"files": len(self._transcripts_with(name))}
+
+    def rename_person(self, old: str, new: str, files: bool = False, sure: bool = False) -> dict:
+        """Переименовать человека из «Людей»: голос, записи очереди, у «Я» – имя в настройках; files – и в готовых
+        расшифровках (правки и автоматический результат, файлы пересобираются). Под новым именем уже другой
+        человек – отказ: двух людей не смешивать. «Я» без своего голоса может взять сохранённый (sure)."""
+        new = new.strip()
+        me = self._me()
+        is_me = bool(me) and old.lower() == me.lower()
+        if not new:
+            return {"error": "Имя не может быть пустым"}
+        err = person_name_error(new)
+        if err:
+            return {"error": err}
+        if new == old:
+            return {"people": self.people()}
+        d = places.voices()
+        mine = (d / f"{old}.npy").exists()
+        taken = new.lower() != old.lower() and (
+            (d / f"{new}.npy").exists() or any(p["name"].lower() == new.lower() for p in self.people()))
+        if taken:
+            if not (is_me and not mine):
+                return {"error": f"«{new}» уже есть в «Людях»: выберите другое имя"}
+            if not sure:
+                return {"confirm": f"Голос «{new}» уже сохранён. Это ваш голос?"}
+        bases = self._transcripts_with(old) if files else []
+        pages = {str(b.with_name(b.name + PAGE)).lower() for b in bases}
+        open_ = [k for k in self._reviews if k.lower() in pages]
+        if open_:
+            return {"error": f"Закройте окно правок «{Path(open_[0]).name[: -len(PAGE)]}»: в нём старое имя"}
+        lock = self._worker.files  # голоса читает распознавание и пишут правки
+        if not lock.acquire(blocking=False):
+            return {"error": "Имя меняется, когда очередь стоит и правки применены"}
+        failed = 0
+        try:
+            if not taken:
+                speakers.rename_profile(old, new)
+            for b in bases:
+                try:
+                    src = None
+                    for kind in (AUTO, REVIEW):  # правки строятся поверх автоматического результата
+                        js = b.with_name(b.name + kind)
+                        if js.exists():
+                            apply_review.rename_speaker(js, old, new)
+                            src = js
+                    if src:
+                        apply_review.rebuild(json.loads(src.read_text(encoding="utf-8")), b, log=lambda *a: None)
+                except (OSError, ValueError, KeyError):
+                    failed += 1
+        except FileExistsError:
+            return {"error": f"«{new}» уже есть в «Людях»: выберите другое имя"}
+        except OSError as e:
+            return {"error": f"Не переименовалось: {e}"}
+        finally:
+            lock.release()
+        self._queue.rename_person(old, new)
+        if is_me:
+            places.save_settings(me=new)
+        self._emit({"type": "people"})
+        self._emit({"type": "applied"})  # готовый текст в диктофоне – с новым именем
+        out = {"people": self.people(), "changed": len(bases) - failed}
+        if failed:
+            out["error"] = f"Не удалось поменять имя в {failed} из {len(bases)} расшифровок: файлы открыты или испорчены"
+        return out
 
     def settings(self) -> dict:
         try:

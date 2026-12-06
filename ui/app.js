@@ -867,10 +867,11 @@ function renderVoices() {
   const me = voices.find(v => v.me);
   const meRow = me
     ? `<div class="srow"><div>${esc(me.name)}<span class="me-tag">вы</span></div><div class="mute small">образцов голоса: ${me.n}</div>
-        <div><button class="small" id="meEdit">Изменить имя</button>${me.n ? ` <button class="small danger" data-v="${esc(me.name)}" data-me="1">Удалить голос</button>` : ""}</div></div>`
+        <div><button class="small" data-ren="${esc(me.name)}">Изменить имя</button>${me.n ? ` <button class="small danger" data-v="${esc(me.name)}" data-me="1">Удалить голос</button>` : ""}</div></div>`
     : `<div class="srow"><div>Вы</div><div></div><div><button class="small" id="meEdit">Указать имя</button></div></div>`;
-  $("voices").innerHTML = meRow + voices.filter(v => !v.me).map(v => `<div class="srow"><div>${esc(v.name)}</div><div class="mute small">образцов голоса: ${v.n}</div><div><button class="small danger" data-v="${esc(v.name)}">Удалить</button></div></div>`).join("");
-  $("meEdit").onclick = () => askMe(false, me ? me.name : "");
+  $("voices").innerHTML = meRow + voices.filter(v => !v.me).map(v => `<div class="srow"><div>${esc(v.name)}</div><div class="mute small">образцов голоса: ${v.n}</div><div><button class="small" data-ren="${esc(v.name)}">Изменить имя</button> <button class="small danger" data-v="${esc(v.name)}">Удалить</button></div></div>`).join("");
+  if ($("meEdit")) $("meEdit").onclick = () => askMe(false, "");
+  $("voices").querySelectorAll("[data-ren]").forEach(b => b.onclick = () => askRename(b.dataset.ren));
   $("voices").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
     const name = b.dataset.v;
     if (!confirm(b.dataset.me ? `Удалить образцы вашего голоса? Имя останется, голос запишется заново.`
@@ -879,6 +880,45 @@ function renderVoices() {
     renderPool(); renderVoices(); refresh();
   });
 }
+// ---------------------------------------------------------------- переименовать человека из «Людей»
+// имя меняется в «Людях» и в очереди; если человек есть в готовых расшифровках – спросить, менять ли и там
+let ren = {old: "", name: ""};
+function askRename(old) {
+  ren = {old, name: ""};
+  $("renTitle").textContent = `Переименовать «${old}»`;
+  $("renStep1").hidden = false; $("renStep2").hidden = true;
+  $("renName").value = old; $("renErr").textContent = "";
+  $("renDlg").hidden = false; $("renName").focus(); $("renName").select();
+}
+function renClose() { $("renDlg").hidden = true; }
+async function renNext() {
+  const name = $("renName").value.trim();
+  if (!name) { $("renErr").textContent = "Введите имя"; return; }
+  if (name === ren.old) { renClose(); return; }
+  ren.name = name;
+  $("renOk").disabled = true;
+  const u = await api.person_usage(ren.old);
+  $("renOk").disabled = false;
+  if (!u.files) { renDo(false); return; }
+  $("renAsk").innerHTML = `«${esc(ren.old)}» → «${esc(name)}». В «Людях» и в очереди имя поменяется сразу.<br>
+    «${esc(ren.old)}» есть в ${u.files} ${plural(u.files, "готовой расшифровке", "готовых расшифровках", "готовых расшифровках")}.`;
+  $("renAll").textContent = `Поменять и в готовых расшифровках (${u.files})`;
+  $("renStep1").hidden = true; $("renStep2").hidden = false;
+}
+async function renDo(files, sure = false) {
+  const r = await api.rename_person(ren.old, ren.name, files, sure);
+  if (r.confirm) { if (confirm(r.confirm)) renDo(files, true); else { $("renStep1").hidden = false; $("renStep2").hidden = true; $("renErr").textContent = "Выберите другое имя"; } return; }
+  if (r.error && !r.people) { $("renStep1").hidden = false; $("renStep2").hidden = true; $("renErr").textContent = r.error; return; }
+  renClose();
+  voices = r.people; renderPool(); renderVoices(); refresh();
+  toast(r.error || (r.changed ? `Имя поменялось в ${r.changed} ${plural(r.changed, "расшифровке", "расшифровках", "расшифровках")}` : ""));
+}
+$("renOk").onclick = renNext;
+$("renCancel").onclick = $("renCancel2").onclick = renClose;
+$("renAll").onclick = () => renDo(true);
+$("renPeople").onclick = () => renDo(false);
+$("renName").onkeydown = e => { if (e.key === "Enter") renNext(); else if (e.key === "Escape") renClose(); };
+
 // ---------------------------------------------------------------- «Я»: имя пользователя
 let meFirst = false;
 function askMe(first, name = "") {   // first – первый запуск: «Пропустить»; потом – смена имени, «Отмена»

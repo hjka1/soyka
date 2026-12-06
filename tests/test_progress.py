@@ -121,5 +121,5 @@ def test_no_media_means_no_file(tmp_path):
 def test_stage_list_follows_options():
     assert tr.stages(False) == [tr.STAGE_AUDIO, tr.STAGE_TEXT]
     full = tr.stages(True)
-    assert full[:2] == [tr.STAGE_AUDIO, tr.STAGE_TEXT] and "Роли: уточнение голосов" in full
-    assert "Роли: уточнение голосов" not in tr.stages(True, clusters=3)  # fixed count skips the merge
+    assert full[:2] == [tr.STAGE_AUDIO, tr.STAGE_TEXT] and "Уточнение голосов" in full
+    assert "Уточнение голосов" not in tr.stages(True, clusters=3)  # fixed count skips the merge

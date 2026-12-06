@@ -35,8 +35,8 @@ SEG_DIR = "sherpa-onnx-pyannote-segmentation-3-0"
 GENERIC = re.compile(r"^Спикер \d+$")
 DEFAULT_CONTOUR = {"k_hi": 8.0, "k_lo": 3.0, "end": 1.0}
 # названия этапов для progress.Progress (transcribe.py строит из них список этапов)
-STAGE_DIAR = "Роли: разметка голосов"
-STAGE_MERGE = "Роли: уточнение голосов"
+STAGE_DIAR = "Разметка голосов"
+STAGE_MERGE = "Уточнение голосов"
 STAGE_PROSODY = "Интонация"
 STAGES = [STAGE_DIAR, STAGE_MERGE, STAGE_PROSODY]
 

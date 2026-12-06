@@ -430,3 +430,49 @@ def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatc
         encoding="utf-8")
     assert a.result_lines("x")["lines"] == [{"start": 1, "who": "Анна", "text": "да: нет"},
                                             {"start": 3723, "who": "Спикер 2", "text": "ок"}]
+
+
+def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch):
+    a, tmp = api
+    import numpy as np
+    a._reviews = {}
+    monkeypatch.setattr(app.places, "HOME", tmp)
+    monkeypatch.setattr(app.places, "voices", lambda: tmp / "voices")
+    rec = tmp / "rec"
+    rec.mkdir()
+    monkeypatch.setattr(app.places, "recordings", lambda: rec)
+    (tmp / "voices").mkdir()
+    np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))
+    np.save(tmp / "voices" / "Борис.npy", np.ones((2, 4), dtype=np.float32))
+    data = {"title": "b", "media": "b.m4a", "params": {"prosody": False}, "stem": "b.gigaam-v4-rnnt",
+            "speakers": [{"name": "Анна", "f0": 200}, {"name": ""}],
+            "turns": [{"spk": 0, "words": [{"w": " да", "s": 0.0, "e": 0.5}]},
+                      {"spk": 1, "words": [{"w": " нет", "s": 1.0, "e": 1.5}]}]}
+    (rec / "b.gigaam-v4-rnnt.auto.json").write_text(app.json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    (rec / "c.gigaam-v4-rnnt.auto.json").write_text(app.json.dumps({**data, "speakers": [{"name": "Борис"}]}), encoding="utf-8")
+    a.add_paths([str(tmp / "a.m4a")])
+    it = a._queue.items[0]
+    a.add_person(it.id, "Анна")
+    assert a.person_usage("Анна") == {"files": 1}
+    assert "уже есть" in a.rename_person("Анна", "борис")["error"]  # двух людей не смешивать
+    assert "нельзя" in a.rename_person("Анна", "Анна/К")["error"]
+    r = a.rename_person("Анна", "Анна К.")  # только в «Людях»
+    assert r["changed"] == 0 and (tmp / "voices" / "Анна К..npy").exists() and it.people == ["Анна К."]
+    assert not (rec / "b.gigaam-v4-rnnt.speakers.txt").exists()  # файлы не тронуты
+    assert a.person_usage("Анна") == {"files": 1}
+    np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))  # снова «Анна», чтобы поменять в файлах
+    a._reviews = {str(rec / "b.gigaam-v4-rnnt.review.html"): None}
+    assert "Закройте окно правок" in a.rename_person("Анна", "Аня", files=True)["error"]
+    a._reviews = {}
+    r = a.rename_person("Анна", "Аня", files=True)
+    assert r["changed"] == 1 and "error" not in r
+    assert app.json.loads((rec / "b.gigaam-v4-rnnt.auto.json").read_text(encoding="utf-8"))["speakers"][0]["name"] == "Аня"
+    txt = (rec / "b.gigaam-v4-rnnt.speakers.txt").read_text(encoding="utf-8")
+    assert "[00:00:00] Аня: да" in txt and "Спикер 2: нет" in txt
+    assert (rec / "b.gigaam-v4-rnnt.review.html").exists()
+    assert a.person_usage("Борис") == {"files": 1} and a.person_usage("Аня") == {"files": 1}
+    a._worker.files.acquire()
+    try:
+        assert "стоит" in a.rename_person("Аня", "Анна")["error"]
+    finally:
+        a._worker.files.release()

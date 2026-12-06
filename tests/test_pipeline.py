@@ -172,7 +172,7 @@ def test_pause_holds_until_resumed_from_another_thread():
 
 def test_one_person_skips_voice_segmentation():
     assert pipeline.stages(True, 1) == [pipeline.STAGE_AUDIO, pipeline.STAGE_TEXT, "Интонация"]
-    assert "Роли: разметка голосов" in pipeline.stages(True, 2)
+    assert "Разметка голосов" in pipeline.stages(True, 2)
 
 
 def test_ctrl_c_saves_text_and_stops_the_queue(setup):
