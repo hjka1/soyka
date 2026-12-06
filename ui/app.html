@@ -91,6 +91,11 @@
 <!-- ================= Диктофон ================= -->
 <div class="tab" id="t-rec">
   <div class="rec-wrap" id="recWrap">
+    <div class="rec-bar">
+      <label class="switch" title="Можно включать и выключать во время записи"><input type="checkbox" id="liveOn"><i></i><span>Текст на ходу</span></label>
+      <label class="check"><input type="checkbox" id="recSpeakers"><span>Спикеры</span></label>
+      <div class="opt-note" id="liveNote"></div>
+    </div>
     <div class="rec-top">
       <div class="clock" id="clock">00:00:00</div>
       <div class="mixer">
@@ -99,11 +104,6 @@
       </div>
       <div class="opt-note warn" id="srcNote"></div>
       <button class="rec-btn" id="recBtn">Запись</button>
-      <div class="rec-opts">
-        <label class="switch" title="Можно включать и выключать во время записи"><input type="checkbox" id="liveOn"><i></i><span>Текст на ходу</span></label>
-        <label class="check"><input type="checkbox" id="recSpeakers"><span>Спикеры</span></label>
-        <div class="opt-note" id="liveNote"></div>
-      </div>
       <div class="saved" id="saved"></div>
       <div class="saved" id="recJob"></div>
     </div>

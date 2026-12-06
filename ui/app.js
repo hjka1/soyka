@@ -393,15 +393,26 @@ $("pick").onclick = async () => { await api.pick_files(); refresh(); };   // ч�
 $("clearDone").onclick = async () => { await api.clear_done(); refresh(); };
 
 // ---------------------------------------------------------------- люди: из стопки справа на запись
+// почему человека нельзя положить на запись ("" – можно); причина видна на записи, пока его держат над ней
+function denyPerson(it, name) {
+  if (!speakersOf(it)) return "Включите «Спикеры» у записи";
+  if (it.state === "running") return "Запись уже распознаётся";
+  if (it.state === "done") return "Запись готова – участников меняют в «Правках»";
+  if (!editable(it)) return "Участников меняют, пока запись ждёт в очереди";
+  if (it.people.includes(name)) return `${name} уже в этой записи`;
+  if (it.clusters > 0 && it.people.length >= it.clusters) return `Участников ${it.clusters} – сначала увеличьте число`;
+  return "";
+}
 function personDrop(el, it) {
   el.addEventListener("dragover", e => {
     if (!dragPerson) return;
     e.preventDefault();
-    const bad = !editable(it) || it.people.includes(dragPerson) || (it.clusters > 0 && it.people.length >= it.clusters);
+    const bad = denyPerson(it, dragPerson);
     e.dataTransfer.dropEffect = bad ? "none" : "copy";
-    el.classList.toggle("pdrop", !bad); el.classList.toggle("pdeny", bad);
+    el.classList.toggle("pdrop", !bad); el.classList.toggle("pdeny", !!bad);
+    if (bad) el.dataset.deny = bad; else delete el.dataset.deny;
   });
-  el.addEventListener("dragleave", e => { if (!el.contains(e.relatedTarget)) el.classList.remove("pdrop", "pdeny"); });
+  el.addEventListener("dragleave", e => { if (!el.contains(e.relatedTarget)) { el.classList.remove("pdrop", "pdeny"); delete el.dataset.deny; } });
   el.addEventListener("drop", async e => {
     if (!dragPerson) return;
     e.preventDefault(); e.stopPropagation();
@@ -419,7 +430,7 @@ function renderPool() {
     : "";
   $("pool").querySelectorAll(".chip").forEach(c => {
     c.ondragstart = e => { dragPerson = c.dataset.p; c.classList.add("dragging"); e.dataTransfer.setData("text/plain", c.dataset.p); e.dataTransfer.effectAllowed = "copy"; };
-    c.ondragend = () => { dragPerson = null; c.classList.remove("dragging"); document.querySelectorAll(".pdrop,.pdeny").forEach(x => x.classList.remove("pdrop", "pdeny")); };
+    c.ondragend = () => { dragPerson = null; c.classList.remove("dragging"); document.querySelectorAll(".pdrop,.pdeny").forEach(x => { x.classList.remove("pdrop", "pdeny"); delete x.dataset.deny; }); };
   });
 }
 
