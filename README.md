@@ -43,7 +43,7 @@ venv\Scripts\pip install -r requirements.txt
 transcribe.bat "C:\recordings\meeting.mp4" --speakers
 ```
 
-Then open `meeting.gigaam-v4-rnnt.review.html` next to the recording, fix what the machine got wrong, save `meeting.gigaam-v4-rnnt.review.json` and drop it on `apply_review.bat`. From now on those people are recognised by voice.
+Then open `meeting\gigaam-v4-rnnt\meeting – правки.html`, fix what the machine got wrong, save the corrections (`meeting.gigaam-v4-rnnt.review.json`, into the recording's folder) and drop them on `apply_review.bat`. From now on those people are recognised by voice.
 
 ## The recording never leaves the machine
 
@@ -51,17 +51,28 @@ Whisper, the diarization models and the pitch tracker run through CTranslate2 an
 
 ## What you get
 
-Next to `meeting.mp4`, named after the recognition model (`meeting.gigaam-v4-rnnt.txt`, Whisper with its size: `meeting.whisper-medium.txt`), so runs of different models do not overwrite each other:
+Every recording gets a folder of its own: next to `meeting.mp4` appears `meeting\` with a copy of the recording (the recording itself stays where it was), and inside it a folder per recognition model (`gigaam-v4-rnnt`, Whisper with its size: `whisper-medium`), so runs of different models do not overwrite each other. The file names are in Russian ("текст" is text, "служебные" is internal):
+
+```
+meeting\
+  meeting.mp4
+  служебные\meeting.progress.txt
+  gigaam-v4-rnnt\
+    meeting – текст.txt, meeting – субтитры.srt, meeting – спикеры.txt, meeting – интонация.md, meeting – правки.html
+    служебные\meeting.auto.json, meeting.review.json
+```
 
 | file | content |
 |---|---|
-| `meeting.<model>.txt` | text with timestamps |
-| `meeting.<model>.srt` | subtitles |
-| `meeting.<model>.speakers.txt` | `[00:12:05] Anna: text of the turn`, with speech share and voice pitch per person in the header |
-| `meeting.<model>.prosody.md` | one row per turn: contour (rise, fall, level), final slope, pitch height, loudness, pauses |
-| `meeting.<model>.review.html` | the review page for a human operator, opens with a double click |
-| `meeting.<model>.auto.json` | the untouched automatic result, used by the benchmark |
-| `meeting.progress.txt` | progress: stage, share done, time spent and a rough estimate of time left. Keep it open in an editor while the run goes, it refreshes itself; at the end it says "Готово" (done) with each stage's time, or shows the error |
+| `– текст.txt` | text with timestamps |
+| `– субтитры.srt` | subtitles |
+| `– спикеры.txt` | `[00:12:05] Anna: text of the turn`, with speech share and voice pitch per person in the header |
+| `– интонация.md` | one row per turn: contour (rise, fall, level), final slope, pitch height, loudness, pauses |
+| `– правки.html` | the review page for a human operator, opens with a double click |
+| `служебные\…auto.json` | the untouched automatic result, used by the benchmark; next to it `.review.json`, the operator's corrections, and `.partial.json`, where a stopped run continues |
+| `служебные\…progress.txt` | progress: stage, share done, time spent and a rough estimate of time left. Keep it open in an editor while the run goes, it refreshes itself; at the end it says "Готово" (done) with each stage's time, or shows the error |
+
+Results of earlier versions (everything next to the recording: `meeting.gigaam-v4-rnnt.txt`) are moved into folders by `venv\Scripts\python.exe migrate_layout.py "C:\recordings"`: it first shows what it will do, and does it with `--apply`.
 
 ## How it works
 
@@ -108,7 +119,7 @@ A single HTML file with the transcript embedded. It reads the recording from the
 | fix the intonation contour | the list after the name; fixed ones get an amber frame |
 | flag for later | ⚑ |
 
-"Save .review.json" writes the corrected transcript next to the recording through the browser's save dialog. "Download .speakers.txt" gives the corrected text alone. "Reset" returns to the automatic result.
+"Save .review.json" writes the corrected transcript through the browser's save dialog: save it into the recording's folder, and `apply_review.bat` puts it in its place (in the program's window "Save and apply" does that at once). "Download .speakers.txt" gives the corrected text alone. "Reset" returns to the automatic result.
 
 The page strings are Russian; the logic is language-free. A small i18n of the template is a welcome pull request.
 
@@ -170,13 +181,13 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    ```
    transcribe.bat cut.mp4 --speakers
    ```
-   A couple of minutes later `cut.gigaam-v4-rnnt.speakers.txt` and `cut.gigaam-v4-rnnt.review.html` appear next to the file. Then the full recording.
+   A couple of minutes later a `cut\` folder appears next to the file, with `gigaam-v4-rnnt\cut – спикеры.txt` and `cut – правки.html`. Then the full recording.
 
 Ctrl+C stops recognition: the text so far is kept, and running the same command again (without `--force`) continues from the next chunk (chunks are cut at pauses, up to 25 s). If the stop came during roles, the text is done and is not recognised again; voice segmentation starts over next time.
 
 Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people; `--clusters 1` for a single speaker skips voice segmentation and keeps intonation and the name by voice), `--no-prosody` (roles without intonation: no `.prosody.md`, empty contours on the review page), `--threshold 0.9`, `--threads 8` (by default from the processor layout: the fast cores' threads on hybrid Intel CPUs, one per core on others; all threads are slower), `--force` (redo even when done or stopped halfway), `--voice-sim 0.6`, `--asr gigaam-v4-rnnt` (recognition model: `gigaam-v4-rnnt` by default, `gigaam-v4-ctc`, `gigaam-ml-v2`, `whisper`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; the model name is part of the result's name, `meeting.<model>.txt`; Whisper results from before this version had no model name, `venv\Scripts\python.exe rename_whisper_results.py <folder> --apply` renames them), `--model small` (Whisper size; without `--asr` it picks Whisper), `--device cpu` (`intel` for GigaAM on Intel integrated graphics, `cuda` for Whisper on NVIDIA; `--list-devices` shows what is there).
 
-**The window** (a draft, its look will be redone): `sayso.bat`. Drop recordings into the queue from Explorer or add them with the button, drag to reorder. Each recording has its own number of people, and people from the saved voices can be dropped onto it (bottom right). Model, device, language, speakers and intonation are shared by the queue. Pause, Stop (the place is kept, the recording continues later) and Stop after the current one; a finished recording has Review, Text and Folder. Review opens the review page in a window of the program: "Save and apply" puts `.review.json` next to the recording and does what `apply_review.bat` does right away. The default model, the CPU thread count and the models (which are downloaded, Download, Delete) are in the settings; the window offers Whisper small, medium, large-v3-turbo and large-v3; `transcribe.bat` without `--asr` uses that default model too. Rename a recording right in the queue (✎). The queue is kept in `queue.json`; closing the window mid-run keeps the place. The recorder takes the microphone and the computer's sound (what plays in the speakers: a call, a video) into one `.m4a` in the recordings folder from the settings; either source can be switched on and off during recording, and after Stop the recording can go straight into the queue.
+**The window** (a draft, its look will be redone): `sayso.bat`. Drop recordings into the queue from Explorer or add them with the button (the recording is copied into its own folder, see above), drag to reorder. Each recording has its own number of people, and people from the saved voices can be dropped onto it (bottom right). Model, device, language, speakers and intonation are shared by the queue. Pause, Stop (the place is kept, the recording continues later) and Stop after the current one; a finished recording has Review, Text and Folder. Review opens the review page in a window of the program: "Save and apply" puts `.review.json` with the model's result and does what `apply_review.bat` does right away. The default model, the CPU thread count and the models (which are downloaded, Download, Delete) are in the settings; the window offers Whisper small, medium, large-v3-turbo and large-v3; `transcribe.bat` without `--asr` uses that default model too. Rename a recording right in the queue (✎). The queue is kept in `queue.json`; closing the window mid-run keeps the place. The recorder takes the microphone and the computer's sound (what plays in the speakers: a call, a video) into one `.m4a`, straight into its own folder inside the recordings folder from the settings; either source can be switched on and off during recording, and after Stop the recording can go straight into the queue.
 
 To rename a recording with all its results: `venv\Scripts\python.exe rename.py "C:\rec\meeting.m4a" "Planning 05.12"`. It renames every model's files and the recording's name inside them (the review page still finds the audio, a stopped run still resumes). If a file is open in another program nothing changes. Save unsaved edits on an open review page first.
 

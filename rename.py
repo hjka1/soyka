@@ -2,21 +2,19 @@ r"""Переименовать запись вместе с её результ�
 
     venv\Scripts\python.exe rename.py "C:\rec\встреча.m4a" "Планёрка 05.12"
 
-Меняются имя записи и всех её результатов рядом – любых моделей (встреча.gigaam-v4-rnnt.txt,
-.speakers.txt, .review.html, .partial.json...) и файла прогресса, а внутри них имя записи:
-media и stem в данных страницы правок, заголовок «# встреча.<модель>», имя в месте остановки
-(иначе страница не найдёт звук, а продолжение с места остановки не узнает запись). Метки
-контуров в calibration/contours.json переходят к новому имени.
+Запись лежит в своей папке (results.py): меняются имя записи, её папки и всех результатов в папках
+моделей (gigaam-v4-rnnt\встреча – текст.txt, служебные\встреча.review.json...) и служебных файлов
+записи (ход распознавания, текст на ходу), а внутри них имя записи: media и stem в данных страницы
+правок, заголовок «# встреча.<модель>», имя в месте остановки (иначе страница не найдёт звук, а
+продолжение с места остановки не узнает запись). Метки контуров в calibration/contours.json
+переходят к новому имени.
 
 Всё или ничего: сначала проверяется, что новые имена свободны, потом файлы переименовываются по
-одному; если какой-то не поддался (открыт в плеере или редакторе), уже переименованные
-возвращаются обратно и ничего не меняется.
+одному, последней – папка записи; если какой-то не поддался (открыт в плеере или редакторе), уже
+переименованные возвращаются обратно и ничего не меняется.
 
-Если рядом есть другая запись с тем же именем и другим расширением (встреча.m4a и встреча.wav),
-результаты у них общие и чьи они – не понять: тогда переименовывается только сама запись, а
-результаты остаются у второй. Переименовать запись в имя, которое уже носит другая запись рядом,
-нельзя: результаты перепутались бы. Запись, которая сейчас распознаётся, переименовывает очередь
-окна после конца или остановки распознавания.
+Рядом уже есть папка или запись с новым именем – нельзя: результаты перепутались бы. Запись, которая
+сейчас распознаётся, переименовывает очередь окна после конца или остановки распознавания.
 
 Несохранённые правки на открытой странице правок (ещё не .review.json) браузер хранит под старым
 именем: их надо сохранить до переименования.
@@ -32,7 +30,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import errors
-import live
 import places
 import results
 from pipeline import MEDIA_EXT
@@ -42,7 +39,6 @@ BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 RESERVED = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?",
                       re.IGNORECASE)  # имена устройств Windows
 MAX_PATH = 259  # без поддержки длинных путей Windows не даёт больше
-PROGRESS = ".progress.txt"
 
 
 class RenameError(Exception):
@@ -105,7 +101,9 @@ def _same_file(a: Path, b: Path) -> bool:
 
 
 def plan(recording: Path, new_name: str) -> Plan:
-    """Что и как переименовать. new_name – имя файла; без расширения – расширение остаётся."""
+    """Что и как переименовать. new_name – имя файла; без расширения – расширение остаётся.
+    Запись в своей папке (results.py): переименовываются запись, её результаты и служебные файлы внутри папки,
+    последней – сама папка."""
     stem = new_name.strip()
     ext = recording.suffix
     if ext and stem.lower().endswith(ext.lower()):
@@ -116,33 +114,44 @@ def plan(recording: Path, new_name: str) -> Plan:
     new_name = stem + ext
     if not recording.exists():
         raise RenameError(f"Файл записи не найден: {recording}")
-    new_rec = recording.with_name(new_name)
-    old_stem, new_stem = recording.stem, new_rec.stem
-    if new_rec.name == recording.name:
+    old_stem, new_stem = recording.stem, stem
+    if new_name == recording.name:
         return Plan(recording, recording, [], {}, old_stem, new_stem)
     folder = recording.parent
+    own = results.placed(recording)  # своя папка – переименуется и она
+    final_dir = folder.with_name(new_stem) if own else folder
+    inner = folder / new_name  # запись внутри папки до переименования самой папки
+    new_rec = final_dir / new_name
+    shared = _recordings(folder, old_stem, but=recording)  # рядом запись с тем же именем: чьи результаты – не понять
+    if own and shared:
+        raise RenameError(f"В папке записи есть ещё «{shared[0].name}»: переименуйте вручную")
     other = _recordings(folder, new_stem, but=recording)
     if other:
         raise RenameError(f"Рядом уже есть запись «{other[0].name}» с этим именем: результаты у них смешались бы")
-    moves = [(recording, new_rec)]
+    if own and final_dir.exists() and not _same_file(folder, final_dir):  # смена регистра букв – та же папка
+        raise RenameError(f"Рядом уже есть папка «{final_dir.name}»")
+    moves = [(recording, inner)]
     edits: dict[Path, str] = {}
-    shared = _recordings(folder, old_stem, but=recording)  # чьи результаты – не понять: остаются на месте
+    final = (lambda p: final_dir / p.relative_to(folder)) if own else (lambda p: p)  # noqa: E731
     for kind in () if shared else results.KINDS:
         for res in results.find(folder, old_stem, kind):
             src = res.path(kind)
             dst = results.Result(folder, new_stem, res.tag).path(kind)
             moves.append((src, dst))
-            text = _fixed(src, kind, res, recording.name, new_rec.name, new_stem)
+            text = _fixed(src, kind, res, recording.name, new_name, new_stem)
             if text is not None:
-                edits[dst] = text
-    for tail in (PROGRESS, live.SUFFIX, live.DATA):  # ход распознавания, текст на ходу
-        p = folder / (old_stem + tail)
-        if p.exists() and not shared:
-            moves.append((p, folder / (new_stem + tail)))
+                edits[final(dst)] = text
+    for kind in () if shared else results.RECORDING_FILES:  # ход распознавания, текст на ходу
+        p = results.recording_file(recording, kind)
+        if p.exists():
+            moves.append((p, results.recording_file(inner, kind)))
+    if own and final_dir.name != folder.name:  # и смена одного регистра: Path на Windows его не различает
+        moves.append((folder, final_dir))
     for src, dst in moves:
-        if len(str(dst)) > MAX_PATH:  # до exists(): на Linux слишком длинное имя роняет и её
-            raise RenameError(f"Слишком длинное имя для этой папки: «{dst.name}» не поместится в путь Windows")
-        if dst.exists() and not _same_file(src, dst):  # смена регистра букв – тот же файл
+        to = dst if src == folder else final(dst)
+        if len(str(to)) > MAX_PATH:  # до exists(): на Linux слишком длинное имя роняет и её
+            raise RenameError(f"Слишком длинное имя для этой папки: «{to.name}» не поместится в путь Windows")
+        if src != folder and dst.exists() and not _same_file(src, dst):
             raise RenameError(f"Рядом уже есть «{dst.name}»")
     return Plan(recording, new_rec, moves, edits, old_stem, new_stem)
 

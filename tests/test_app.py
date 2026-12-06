@@ -10,6 +10,14 @@ sys.path.insert(0, str(ROOT))
 pytest.importorskip("webview")
 import app  # noqa: E402
 import jobqueue  # noqa: E402
+import results  # noqa: E402
+
+TAG = "gigaam-v4-rnnt"
+
+
+def res(folder: Path, stem: str = "a") -> results.Result:
+    """Результат модели TAG для записи folder/<stem>/<stem>.m4a."""
+    return results.Result(folder / stem, stem, TAG)
 
 
 @pytest.fixture
@@ -36,7 +44,8 @@ def test_add_remove_rename_cancel(api):
     assert a.add_paths([str(tmp)]) == {"added": 1, "message": ""}
     it = a._queue.items[0]
     assert a.rename(it.id, "a:b") == {"error": r'В имени файла нельзя \ / : * ? " < > |', "busy": False}
-    assert a.rename(it.id, "Планёрка") == {"path": str(tmp / "Планёрка.m4a")}
+    assert it.path == str((tmp / "a" / "a.m4a").resolve()) and (tmp / "a.m4a").exists()  # копия в своей папке
+    assert a.rename(it.id, "Планёрка") == {"path": str((tmp / "Планёрка" / "Планёрка.m4a").resolve())}
     it.pending_name, it.rename_error = "X", "занят"
     a.cancel_rename(it.id)
     assert it.pending_name == it.rename_error == ""
@@ -46,7 +55,7 @@ def test_add_remove_rename_cancel(api):
 
 def test_add_messages_one_many_mixed_unsupported(api):
     a, tmp = api
-    (tmp / "b.m4a").write_bytes(b"x")
+    (tmp / "b.m4a").write_bytes(b"y")  # другая запись: у a.m4a – b"x"
     (tmp / "doc.txt").write_text("x")
     a.add_paths([str(tmp / "a.m4a")])
     assert a.add_paths([str(tmp / "a.m4a")])["message"] == "Файл уже добавлен в очередь"
@@ -112,15 +121,17 @@ def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch)
     host._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
     host._worker = jobqueue.Worker(host._queue)
     host._queue.set_options(threads=4)
-    page = tmp_path / "встреча.gigaam-v4-rnnt.review.html"
-    r = app.Review(host, page)
+    b = res(tmp_path, "встреча")
+    r = app.Review(host, b.path(results.PAGE))
     assert r.save_review("speakers", "текст")["ok"]
-    assert (tmp_path / "встреча.gigaam-v4-rnnt.speakers.txt").read_text(encoding="utf-8") == "текст"
+    assert b.path(results.SPEAKERS).read_text(encoding="utf-8") == "текст"
     r._apply = lambda js: applied.append(js)  # без потока
     assert r.save_review("review", "{}")["ok"]
-    assert applied == [tmp_path / "встреча.gigaam-v4-rnnt.review.json"]
+    assert applied == [tmp_path / "встреча" / TAG / results.SERVICE_DIR / "встреча.review.json"]
     assert r.save_review("../../evil", "x")["ok"]  # вид не из списка – это текст, путь из имени страницы
-    assert not (tmp_path.parent / "evil").exists()
+    assert not (tmp_path.parent / "evil").exists() and not (tmp_path / "evil").exists()
+    with pytest.raises(ValueError):  # страница не в папке модели – окна правок нет
+        app.Review(host, tmp_path / "встреча.gigaam-v4-rnnt.review.html")
 
 
 def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
@@ -131,7 +142,7 @@ def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
     host._worker = jobqueue.Worker(host._queue)
     order, statuses = [], []
     monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log, **k: order.append("apply") or [])
-    r = app.Review(host, tmp_path / "a.gigaam-v4-rnnt.review.html")
+    r = app.Review(host, res(tmp_path).path(results.PAGE))
     r._status = lambda text, done=None: statuses.append(text)
     host._worker.files.acquire()  # идёт распознавание
     t = app.threading.Thread(target=r._apply, args=(tmp_path / "a.json",))
@@ -150,7 +161,9 @@ def test_old_review_page_gets_rebuilt_with_save_hook(tmp_path):
     page.write_text("<script>\n" + app.rename.EMBED + app.json.dumps(data) + ";\n</script>", encoding="utf-8")
     app._with_hook(page)
     html = page.read_text(encoding="utf-8")
-    assert app.HOOK in html and app.rename.page_data(html)[0] == data
+    assert all(h in html for h in app.HOOKS) and app.rename.page_data(html)[0] == data
+    app._with_hook(page)
+    assert page.read_text(encoding="utf-8") == html  # нынешняя – не трогается
 
 
 def test_default_model_only_for_a_new_queue(tmp_path, monkeypatch):
@@ -295,7 +308,8 @@ def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monke
     a._emit = lambda e: None
     a._queue.set_options(speakers=False)
     a.add_paths([str(tmp / "a.m4a")])
-    new = tmp / "rec.m4a"
+    new = tmp / "rec" / "rec.m4a"  # диктофон пишет сразу в свою папку
+    new.parent.mkdir()
     new.write_bytes(b"y")
 
     class Rec:
@@ -314,7 +328,8 @@ def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monke
     monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: True)
     started = []
     monkeypatch.setattr(a._worker, "start", lambda: started.append(1) or True)
-    new2 = tmp / "rec2.m4a"
+    new2 = tmp / "rec2" / "rec2.m4a"
+    new2.parent.mkdir()
     new2.write_bytes(b"z")
     a._rec.stop = lambda: new2
     r = a.rec_stop(False)
@@ -349,8 +364,8 @@ def test_unlike_voice_under_known_name_is_asked_not_saved(tmp_path, monkeypatch)
 
 def test_namesakes_answer_renames_other_person_and_reapplies(tmp_path):
     host = app.Api.__new__(app.Api)
-    r = app.Review(host, tmp_path / "a.gigaam-v4-rnnt.review.html")
-    js = tmp_path / "a.gigaam-v4-rnnt.review.json"
+    r = app.Review(host, res(tmp_path).path(results.PAGE))
+    js = results.prepared(res(tmp_path).path(results.REVIEW))
     js.write_text(app.json.dumps({"speakers": [{"name": "Анна"}, {"name": "Борис "}]}), encoding="utf-8")
     runs = []
     r._apply = lambda js, same=frozenset(): runs.append(same)
@@ -370,7 +385,7 @@ def test_apply_with_unlike_voices_asks_the_page(tmp_path, monkeypatch):
     host._worker = jobqueue.Worker(host._queue)
     host._emit = lambda e: None
     monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log, **k: [{"name": "Анна", "score": 0.3}])
-    r = app.Review(host, tmp_path / "a.gigaam-v4-rnnt.review.html")
+    r = app.Review(host, res(tmp_path).path(results.PAGE))
     statuses, asked = [], []
     r._status = lambda text, done=None: statuses.append((text, done))
     r._js = lambda fn, arg: asked.append((fn, arg))
@@ -419,13 +434,13 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
 
 def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatch):
     a, tmp = api
-    base = "a.gigaam-v4-rnnt"
-    row = {"id": "x", "path": str(tmp / "a.m4a"), "result": base}
+    b = res(tmp)
+    row = {"id": "x", "path": str(tmp / "a" / "a.m4a"), "result": TAG}
     monkeypatch.setattr(a, "snapshot", lambda: {"items": [row]})
     assert a.result_lines("x") == {"lines": []}
-    (tmp / f"{base}.txt").write_text("[00:00:01] Привет: как дела\n", encoding="utf-8")
+    results.prepared(b.path(results.TEXT)).write_text("[00:00:01] Привет: как дела\n", encoding="utf-8")
     assert a.result_lines("x")["lines"] == [{"start": 1, "who": "", "text": "Привет: как дела"}]  # без спикеров – весь текст
-    (tmp / f"{base}.speakers.txt").write_text(
+    b.path(results.SPEAKERS).write_text(
         "# a\n\n- Анна: 00:00:05 речи\n- Спикер 2: 00:00:02 речи\n\n[00:00:01] Анна: да: нет\n[01:02:03] Спикер 2: ок\n",
         encoding="utf-8")
     assert a.result_lines("x")["lines"] == [{"start": 1, "who": "Анна", "text": "да: нет"},
@@ -448,8 +463,10 @@ def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch
             "speakers": [{"name": "Анна", "f0": 200}, {"name": ""}],
             "turns": [{"spk": 0, "words": [{"w": " да", "s": 0.0, "e": 0.5}]},
                       {"spk": 1, "words": [{"w": " нет", "s": 1.0, "e": 1.5}]}]}
-    (rec / "b.gigaam-v4-rnnt.auto.json").write_text(app.json.dumps(data, ensure_ascii=False), encoding="utf-8")
-    (rec / "c.gigaam-v4-rnnt.auto.json").write_text(app.json.dumps({**data, "speakers": [{"name": "Борис"}]}), encoding="utf-8")
+    b, c = res(rec, "b"), res(rec, "c")
+    results.prepared(b.path(results.AUTO)).write_text(app.json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    results.prepared(c.path(results.AUTO)).write_text(
+        app.json.dumps({**data, "speakers": [{"name": "Борис"}]}), encoding="utf-8")
     a.add_paths([str(tmp / "a.m4a")])
     it = a._queue.items[0]
     a.add_person(it.id, "Анна")
@@ -458,18 +475,18 @@ def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch
     assert "нельзя" in a.rename_person("Анна", "Анна/К")["error"]
     r = a.rename_person("Анна", "Анна К.")  # только в «Людях»
     assert r["changed"] == 0 and (tmp / "voices" / "Анна К..npy").exists() and it.people == ["Анна К."]
-    assert not (rec / "b.gigaam-v4-rnnt.speakers.txt").exists()  # файлы не тронуты
+    assert not b.path(results.SPEAKERS).exists()  # файлы не тронуты
     assert a.person_usage("Анна") == {"files": 1}
     np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))  # снова «Анна», чтобы поменять в файлах
-    a._reviews = {str(rec / "b.gigaam-v4-rnnt.review.html"): None}
+    a._reviews = {str(b.path(results.PAGE)): None}
     assert "Закройте окно правок" in a.rename_person("Анна", "Аня", files=True)["error"]
     a._reviews = {}
     r = a.rename_person("Анна", "Аня", files=True)
     assert r["changed"] == 1 and "error" not in r
-    assert app.json.loads((rec / "b.gigaam-v4-rnnt.auto.json").read_text(encoding="utf-8"))["speakers"][0]["name"] == "Аня"
-    txt = (rec / "b.gigaam-v4-rnnt.speakers.txt").read_text(encoding="utf-8")
+    assert app.json.loads(b.path(results.AUTO).read_text(encoding="utf-8"))["speakers"][0]["name"] == "Аня"
+    txt = b.path(results.SPEAKERS).read_text(encoding="utf-8")
     assert "[00:00:00] Аня: да" in txt and "Спикер 2: нет" in txt
-    assert (rec / "b.gigaam-v4-rnnt.review.html").exists()
+    assert b.path(results.PAGE).exists()
     assert a.person_usage("Борис") == {"files": 1} and a.person_usage("Аня") == {"files": 1}
     a._worker.files.acquire()
     try:

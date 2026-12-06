@@ -22,7 +22,7 @@ def make(tmp_path, tty, stages=("A", "B"), **kw):
     clock, out = Clock(), io.StringIO()
     media = tmp_path / "meeting.m4a"
     p = pg.Progress(media, list(stages), tty=tty, out=out, clock=clock, **kw)
-    return p, clock, out, media.with_suffix(".progress.txt")
+    return p, clock, out, pg.results.recording_file(media, pg.results.PROGRESS)
 
 
 def test_hms_and_eta():

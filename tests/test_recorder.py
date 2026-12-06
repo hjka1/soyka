@@ -43,12 +43,13 @@ def test_system_sound_gap_filled_by_clock_but_microphone_not(tmp_path):
     assert m[SR // 10: SR // 5].mean() > 0.4  # the microphone keeps its own flow; silence only at the end
 
 
-def test_new_name_skips_taken_names_and_left_tracks(tmp_path):
+def test_new_name_in_own_folder_skips_taken_folders(tmp_path):
     now = dt.datetime(2026, 12, 5, 14, 30)
-    assert recorder.new_name(tmp_path, now).name == "Диктофон 2026-12-05 14-30.m4a"
-    (tmp_path / "Диктофон 2026-12-05 14-30.m4a").write_bytes(b"x")
-    (tmp_path / "Диктофон 2026-12-05 14-30 (2).mic.part.wav").write_bytes(b"x")  # упавшая запись
-    assert recorder.new_name(tmp_path, now).name == "Диктофон 2026-12-05 14-30 (3).m4a"
+    stem = "Диктофон 2026-12-05 14-30"
+    assert recorder.new_name(tmp_path, now) == tmp_path / stem / f"{stem}.m4a"
+    (tmp_path / stem).mkdir()
+    (tmp_path / f"{stem} (2)").mkdir()  # упавшая запись: в папке остались дорожки
+    assert recorder.new_name(tmp_path, now) == tmp_path / f"{stem} (3)" / f"{stem} (3).m4a"
 
 
 class FakeInput:
@@ -77,7 +78,7 @@ def test_one_source_missing_records_the_other_and_mix_is_called(tmp_path, monkey
         r.start(tmp_path)
     assert r.stop() == path and path.exists()
     assert mixed == [[path.stem + ".mic.part.wav"]]
-    assert sorted(p.name for p in tmp_path.iterdir()) == [path.name]  # дорожки убраны
+    assert sorted(p.name for p in path.parent.iterdir()) == [path.name]  # дорожки убраны
     assert not r.recording and r.on == {"mic": True, "sys": False}  # кнопки помнятся
 
 
@@ -101,7 +102,7 @@ def test_failed_mix_keeps_the_tracks(tmp_path, monkeypatch):
     path = r.start(tmp_path)
     with pytest.raises(recorder.RecorderError):
         r.stop()
-    assert {p.name for p in tmp_path.iterdir()} == {path.stem + ".mic.part.wav", path.stem + ".sys.part.wav"}
+    assert {p.name for p in path.parent.iterdir()} == {path.stem + ".mic.part.wav", path.stem + ".sys.part.wav"}
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="нет ffmpeg")

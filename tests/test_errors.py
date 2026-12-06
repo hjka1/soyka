@@ -36,5 +36,5 @@ def test_progress_shows_sayso_error_without_class_name(tmp_path):
     p = Progress(tmp_path / "a.m4a", ["Текст"], out=Out(), tty=False)
     p.stage("Текст")
     p.fail(SaysoError("Не удалось скачать"))
-    text = (tmp_path / "a.progress.txt").read_text(encoding="utf-8")
+    text = (tmp_path / "служебные" / "a.progress.txt").read_text(encoding="utf-8")
     assert "Не удалось скачать" in text and "SaysoError" not in text

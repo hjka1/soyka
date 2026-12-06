@@ -3,8 +3,9 @@
 Работает офлайн, ничего никуда не отправляет. Модель распознавания выбирается ключом --asr
 (список в asr/__init__.py, по умолчанию GigaAM v4 RNN-T; --model без --asr выбирает Whisper
 этого размера), устройство ключом --device.
-Результат кладётся рядом с исходным файлом: lecture.<модель>.txt (lecture.gigaam-v4-rnnt.txt,
-lecture.whisper-medium.txt), так что прогоны разных моделей не затирают друг друга (results.py).
+Запись лежит в своей папке: lecture\\lecture.mp4 (файл из другого места копируется туда, сам он
+остаётся), результат – в папке модели: lecture\\gigaam-v4-rnnt\\lecture – текст.txt, у Whisper
+lecture\\whisper-medium\\..., так что прогоны разных моделей не затирают друг друга (results.py).
 Уже расшифрованные файлы пропускаются. Сам прогон записи – pipeline.py, здесь только командная
 строка: разобрать ключи, собрать файлы и пройти их по очереди. Ctrl+C сохраняет распознанный
 до этого места текст с пометкой, где остановлено; тот же запуск ещё раз продолжит с этого места.
@@ -16,14 +17,14 @@ lecture.whisper-medium.txt), так что прогоны разных моде�
     transcribe.bat meeting.mp4 --speakers --names "Анна,Борис,Вера"
     transcribe.bat meeting.mp4 --asr whisper --device cuda
 
-С --speakers рядом появляются ещё три файла: .speakers.txt (кто что сказал), .prosody.md
-(интонация по репликам) и .review.html (страница правок для оператора: открыть в браузере,
-исправить имена, говорящих, слова и контуры, сохранить .review.json и перетащить его на
+С --speakers в папке модели появляются ещё три файла: «– спикеры.txt» (кто что сказал),
+«– интонация.md» (интонация по репликам) и «– правки.html» (страница правок для оператора: открыть
+в браузере, исправить имена, говорящих, слова и контуры, сохранить .review.json и перетащить его на
 apply_review.bat). Число людей определяется само, --clusters N задаёт его жёстко. Имена берутся
 из voices/ по голосу (после первой правки оператором) или из --names по порядку появления.
 
-Прогресс виден в терминале и в файле .progress.txt рядом с записью (этап, доля, сколько
-осталось); его можно держать открытым в редакторе, он обновляется сам.
+Прогресс виден в терминале и в файле служебные\\<запись>.progress.txt в папке записи (этап, доля,
+сколько осталось); его можно держать открытым в редакторе, он обновляется сам.
 """
 import argparse
 import sys
@@ -41,12 +42,27 @@ def collect(paths: list[str]) -> list[Path]:
     files = []
     for p in map(Path, paths):
         if p.is_dir():
-            files += sorted(f for f in p.rglob("*") if f.suffix.lower() in MEDIA_EXT)
+            files += sorted(f for f in p.rglob("*") if f.suffix.lower() in MEDIA_EXT
+                            and not f.name.lower().endswith(".part.wav"))  # дорожки диктофона, не сведённые в запись
         elif p.is_file():
             files.append(p)
         else:
             print(f"Не найдено: {p}")
-    return files
+    seen, out = set(), []  # в папке могут быть и запись, и её копия в своей папке: одна запись
+    for f in files:
+        key = str(results.home_of(f)).casefold()
+        if key not in seen:
+            seen.add(key)
+            out.append(f)
+    return out
+
+
+def to_home(f: Path) -> Path:
+    """Запись – в своей папке (results.place): файл из другого места копируется, он сам остаётся."""
+    home = results.place(f)
+    if home != f:
+        print(f"Копия записи в её папке: {home}")
+    return home
 
 
 def main() -> int:
@@ -92,7 +108,7 @@ def main() -> int:
                    prosody=not args.no_prosody, threads=args.threads or 0, threshold=args.threshold,
                    voice_sim=args.voice_sim, force=args.force)
     names = [n.strip() for n in args.names.split(",") if n.strip()]
-    jobs = [Job(f, args.clusters, names) for f in collect(args.paths)]
+    jobs = [Job(to_home(f), args.clusters, names) for f in collect(args.paths)]
     runner = Runner(opts)
     todo = [j for j in jobs if args.force or not runner.done(j)]
     for j in jobs:
@@ -103,7 +119,7 @@ def main() -> int:
         try:
             runner.run(job)
         except KeyboardInterrupt:
-            left, prog = len(todo) - n, job.recording.with_suffix(".progress.txt")
+            left, prog = len(todo) - n, results.recording_file(job.recording, results.PROGRESS)
             print("\nОстановлено (Ctrl+C)" + (f", не начаты ещё {left}" if left else "")
                   + (f". Подробности – {prog.name}" if prog.exists() else ""))
             return 130

@@ -54,8 +54,11 @@ def test_align_long_input_and_edge_cases():
 
 
 def test_find_autos_takes_only_this_recordings_models(tmp_path):
-    for name in ["встреча.whisper-medium.auto.json", "встреча.gigaam-v4-rnnt.auto.json",
-                 "встреча.v2.whisper-medium.auto.json", "встреча.v2.gigaam-v4-rnnt.auto.json"]:
-        (tmp_path / name).write_text("{}", encoding="utf-8")
-    got = sorted(p.name for p in bench_asr.find_autos(tmp_path, "встреча"))
-    assert got == ["встреча.gigaam-v4-rnnt.auto.json", "встреча.whisper-medium.auto.json"]
+    import results
+
+    for stem in ("встреча", "встреча.v2"):
+        for tag in ("whisper-medium", "gigaam-v4-rnnt"):
+            js = results.Result(tmp_path, stem, tag).path(results.AUTO)
+            results.prepared(js).write_text("{}", encoding="utf-8")
+    got = sorted(p.relative_to(tmp_path).as_posix() for p in bench_asr.find_autos(tmp_path, "встреча"))
+    assert got == ["gigaam-v4-rnnt/служебные/встреча.auto.json", "whisper-medium/служебные/встреча.auto.json"]

@@ -20,6 +20,7 @@ from pathlib import Path
 import audio
 import errors
 import places
+import results
 import speakers as sp
 from errors import SaysoError
 
@@ -199,9 +200,10 @@ def main() -> int:
     else:
         print(f"Нет {auto_p.name}: его пишет transcribe.bat --speakers, сравнение авто/оператор пропущено")
     if args.sweep or args.sweep_clusters:
-        media = js.with_name(truth.get("media") or "")
+        parsed = results.parse(js)  # правки – в <папка записи>/<модель>/служебные, запись – в папке записи
+        media = (parsed[0].folder if parsed else js.parent) / (truth.get("media") or "")
         if not media.exists():
-            raise SaysoError(f"Запись не найдена рядом: {media}")
+            raise SaysoError(f"Запись не найдена: {media}")
         th = [float(x) for x in args.sweep.split(",") if x.strip()]
         cl = [int(x) for x in args.sweep_clusters.split(",") if x.strip()]
         print(f"Перебор на {media.name}: каждый вариант = полная диаризация, это минуты")

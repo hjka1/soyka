@@ -47,11 +47,17 @@ def states(w):
 
 def test_add_expands_folders_skips_other_files_and_duplicates(env, tmp_path):
     q, w, events, hooks, recs = env
-    assert [Path(i.path).name for i in q.add([recs])] == ["a.m4a", "b.mp4", "c.wav"]
+    added = q.add([recs])
+    # каждая запись скопирована в свою папку, сама осталась где была
+    assert [Path(i.path) for i in added] == [(recs / s / n).resolve() for s, n in
+                                             (("a", "a.m4a"), ("b", "b.mp4"), ("c", "c.wav"))]
+    assert (recs / "a.m4a").exists() and (recs / "a" / "a.m4a").read_bytes() == b"a.m4a"
     assert q.add([recs / "a.m4a", recs / "notes.txt"]) == []
+    assert q.add([recs / "a" / "a.m4a"]) == []  # и сама копия – та же запись
     r = q.add_report([recs / "a.m4a", recs / "notes.txt", recs])
     assert r["added"] == [] and r["unsupported"] == ["notes.txt"]  # не запись внутри папки – не в счёт
-    assert r["duplicates"] == ["a.m4a", "a.m4a", "b.mp4", "c.wav"]
+    # в папке теперь и записи, и их копии в своих папках: все уже в очереди
+    assert r["duplicates"] == ["a.m4a"] * 3 + ["b.mp4"] * 2 + ["c.wav"] * 2
     q.move(q.items[2].id, 0)
     assert q.set_clusters(q.items[0].id, 2) == "" and q.add_person(q.items[0].id, "Анна") == ""
     again = jobqueue.Queue(tmp_path / "queue.json")  # the window was closed and opened again
@@ -83,7 +89,10 @@ def test_worker_runs_items_in_order_and_skips_done(env):
     assert events[-1]["type"] == "idle"
     rows = w.snapshot()["items"]
     assert [r["page"] for r in rows] == [False] * 3  # без спикеров – страницы правок нет
-    (recs / f"a.{rows[0]['result'].split('.', 1)[1]}.review.html").write_text("x", encoding="utf-8")
+    assert rows[0]["result"] == "gigaam-v4-rnnt"
+    page = recs / "a" / "gigaam-v4-rnnt" / "a – правки.html"
+    assert (page.parent / "a – текст.txt").exists()
+    page.write_text("x", encoding="utf-8")
     assert w.snapshot()["items"][0]["page"] is True
     events.clear()
     w.start()
@@ -151,9 +160,11 @@ def test_rename_while_running_waits_for_the_end(env):
     hooks["chunk"] = hook
     w.start()
     w.wait(10)
-    assert Path(it.path).name == "Планёрка.m4a" and (recs / "Планёрка.gigaam-v4-rnnt.txt").exists()
-    assert not (recs / "a.gigaam-v4-rnnt.txt").exists() and states(w) == [("Планёрка.m4a", "done")]
-    assert w.rename(it.id, "Итог") == {"path": str(recs / "Итог.m4a")}  # idle: right away
+    home = recs / "Планёрка"
+    assert Path(it.path) == (home / "Планёрка.m4a").resolve()
+    assert (home / "gigaam-v4-rnnt" / "Планёрка – текст.txt").exists()
+    assert not (recs / "a").exists() and states(w) == [("Планёрка.m4a", "done")]
+    assert w.rename(it.id, "Итог") == {"path": str((recs / "Итог" / "Итог.m4a").resolve())}  # idle: right away
 
 
 def test_failed_item_is_marked_and_queue_goes_on(env):
@@ -192,7 +203,7 @@ def test_missing_file_and_restart(env):
     a, b = q.add([recs / "a.m4a", recs / "b.mp4"])
     w.start()
     w.wait(10)
-    (recs / "b.mp4").unlink()
+    Path(b.path).unlink()
     assert states(w) == [("a.m4a", "done"), ("b.mp4", "missing")]
     w.restart(a.id)
     assert states(w)[0] == ("a.m4a", "queued")
@@ -306,12 +317,19 @@ def test_damaged_queue_file_and_settings_do_not_break_the_window(env, tmp_path, 
 def test_recognized_lists_models_with_finished_text(tmp_path):
     import pipeline
 
-    rec = tmp_path / "встреча.m4a"
+    d = tmp_path / "встреча"
+    rec = d / "встреча.m4a"
+
+    def put(tag, name, text):
+        (d / tag).mkdir(parents=True, exist_ok=True)
+        (d / tag / name).write_text(text, encoding="utf-8")
+    d.mkdir()
     rec.write_bytes(b"x")
-    (tmp_path / "встреча.gigaam-v4-rnnt.txt").write_text("текст\n", encoding="utf-8")
-    (tmp_path / "встреча.whisper-medium.txt").write_text(f"текст\n{pipeline.STOP_MARK} 00:10\n", encoding="utf-8")
-    (tmp_path / "встреча.whisper-small.speakers.txt").write_text("роли\n", encoding="utf-8")  # роли без текста – не в счёт
-    (tmp_path / "встреча 2.gigaam-v4-ctc.txt").write_text("другая запись\n", encoding="utf-8")
+    put("gigaam-v4-rnnt", "встреча – текст.txt", "текст\n")
+    put("whisper-medium", "встреча – текст.txt", f"текст\n{pipeline.STOP_MARK} 00:10\n")
+    put("whisper-small", "встреча – спикеры.txt", "роли\n")  # роли без текста – не в счёт
+    put("gigaam-v4-ctc", "встреча 2 – текст.txt", "другая запись\n")
+    put("заметки", "встреча – текст.txt", "не модель\n")
     assert jobqueue.recognized(rec) == ["gigaam-v4-rnnt"]
     assert jobqueue.recognized(tmp_path / "нет.m4a") == []
 
@@ -324,3 +342,17 @@ def test_found_speakers_from_the_head_of_speakers_txt(tmp_path):
     assert jobqueue.found_speakers(p) == ["Анна", "Спикер 2"]
     p.write_text("# a\n\n- Борис: 00:00:05 речи\n\n[00:00:01] Борис: да\n", encoding="utf-8")
     assert jobqueue.found_speakers(p) == ["Борис"]  # файл поменялся (правки) – перечитан
+
+
+def test_item_of_an_old_queue_is_copied_into_its_folder_before_the_run(env, tmp_path):
+    q, w, events, hooks, recs = env
+    (tmp_path / "queue.json").write_text(json.dumps({"version": jobqueue.QUEUE_VERSION, "items": [
+        {"path": str(recs / "a.m4a")}]}), encoding="utf-8")  # очередь прежней версии: запись не в своей папке
+    q.load()
+    q.set_options(speakers=False)  # настройки из файла – прежние, без них роли ждали бы настоящий звук
+    w.start()
+    w.wait(10)
+    home = (recs / "a" / "a.m4a").resolve()
+    assert q.items[0].path == str(home) and (recs / "a.m4a").exists()
+    assert (recs / "a" / "gigaam-v4-rnnt" / "a – текст.txt").exists() and not (recs / "gigaam-v4-rnnt").exists()
+    assert states(w) == [("a.m4a", "done")]

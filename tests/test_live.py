@@ -217,6 +217,7 @@ def test_second_session_keeps_first_one(monkeypatch, tmp_path):
 def test_broken_or_foreign_live_json_is_ignored(tmp_path):
     rec = tmp_path / "rec.m4a"
     assert live.load(rec) is None
+    live.data_path(rec).parent.mkdir()
     live.data_path(rec).write_text("{not json", encoding="utf-8")
     assert live.load(rec) is None
     live.data_path(rec).write_text('{"version": 1, "model": "whisper", "covered": [], "phrases": []}', encoding="utf-8")
@@ -296,6 +297,7 @@ def test_live_json_belongs_to_its_recording_file(tmp_path):
     rec = tmp_path / "rec.m4a"
     rec.write_bytes(b"m4a")
     d = live.Draft([live.Phrase("mic", 0, 1, "Да", "")], [("mic", 0.0, 1.0)])
+    live.data_path(rec).parent.mkdir()
     live.data_path(rec).write_text(live.json.dumps(d.to_json()), encoding="utf-8")
     assert live.load(rec) is None  # без отметки о файле не берётся
     live.stamp(rec)

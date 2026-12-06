@@ -435,7 +435,7 @@ class Runner:
                 keep = not (had and o.force)
                 if keep:
                     st = text.state(text.spans, _fingerprint(job.recording), self.tag, o.lang, True)
-                    res.path(PARTIAL).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+                    results.prepared(res.path(PARTIAL)).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
                 try:
                     roles = self._roles(model, job, res, wav, text.words(), _Watch(prog, stop), out, split)
                 except Stopped:
@@ -452,7 +452,7 @@ class Runner:
     @staticmethod
     def _write(res: Result, files: dict[str, str]) -> None:
         for kind, content in files.items():
-            res.path(kind).write_text(content, encoding="utf-8")
+            results.prepared(res.path(kind)).write_text(content, encoding="utf-8")
 
     def _text(self, model, wav: Path, job: Job, res: Result, prog, stop: Stop, out: Outcome, state: dict | None,
               had: bool) -> tuple[_Text, KeyboardInterrupt | None]:
@@ -497,7 +497,7 @@ class Runner:
             else:
                 self._write(res, text.files(f"{STOP_MARK}{ts(text.pos)}: дальше запись пока не распознана]"))
                 st = text.state(tr.spans, _fingerprint(job.recording), self.tag, o.lang, with_speakers)
-                res.path(PARTIAL).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+                results.prepared(res.path(PARTIAL)).write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
                 out.stopped = f"{where}: распознанное сохранено, следующий запуск продолжит с этого места"
         text.spans = tr.spans
         return text, interrupted
@@ -527,8 +527,8 @@ class Runner:
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")
-        prog.note(f"  Правки оператора: открой {res.path(PAGE).name}, сохрани .review.json, "
-                  f"перетащи его на apply_review.bat")
+        prog.note(f"  Правки оператора: открой «{res.path(PAGE).name}» в окне программы (кнопка «Правки») или в "
+                  f"браузере – тогда сохрани .review.json в папку записи {res.folder} и перетащи его на apply_review.bat")
         # .auto.json – нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
         out_files = {SPEAKERS: r["txt"], PAGE: r["html"], AUTO: json.dumps(r["data"], ensure_ascii=False)}
         if o.prosody:

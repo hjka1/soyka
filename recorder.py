@@ -175,13 +175,14 @@ def available() -> dict[str, str]:
 
 
 def new_name(folder: Path, now: dt.datetime | None = None) -> Path:
-    """«Диктофон 2026-12-05 14-30.m4a», а если такой уже есть – « (2)», « (3)»."""
+    """Запись в своей папке (results.py): «Диктофон 2026-12-05 14-30\Диктофон 2026-12-05 14-30.m4a»,
+    а если такая папка уже есть – « (2)», « (3)»."""
     now = now or dt.datetime.now()
     base = f"Диктофон {now:%Y-%m-%d %H-%M}"
-    p, n = folder / (base + EXT), 2
-    while p.exists() or any(p.with_name(p.stem + f".{s}.part.wav").exists() for s in SOURCES):
-        p, n = folder / f"{base} ({n}){EXT}", n + 1
-    return p
+    stem, n = base, 2
+    while (folder / stem).exists():
+        stem, n = f"{base} ({n})", n + 1
+    return folder / stem / (stem + EXT)
 
 
 class Recorder:
@@ -214,8 +215,8 @@ class Recorder:
                 raise RecorderError("Запись уже идёт")
             if not any(self.on.values()):
                 raise RecorderError("Включите хотя бы один источник")
-            folder.mkdir(parents=True, exist_ok=True)
             path = new_name(folder)
+            path.parent.mkdir(parents=True, exist_ok=True)
             t0 = time.monotonic()
             tracks, inputs, missing = {}, {}, {}
             for s in SOURCES:

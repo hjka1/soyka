@@ -133,10 +133,10 @@ class Queue:
         return self.add_report(paths)["added"]
 
     def add_report(self, paths: list[str | Path], first: bool = False, speakers: bool | None = None) -> dict:
-        """{"added": [Item], "duplicates": [имя], "unsupported": [имя], "missing": [имя]}: что добавлено, что уже
-        было в очереди, что не запись, чего нет на диске. Не записи внутри перетащенной папки не в счёт – папки с документами обычны.
+        """{"added": [Item], "duplicates": [имя], "unsupported": [имя], "missing": [имя], "failed": [имя (почему)]}:
+        что добавлено, что уже было в очереди, что не запись, чего нет на диске, что не скопировалось в свою папку. Не записи внутри перетащенной папки не в счёт – папки с документами обычны.
         first – в начало очереди (запись диктофона: сразу после той, что в работе); speakers – своя настройка «Спикеры»."""
-        out: dict = {"added": [], "duplicates": [], "unsupported": [], "missing": []}
+        out: dict = {"added": [], "duplicates": [], "unsupported": [], "missing": [], "failed": []}
         files = []
         for p in map(Path, paths):
             if p.is_dir():
@@ -147,12 +147,26 @@ class Queue:
                 files.append(p)
             else:
                 out["missing"].append(p.name)
+        seen: set[str] = set()
         for p in files:
+            # запись – в своей папке (results.place): файл из другого места копируется туда, сам остаётся
+            try:
+                home = results.home_of(p)
+            except OSError as e:
+                out["failed"].append(f"{p.name} ({e})")
+                continue
+            key = str(home).casefold()
             with self.lock:
-                if any(_same(p, Path(i.path)) for i in self.items):
+                if key in seen or any(_same(home, Path(i.path)) or _same(p, Path(i.path)) for i in self.items):
                     out["duplicates"].append(p.name)
                     continue
-            item = Item(str(p.resolve()), duration=self.probe(p), speakers=speakers)
+            seen.add(key)
+            try:
+                home = results.place(p)
+            except OSError as e:
+                out["failed"].append(f"{p.name} ({e.strerror or e})")
+                continue
+            item = Item(str(home.resolve()), duration=self.probe(home), speakers=speakers)
             with self.lock:
                 self.items.insert(len(out["added"]), item) if first else self.items.append(item)
             out["added"].append(item)
@@ -455,7 +469,7 @@ class Worker:
         job = item.job()
         if not item.restart and runner.done(job):
             res = runner.result(job)  # страница правок есть, только если распознано со спикерами
-            return {"state": "done", "result": str(res.base), "page": res.path(results.PAGE).exists(),
+            return {"state": "done", "result": res.tag, "page": res.path(results.PAGE).exists(),
                     "found": found_speakers(res.path(results.SPEAKERS))}
         if item.error:  # раньше места остановки: такую запись очередь сама не берёт
             return {"state": "error", "error": item.error}
@@ -536,6 +550,10 @@ class Worker:
             self.emit({"type": "start", "id": item.id})
             event = {"type": "error", "id": item.id}
             try:
+                path = Path(item.path)
+                if path.exists() and not results.placed(path):  # очередь прежней версии: запись – в свою папку
+                    item.path = str(results.place(path).resolve())
+                    self.queue.save()
                 with self.files:
                     out = runner.run(item.job(), self._stop)
                 item.error = ""

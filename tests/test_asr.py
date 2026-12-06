@@ -42,18 +42,59 @@ def test_export_carries_stem_for_review_page():
 
 
 def test_apply_review_finds_json_of_any_model(tmp_path):
-    media = tmp_path / "встреча.m4a"
+    import results
+
+    media = tmp_path / "встреча" / "встреча.m4a"
+
+    def review(stem, tag):
+        js = results.prepared(results.Result(media.parent, stem, tag).path(results.REVIEW))
+        js.write_text("{}", encoding="utf-8")
+        return js
     with pytest.raises(SaysoError, match="Нет файла правок"):
         apply_review.find_json(media)
-    (tmp_path / "встреча.part2.whisper-medium.review.json").write_text("{}", encoding="utf-8")  # another recording
+    review("встреча.part2", "whisper-medium")  # another recording
     with pytest.raises(SaysoError, match="Нет файла правок"):
         apply_review.find_json(media)
-    one = tmp_path / "встреча.gigaam-v4-ctc.review.json"
-    one.write_text("{}", encoding="utf-8")
+    one = review("встреча", "gigaam-v4-ctc")
     assert apply_review.find_json(media) == one
-    (tmp_path / "встреча.whisper-medium.review.json").write_text("{}", encoding="utf-8")
+    assert apply_review.find_json(media.parent) == one  # и по папке записи
+    review("встреча", "whisper-medium")
     with pytest.raises(SaysoError, match="несколько"):
         apply_review.find_json(media)
+
+
+def test_review_saved_from_browser_goes_to_its_place(tmp_path):
+    import json
+
+    import results
+
+    home = tmp_path / "встреча"
+    (home / "gigaam-v4-rnnt").mkdir(parents=True)
+    (home / "встреча.m4a").write_bytes(b"x")
+    text = json.dumps({"media": "встреча.m4a", "speakers": []}, ensure_ascii=False)
+    lines = []
+    for saved in (home / "встреча.gigaam-v4-rnnt.review.json",  # в папку записи
+                  home / "gigaam-v4-rnnt" / "встреча.gigaam-v4-rnnt.review.json"):  # в папку модели
+        saved.write_text(text, encoding="utf-8")
+        res = apply_review._result_of(saved, json.loads(text), lines.append)
+        assert res == results.Result(home, "встреча", "gigaam-v4-rnnt")
+        assert res.path(results.REVIEW).read_text(encoding="utf-8") == text and "на место" in lines[-1]
+        res.path(results.REVIEW).unlink()
+    service = results.prepared(home / "gigaam-v4-rnnt" / "служебные" / "встреча.gigaam-v4-rnnt.review.json")
+    service.write_text(text, encoding="utf-8")  # куда велела подсказка прежде: имя – из браузера
+    assert apply_review._result_of(service, json.loads(text), lines.append) == results.Result(
+        home, "встреча", "gigaam-v4-rnnt")
+    assert results.Result(home, "встреча", "gigaam-v4-rnnt").path(results.REVIEW).exists()
+    lost = tmp_path / "встреча.gigaam-v4-rnnt.review.json"  # в «Загрузках», записи рядом нет
+    lost.write_text(text, encoding="utf-8")
+    with pytest.raises(SaysoError, match="служебные"):
+        apply_review._result_of(lost, json.loads(text), lines.append)
+    old = tmp_path / "старое"  # прежняя раскладка: запись не в своей папке
+    old.mkdir()
+    (old / "встреча.m4a").write_bytes(b"x")
+    (old / "встреча.gigaam-v4-rnnt.review.json").write_text(text, encoding="utf-8")
+    with pytest.raises(SaysoError, match="migrate_layout"):
+        apply_review._result_of(old / "встреча.gigaam-v4-rnnt.review.json", json.loads(text), lines.append)
 
 
 def test_whisper_shift_moves_segment_and_words_to_record_time():

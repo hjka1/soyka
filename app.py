@@ -271,34 +271,43 @@ class Api:
         self._emit({"type": "people"})
         return {"people": self.people()}
 
-    def _transcripts_with(self, name: str) -> list[Path]:
-        """Готовые расшифровки, где говорит name: в папке записей (со вложенными) и у записей очереди.
-        -> пути без вида файла (C:/rec/встреча.gigaam-v4-rnnt)."""
+    def _transcripts_with(self, name: str) -> list[results.Result]:
+        """Готовые расшифровки, где говорит name: в папке записей (со вложенными) и у записей очереди."""
         try:
             home = places.recordings()
         except SaysoError:
             home = None
         with self._queue.lock:
-            dirs = {Path(i.path).parent for i in self._queue.items}
-        found: dict[str, Path] = {}
-        scans = [(d, False) for d in dirs] + ([(home, True)] if home else [])
-        for d, deep in scans:
-            for kind in (REVIEW, AUTO):
+            dirs = {Path(i.path).parent for i in self._queue.items}  # папки записей
+        found: dict[str, results.Result] = {}
+        for kind in (REVIEW, AUTO):
+            pattern = f"*{kind}"
+            files: list[Path] = []
+            for d in dirs:
                 try:
-                    files = list(d.rglob(f"*{kind}") if deep else d.glob(f"*{kind}"))
+                    files += d.glob(f"*/{results.SERVICE_DIR}/{pattern}")
                 except OSError:
+                    pass
+            if home:
+                try:
+                    files += home.rglob(pattern)
+                except OSError:
+                    pass
+            for p in files:
+                parsed = results.parse(p)
+                if not parsed:
                     continue
-                for p in files:
-                    base = p.with_name(p.name[: -len(kind)])
-                    if str(base).lower() in found or results.parse(p) is None:
-                        continue
-                    try:
-                        raw = p.read_text(encoding="utf-8")
-                        if any(s.get("name", "").strip() == name for s in json.loads(raw).get("speakers", [])):
-                            found[str(base).lower()] = base
-                    except (OSError, ValueError, AttributeError):
-                        continue
-        return sorted(found.values())
+                res = parsed[0]
+                rid = f"{str(res.folder).casefold()}|{res.stem.casefold()}|{res.tag}"
+                if rid in found:
+                    continue
+                try:
+                    data = json.loads(p.read_text(encoding="utf-8"))
+                    if any(s.get("name", "").strip() == name for s in data.get("speakers", [])):
+                        found[rid] = res
+                except (OSError, ValueError, AttributeError):
+                    continue
+        return sorted(found.values(), key=lambda r: (str(r.folder), r.stem, r.tag))
 
     def person_usage(self, name: str) -> dict:
         """Для окна «Переименовать»: в скольких готовых расшифровках есть этот человек."""
@@ -328,10 +337,10 @@ class Api:
             if not sure:
                 return {"confirm": f"Голос «{new}» уже сохранён. Это ваш голос?"}
         bases = self._transcripts_with(old) if files else []
-        pages = {str(b.with_name(b.name + PAGE)).lower() for b in bases}
-        open_ = [k for k in self._reviews if k.lower() in pages]
+        pages = {str(b.path(PAGE)).casefold(): b for b in bases}
+        open_ = [pages[k.casefold()] for k in self._reviews if k.casefold() in pages]
         if open_:
-            return {"error": f"Закройте окно правок «{Path(open_[0]).name[: -len(PAGE)]}»: в нём старое имя"}
+            return {"error": f"Закройте окно правок «{open_[0].stem}»: в нём старое имя"}
         lock = self._worker.files  # голоса читает распознавание и пишут правки
         if not lock.acquire(blocking=False):
             return {"error": "Имя меняется, когда очередь стоит и правки применены"}
@@ -343,7 +352,7 @@ class Api:
                 try:
                     src = None
                     for kind in (AUTO, REVIEW):  # правки строятся поверх автоматического результата
-                        js = b.with_name(b.name + kind)
+                        js = b.path(kind)
                         if js.exists():
                             apply_review.rename_speaker(js, old, new)
                             src = js
@@ -422,6 +431,10 @@ class Api:
         added = [Path(i.path).name for i in r["added"]]
         msg = "" if added and not r["duplicates"] and not r["unsupported"] and not r["missing"] else \
             added_message(added, r["duplicates"], r["unsupported"], r["missing"])
+        if r["failed"]:  # не скопировалась в свою папку (места нет, нет прав)
+            other = added or r["duplicates"] or r["unsupported"] or r["missing"]  # иначе msg – «Записей не найдено»
+            msg = ". ".join(filter(None, [msg if other else "",
+                                          "Не скопировались в свою папку: " + ", ".join(r["failed"])]))
         self._emit({"type": "queue", "message": msg})
         return {"added": len(added), "message": msg}
 
@@ -512,9 +525,9 @@ class Api:
     # ---------------------------------------------------------------- открыть
     def _result(self, id: str, kind: str) -> Path | None:
         row = next((r for r in self.snapshot()["items"] if r["id"] == id), None)
-        if not row or not row.get("result"):
+        if not row or not row.get("result"):  # result – метка модели готового результата
             return None
-        p = Path(row["path"]).parent / (row["result"] + kind)
+        p = results.Result.of(Path(row["path"]), row["result"]).path(kind)
         return p if p.exists() else None
 
     def open_page(self, id: str) -> str:
@@ -532,10 +545,10 @@ class Api:
                 self._reviews.pop(key, None)
         try:
             _with_hook(p)
+            review = Review(self, p)
         except (OSError, ValueError) as e:
             return f"Страница правок не открылась: {e}"
-        review = Review(self, p)
-        w = webview.create_window(f"Правки: {p.name[: -len(PAGE)]}", url=p.as_uri(), js_api=review,
+        w = webview.create_window(f"Правки: {review._res.stem} · {review._res.tag}", url=p.as_uri(), js_api=review,
                                   width=1200, height=820, background_color="#ffffff")
         review._window = w
         self._reviews[key] = w
@@ -872,17 +885,20 @@ class Api:
 
 
 class Review:
-    """Мост окна правок: «Сохранить» пишет .review.json (или .speakers.txt) рядом с записью и применяет правки."""
+    """Мост окна правок: «Сохранить» пишет .review.json (или «– спикеры.txt») у результата и применяет правки."""
 
     def __init__(self, app: Api, page: Path):
         self._app, self._page, self._window = app, page, None
-        self._base = page.with_name(page.name[: -len(PAGE)])  # путь без вида файла: встреча.gigaam-v4-rnnt
+        parsed = results.parse(page)
+        if parsed is None:
+            raise ValueError(f"страница правок лежит не у своего результата: {page}")
+        self._res = parsed[0]
 
     def save_review(self, kind: str, body: str) -> dict:
         """kind: "review" – правки (.review.json, затем применить), "speakers" – текст (.speakers.txt)."""
-        target = self._base.with_name(self._base.name + (REVIEW if kind == "review" else SPEAKERS))
+        target = self._res.path(REVIEW if kind == "review" else SPEAKERS)
         try:
-            target.write_text(body, encoding="utf-8")
+            results.prepared(target).write_text(body, encoding="utf-8")
         except OSError as e:
             return {"ok": False, "text": f"Не сохранилось: {e}"}
         if kind != "review":
@@ -894,7 +910,7 @@ class Review:
     def namesakes(self, answers: dict) -> dict:
         """Ответ окна «кто это» на непохожие голоса: {имя: ""} – тот же человек (образец записать),
         {имя: "новое имя"} – другой человек, в правках он получает новое имя. Потом правки применяются снова."""
-        js = self._base.with_name(self._base.name + REVIEW)
+        js = self._res.path(REVIEW)
         same = set()
         for old, new in answers.items():
             new = (new or "").strip()
@@ -962,13 +978,14 @@ class Review:
             pass
 
 
-HOOK = "askNamesakes"  # есть в странице из нынешнего review_template.html
+# есть в странице из нынешнего review_template.html: вопрос о тёзках и звук из папки записи (страница – в папке модели)
+HOOKS = ("askNamesakes", 'au.src = "../"')
 
 
 def _with_hook(page: Path) -> None:
-    """Страница правок старой версии не умеет сохранять в окне: пересобрать её из её же данных."""
+    """Страница правок старой версии (не сохраняет в окне, ищет запись рядом с собой): пересобрать из её же данных."""
     html = page.read_text(encoding="utf-8")
-    if HOOK in html:
+    if all(h in html for h in HOOKS):
         return
     found = rename.page_data(html)
     if found is None:

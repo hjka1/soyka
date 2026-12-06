@@ -334,7 +334,7 @@ window.addEventListener("pywebviewready", () => {
 load();
 document.getElementById("title").textContent = data.title;
 document.title = "Правка: " + data.title;
-if (data.media) au.src = encodeURI(data.media);
+if (data.media) au.src = "../" + encodeURI(data.media);  // страница – в папке модели, запись – в папке записи, на уровень выше
 renderAll();
 if (edits) setStatus(`правок: ${edits}, не сохранено в файл`);
 </script>

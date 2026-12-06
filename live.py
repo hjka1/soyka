@@ -30,6 +30,8 @@ from typing import Callable
 
 import numpy as np
 
+import results
+
 SR_IN = 48000  # диктофон
 SR = 16000  # модель и детектор речи
 MAX_PHRASE = 12.0  # с: дольше фраза режется (черновик длинной фразы распознаётся дольше секунды)
@@ -42,8 +44,6 @@ ECHO_SHARE = 0.6  # доля слов фразы микрофона, найде�
 ECHO_WAIT = 3.0  # с: дольше фраза микрофона не ждёт фразу звука компьютера
 MAX_BACKLOG = 600  # кусков по 100 мс в очереди (~30 с звука двух источников): больше – не успевает
 LAGGING = "Текст на ходу не успевает за записью и выключен, запись продолжается"
-SUFFIX = ".live.txt"
-DATA = ".live.json"
 VERSION = 1
 MODEL = "gigaam-v4-rnnt"  # модель текста на ходу: быстрая, а Whisper на процессоре не успевает
 
@@ -54,13 +54,13 @@ def hms(sec: float) -> str:
 
 
 def draft_path(recording: Path) -> Path:
-    """Черновой текст рядом с записью: встреча.live.txt."""
-    return recording.with_name(recording.stem + SUFFIX)
+    """Черновой текст: <папка записи>/служебные/встреча.live.txt (см. results.py)."""
+    return results.recording_file(recording, results.LIVE_TEXT)
 
 
 def data_path(recording: Path) -> Path:
-    """Текст на ходу со временем слов рядом с записью: встреча.live.json."""
-    return recording.with_name(recording.stem + DATA)
+    """Текст на ходу со временем слов: <папка записи>/служебные/встреча.live.json."""
+    return results.recording_file(recording, results.LIVE_DATA)
 
 
 class Resampler:
@@ -416,7 +416,7 @@ class Live:
                    "voice": p.voice, "start": round(p.start, 2), "end": round(p.end, 2), "text": p.text})
         if self.out:
             try:
-                with draft_path(self.out).open("a", encoding="utf-8") as f:
+                with results.prepared(draft_path(self.out)).open("a", encoding="utf-8") as f:
                     f.write(self._line(p) + "\n")
             except OSError:
                 pass  # не записалось сейчас – запишется целиком при закрытии
@@ -462,11 +462,11 @@ class Live:
             return
         try:
             if draft.phrases:
-                draft_path(self.out).write_text(
+                results.prepared(draft_path(self.out)).write_text(
                     "".join(self._line(p) + "\n" for p in sorted(draft.phrases, key=lambda p: p.start)),
                     encoding="utf-8")
             if draft.covered:
-                tmp = data_path(self.out).with_suffix(".tmp")
+                tmp = results.prepared(data_path(self.out)).with_suffix(".tmp")
                 tmp.write_text(json.dumps(draft.to_json(), ensure_ascii=False), encoding="utf-8")
                 tmp.replace(data_path(self.out))
         except OSError:

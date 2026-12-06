@@ -1,4 +1,4 @@
-"""Прогресс по этапам: строка в терминале и файл <запись>.progress.txt рядом с записью.
+"""Прогресс по этапам: строка в терминале и файл <папка записи>/служебные/<запись>.progress.txt.
 
 Файл переписывается на месте (не чаще раза в несколько секунд), его можно держать открытым
 в редакторе: там этап, доля, сколько прошло и примерная оценка, сколько осталось. После
@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import sys
 import time
+
+import results
 from pathlib import Path
 
 
@@ -30,7 +32,7 @@ def eta(elapsed: float, frac: float) -> float | None:
 class Progress:
     def __init__(self, media: Path | None, stages: list[str], file_every: float = 3.0,
                  tty: bool | None = None, log_every: float = 60.0, out=None, clock=time.time):
-        self.path = media.with_suffix(".progress.txt") if media else None
+        self.path = results.recording_file(media, results.PROGRESS) if media else None
         self.name = media.name if media else ""
         self.stages = stages
         self.file_every, self.log_every = file_every, log_every
@@ -138,6 +140,6 @@ class Progress:
             return
         self._file_t = now
         try:
-            self.path.write_text(self.text(final), encoding="utf-8")
+            results.prepared(self.path).write_text(self.text(final), encoding="utf-8")
         except OSError:
             pass  # файл открыт где-то на запись: прогресс не важнее расшифровки

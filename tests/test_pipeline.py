@@ -15,6 +15,11 @@ import results  # noqa: E402
 from asr.base import Chunk, Segment, Transcript, Word  # noqa: E402
 
 
+def res(folder: Path, kind: str, tag: str = "gigaam-v4-rnnt", stem: str = "встреча") -> Path:
+    """Файл результата записи stem из папки folder (results.py)."""
+    return results.Result(folder, stem, tag).path(kind)
+
+
 # ---------------------------------------------------------------- names
 def test_every_model_has_a_tag_whisper_with_size():
     assert results.tag("gigaam-v4-rnnt") == "gigaam-v4-rnnt"
@@ -22,21 +27,56 @@ def test_every_model_has_a_tag_whisper_with_size():
     assert results.tag("whisper", "large-v3") == "whisper-large-v3"
     assert results.tag("whisper", "C:/models/My Whisper.v2") == "whisper-my-whisper-v2"  # a folder as --model
     assert results.is_tag(results.tag("whisper", ".")) and results.is_tag(results.tag("whisper", "!!"))
-    r = results.Result.of(Path("C:/rec/встреча.v2.m4a"), "whisper-small")
-    assert r.path(results.SPEAKERS) == Path("C:/rec/встреча.v2.whisper-small.speakers.txt")
+    r = results.Result.of(Path("C:/rec/встреча.v2/встреча.v2.m4a"), "whisper-small")
+    assert r.path(results.SPEAKERS) == Path("C:/rec/встреча.v2/whisper-small/встреча.v2 – спикеры.txt")
+    assert r.path(results.REVIEW) == Path("C:/rec/встреча.v2/whisper-small/служебные/встреча.v2.review.json")
+    assert results.recording_file(Path("C:/rec/в/в.m4a"), results.PROGRESS) == Path("C:/rec/в/служебные/в.progress.txt")
     assert r.base == "встреча.v2.whisper-small"
 
 
 def test_parse_and_find_keep_recordings_apart(tmp_path):
-    assert results.parse(Path("встреча.v2.gigaam-v4-ctc.speakers.txt"))[0].stem == "встреча.v2"
-    assert results.parse(Path("встреча.v2.gigaam-v4-ctc.speakers.txt"))[1] == results.SPEAKERS
-    assert results.parse(Path("встреча.txt")) is None  # no model tag
-    assert results.parse(Path("встреча.progress.txt")) is None
-    for name in ["встреча.whisper-medium.auto.json", "встреча.gigaam-v4-rnnt.auto.json",
-                 "встреча.part2.whisper-medium.auto.json", "встреча.gigaam-v4-rnnt.txt"]:
-        (tmp_path / name).write_text("{}", encoding="utf-8")
+    got = results.parse(Path("C:/r/встреча.v2/gigaam-v4-ctc/встреча.v2 – спикеры.txt"))
+    assert got == (results.Result(Path("C:/r/встреча.v2"), "встреча.v2", "gigaam-v4-ctc"), results.SPEAKERS)
+    got = results.parse(Path("C:/r/в/whisper-small/служебные/в.review.json"))
+    assert got == (results.Result(Path("C:/r/в"), "в", "whisper-small"), results.REVIEW)
+    assert results.parse(Path("C:/r/в/заметки/в – текст.txt")) is None  # not a model folder
+    assert results.parse(Path("C:/r/в/gigaam-v4-rnnt/в.txt")) is None
+    assert results.parse(Path("C:/r/в/служебные/в.progress.txt")) is None
+    assert results.parse_flat(Path("C:/r/встреча.v2.gigaam-v4-ctc.speakers.txt")) == (
+        results.Result(Path("C:/r/встреча.v2"), "встреча.v2", "gigaam-v4-ctc"), results.SPEAKERS)
+    assert results.parse_flat(Path("C:/r/встреча.txt")) is None  # no model tag
+    for t in ["whisper-medium", "gigaam-v4-rnnt"]:
+        results.prepared(res(tmp_path, results.AUTO, t)).write_text("{}", encoding="utf-8")
+    results.prepared(res(tmp_path, results.TEXT, "gigaam-v4-ctc")).write_text("", encoding="utf-8")
+    (tmp_path / "заметки").mkdir()
     got = sorted(r.tag for r in results.find(tmp_path, "встреча", results.AUTO))
     assert got == ["gigaam-v4-rnnt", "whisper-medium"]
+    assert results.find(tmp_path / "нет", "встреча", results.AUTO) == []
+
+
+def test_place_copies_outside_files_into_their_own_folder(tmp_path):
+    rec = tmp_path / "встреча.m4a"
+    rec.write_bytes(b"audio")
+    home = results.place(rec)
+    assert home == tmp_path / "встреча" / "встреча.m4a" and home.read_bytes() == b"audio" and rec.exists()
+    assert results.placed(home) and results.place(home) == home and results.place(rec) == home  # copied once
+    other = tmp_path / "встреча.mp4"  # same name, another file: its own folder
+    other.write_bytes(b"video")
+    assert results.place(other) == tmp_path / "встреча (2)" / "встреча (2).mp4"
+    rec.write_bytes(b"new audio")  # the original changed: not the same copy any more
+    assert results.home_of(rec) == tmp_path / "встреча (3)" / "встреча (3).m4a"
+
+
+def test_copy_renamed_in_the_window_is_still_the_same_recording(tmp_path, monkeypatch):
+    import rename
+
+    monkeypatch.setattr(rename.places, "calibration", lambda: tmp_path / "calib")
+    rec = tmp_path / "встреча.m4a"
+    rec.write_bytes(b"audio")
+    new = rename.rename(results.place(rec), "Планёрка")
+    assert new == tmp_path / "Планёрка" / "Планёрка.m4a"
+    assert results.home_of(rec) == new and results.place(rec) == new  # no second copy, no second run
+    assert not (tmp_path / "встреча").exists()
 
 
 def test_recording_stem_from_media_name_or_file_name():
@@ -107,10 +147,10 @@ def test_run_writes_named_results_and_skips_when_done(setup):
     make, job, progs, tmp = setup
     runner = make()
     out = runner.run(job)
-    txt = tmp / "встреча.gigaam-v4-rnnt.txt"
+    txt = res(tmp, results.TEXT)
     assert out.result.path(results.TEXT) == txt and not out.stopped and not out.skipped
     assert txt.read_text(encoding="utf-8").splitlines() == ["[00:00:00] Раз.", "[00:00:06] Два.", "[00:00:10] Три."]
-    srt = (tmp / "встреча.gigaam-v4-rnnt.srt").read_text(encoding="utf-8")
+    srt = res(tmp, results.SRT).read_text(encoding="utf-8")
     assert [b.split("\n")[0] for b in srt.split("\n\n") if b] == ["1", "2", "3"]  # no gap for the empty segment
     assert ("finish",) in progs[0].calls
     row = json.loads((tmp / "runs.jsonl").read_text(encoding="utf-8"))
@@ -123,7 +163,7 @@ def test_stop_now_keeps_text_so_far_and_run_is_not_done(setup):
     stop = pipeline.Stop()
     runner = make(hook=lambda i: i == 2 and stop.now())  # pressed while the 3rd chunk is recognised
     out = runner.run(job, stop)
-    lines = (tmp / "встреча.gigaam-v4-rnnt.txt").read_text(encoding="utf-8").splitlines()
+    lines = res(tmp, results.TEXT).read_text(encoding="utf-8").splitlines()
     assert lines[:2] == ["[00:00:00] Раз.", "[00:00:06] Два."] and lines[-1].startswith(pipeline.STOP_MARK)
     assert "00:00:10" in out.stopped and not runner.done(job)
     assert progs[0].calls[-1][0] == "stopped"
@@ -134,7 +174,7 @@ def test_stopped_run_continues_where_it_stopped(setup):
     make, job, progs, tmp = setup
     stop = pipeline.Stop()
     make(hook=lambda i: i == 2 and stop.now(), speakers=False).run(job, stop)
-    partial = tmp / "встреча.gigaam-v4-rnnt.partial.json"
+    partial = res(tmp, results.PARTIAL)
     assert json.loads(partial.read_text(encoding="utf-8"))["next"] == 3
     runner = make()
     out = runner.run(job)  # same model, same recording: from chunk 4 on
@@ -183,7 +223,7 @@ def test_ctrl_c_saves_text_and_stops_the_queue(setup):
             raise KeyboardInterrupt
     with pytest.raises(KeyboardInterrupt):
         make(hook=hook).run(job)
-    lines = (tmp / "встреча.gigaam-v4-rnnt.txt").read_text(encoding="utf-8").splitlines()
+    lines = res(tmp, results.TEXT).read_text(encoding="utf-8").splitlines()
     assert lines[0] == "[00:00:00] Раз." and lines[-1].startswith(pipeline.STOP_MARK)
     assert progs[0].calls[-1][0] == "stopped"
 
@@ -205,14 +245,14 @@ def test_stop_during_roles_keeps_text(setup, monkeypatch):
     runner = make(speakers=True)
     out = runner.run(job, stop)
     assert "текст готов" in out.stopped and runner_text(tmp).endswith("Три.")
-    assert not (tmp / "встреча.gigaam-v4-rnnt.speakers.txt").exists() and not runner.done(job)
+    assert not res(tmp, results.SPEAKERS).exists() and not runner.done(job)
 
 
 def test_stopped_rerun_leaves_previous_full_result(setup, monkeypatch):
     make, job, progs, tmp = setup
     full = {".txt": "[00:00:00] Прежний полный текст.\n", ".speakers.txt": "прежние роли\n"}
     for kind, text in full.items():
-        (tmp / f"встреча.gigaam-v4-rnnt{kind}").write_text(text, encoding="utf-8")
+        results.prepared(res(tmp, kind)).write_text(text, encoding="utf-8")
     stop = pipeline.Stop()
     out = make(hook=lambda i: i == 2 and stop.now(), speakers=True, force=True).run(job, stop)  # stopped in text
     assert "не тронут" in out.stopped
@@ -221,7 +261,7 @@ def test_stopped_rerun_leaves_previous_full_result(setup, monkeypatch):
     out = make(speakers=True, force=True).run(job, stop)  # text done, stopped in roles: new text is not half a set
     assert "не тронут" in out.stopped
     for kind, text in full.items():
-        assert (tmp / f"встреча.gigaam-v4-rnnt{kind}").read_text(encoding="utf-8") == text
+        assert res(tmp, kind).read_text(encoding="utf-8") == text
 
 
 def test_no_speech_counts_as_done(setup):
@@ -233,7 +273,7 @@ def test_no_speech_counts_as_done(setup):
 
 
 def runner_text(tmp):
-    return (tmp / "встреча.gigaam-v4-rnnt.txt").read_text(encoding="utf-8").strip()
+    return res(tmp, results.TEXT).read_text(encoding="utf-8").strip()
 
 
 def test_text_time_excludes_audio_extraction(setup, monkeypatch):
@@ -285,7 +325,7 @@ def test_after_stop_in_roles_only_roles_are_done_next_time(setup, monkeypatch):
     stop = pipeline.Stop()
     stop_in_roles(monkeypatch, stop)
     make(speakers=True).run(job, stop)
-    partial = tmp / "встреча.gigaam-v4-rnnt.partial.json"
+    partial = res(tmp, results.PARTIAL)
     assert json.loads(partial.read_text(encoding="utf-8"))["next"] == 4  # the whole text, with word times
     got = {}
 
@@ -309,7 +349,7 @@ def test_pause_after_stop_does_not_hang():
 def test_damaged_partial_starts_over(setup):
     make, job, progs, tmp = setup
     st = {"version": pipeline.PARTIAL_VERSION, **pipeline._fingerprint(job.recording), "lang": "ru"}
-    (tmp / "встреча.gigaam-v4-rnnt.partial.json").write_text(json.dumps(st), encoding="utf-8")
+    results.prepared(res(tmp, results.PARTIAL)).write_text(json.dumps(st), encoding="utf-8")
     runner = make()
     assert "повреждён" in runner.resumable(job)[1]
     runner.run(job)
@@ -330,8 +370,8 @@ def test_people_and_no_prosody_reach_roles(setup, monkeypatch):
     runner = make(speakers=True, prosody=False)
     runner.run(job)
     assert got["people"] == ["Анна"] and got["with_prosody"] is False
-    assert (tmp / "встреча.gigaam-v4-rnnt.speakers.txt").exists()
-    assert not (tmp / "встреча.gigaam-v4-rnnt.prosody.md").exists()
+    assert res(tmp, results.SPEAKERS).exists()
+    assert not res(tmp, results.PROSODY).exists()
     assert json.loads((tmp / "runs.jsonl").read_text(encoding="utf-8"))["prosody"] is False
     assert pipeline.stages(True, 1, False) == [pipeline.STAGE_AUDIO, pipeline.STAGE_TEXT]
 
@@ -342,7 +382,7 @@ def test_intonation_switched_on_later_means_not_done_and_off_drops_old_table(set
     make, job, progs, tmp = setup
     monkeypatch.setattr(speakers, "run", lambda *a, **k: {"txt": "роли\n", "md": "интонация\n", "html": "", "data": {},
                                                           "n": 1, "named": {}})
-    prosody = tmp / "встреча.gigaam-v4-rnnt.prosody.md"
+    prosody = res(tmp, results.PROSODY)
     make(speakers=True).run(job)
     assert prosody.exists()
     make(speakers=True, prosody=False, force=True).run(job)
@@ -360,10 +400,9 @@ def test_apply_review_keeps_a_run_without_intonation_without_it(tmp_path, monkey
     for tr in turns:
         speakers._plain(tr)
     data = speakers.export(turns, {}, ["Анна"], "t", "встреча.m4a", {"prosody": False})
-    base = tmp_path / "встреча.gigaam-v4-rnnt"
-    apply_review.rebuild(data, base)
-    assert (tmp_path / "встреча.gigaam-v4-rnnt.speakers.txt").exists()
-    assert not (tmp_path / "встреча.gigaam-v4-rnnt.prosody.md").exists()
+    apply_review.rebuild(data, results.Result(tmp_path, "встреча", "gigaam-v4-rnnt"))
+    assert res(tmp_path, results.SPEAKERS).exists()
+    assert not res(tmp_path, results.PROSODY).exists()
 
 
 def test_two_source_recording_gives_tracks_to_roles_and_feeds_users_voice(setup, monkeypatch):
@@ -408,7 +447,7 @@ def live_draft(tmp, covered, phrases):
     import live
 
     d = live.Draft([live.Phrase(src, a, b, text, "", [(a, b, " " + text)]) for src, a, b, text in phrases], covered)
-    live.data_path(tmp / "встреча.m4a").write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
+    results.prepared(live.data_path(tmp / "встреча.m4a")).write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
     live.stamp(tmp / "встреча.m4a")
 
 
@@ -462,7 +501,7 @@ def test_own_speakers_setting_of_a_recording_wins(setup, monkeypatch):
     runner.roles_ready = True  # модели разметки не качать
     job.speakers = True
     runner.run(job)
-    assert called and (tmp / "встреча.gigaam-v4-rnnt.speakers.txt").exists() and runner.done(job)
+    assert called and res(tmp, results.SPEAKERS).exists() and runner.done(job)
     job.speakers = False
     assert make(speakers=True).done(job)  # своя настройка без спикеров: текста достаточно
 
@@ -496,7 +535,7 @@ def test_names_from_live_reach_roles_and_named_voices_are_learned(setup, monkeyp
                     live.Phrase("mic", 6.0, 9.0, "Да.", "", [(6.0, 9.0, " Да.")], voice=2)],
                    [("mic", 0.0, 60.0)], {"1": {"name": "Анна", "user": True, "me": False},
                                           "2": {"name": "", "user": False, "me": False}})
-    live.data_path(job.recording).write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
+    results.prepared(live.data_path(job.recording)).write_text(json.dumps(d.to_json(), ensure_ascii=False), encoding="utf-8")
     live.stamp(job.recording)
     got, learned = {}, []
     monkeypatch.setattr(speakers, "run", lambda wav, w, *a, **k: got.update(k) or {

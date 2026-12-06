@@ -8,7 +8,7 @@ r"""Один раз: старые результаты Whisper без метки
 именем (встреча.m4a), папки обходятся вглубь. Размер Whisper – из .auto.json (params.model),
 без него medium (размер по умолчанию). Если файл с новым именем уже есть, запись пропускается
 целиком. В .auto.json, .review.json и странице .review.html поле stem получает новое имя, чтобы
-страница сохраняла правки под ним.
+страница сохраняла правки под ним. Потом результаты раскладываются по папкам: migrate_layout.py.
 """
 from __future__ import annotations
 
@@ -38,8 +38,8 @@ def plan(folder: Path) -> list[tuple[Path, list[tuple[Path, Path]]]]:
             if params.get("asr") not in (None, "whisper"):
                 continue  # не Whisper: так не бывает, но лучше не трогать
             size = params.get("model") or SIZE
-        res = results.Result.of(rec, WhisperBackend.tag(size))
-        out.append((rec, [(p, res.path(p.name[len(rec.stem):])) for p in old]))
+        t = WhisperBackend.tag(size)  # прежние имена рядом с записью; по папкам их разложит migrate_layout.py
+        out.append((rec, [(p, rec.with_name(f"{rec.stem}.{t}{p.name[len(rec.stem):]}")) for p in old]))
     return out
 
 

@@ -1,6 +1,6 @@
 """Применяет правки оператора из .review.json (сохранён со страницы .review.html).
 
-    apply_review.bat "C:\\path\\meeting.review.json"      (или сам файл записи, json ищется рядом)
+    apply_review.bat "C:\\path\\встреча\\gigaam-v4-rnnt\\служебные\\встреча.review.json"   (или запись, или её папка)
 
 Что делает:
 1. Пересобирает .speakers.txt, .prosody.md и .review.html по исправленным данным.
@@ -29,23 +29,24 @@ SAME_PERSON = sp.SAME_PERSON  # ниже этого новый голос под
 
 
 def find_json(arg: Path) -> Path:
-    """Сам .review.json или запись, рядом с которой лежат правки одной из моделей."""
+    """Сам .review.json, запись или её папка: правки одной из моделей (<модель>/служебные/<запись>.review.json)."""
     if arg.name.endswith(results.REVIEW):
         return arg
-    found = results.find(arg.parent, arg.stem, results.REVIEW)
+    folder, stem = (arg, arg.name) if arg.is_dir() else (arg.parent, arg.stem)
+    found = results.find(folder, stem, results.REVIEW)
     if len(found) == 1:
         return found[0].path(results.REVIEW)
     if found:
         raise SaysoError("Рядом несколько файлов правок, укажите нужный:\n"
                          + "\n".join(f"  {r.path(results.REVIEW)}" for r in found))
-    raise SaysoError(f"Нет файла правок рядом с {arg.name}: {arg.stem}.<модель>.review.json")
+    raise SaysoError(f"Нет файла правок у {arg.name}: <модель>\\{results.SERVICE_DIR}\\{stem}{results.REVIEW}")
 
 
-def rebuild(data: dict, base: Path, log=print) -> list[dict]:
-    """base: путь без вида файла (C:/rec/встреча.gigaam-v4-rnnt)."""
+def rebuild(data: dict, res: results.Result, log=print) -> list[dict]:
+    """Файлы результата res по данным правок: спикеры, интонация, страница правок."""
     turns, f0, names = sp.import_turns(data)
     txt, md = sp.render(turns, f0, names, data["title"])
-    out = lambda kind: base.with_name(base.name + kind)  # noqa: E731
+    out = lambda kind: results.prepared(res.path(kind))  # noqa: E731
     out(results.SPEAKERS).write_text(txt, encoding="utf-8")
     with_prosody = (data.get("params") or {}).get("prosody", True)  # прогон без интонации – без .prosody.md
     if with_prosody:
@@ -53,10 +54,10 @@ def rebuild(data: dict, base: Path, log=print) -> list[dict]:
     clean = dict(data)
     clean.pop("saved", None)
     clean.pop("edits", None)
-    clean["stem"] = base.name  # страница сохранит правки под этим же именем
+    clean["stem"] = res.base  # страница сохранит правки под этим же именем
     out(results.PAGE).write_text(sp.review_html(clean), encoding="utf-8")
-    kinds = ".speakers.txt / .prosody.md / .review.html" if with_prosody else ".speakers.txt / .review.html"
-    log(f"Пересобраны {base.name}{kinds}, реплик {len(turns)}, людей {len(names)}")
+    kinds = "спикеры, интонация, правки" if with_prosody else "спикеры, правки"
+    log(f"Пересобраны {res.base}: {kinds}, реплик {len(turns)}, людей {len(names)}")
     return turns
 
 
@@ -155,18 +156,42 @@ def apply(js: Path, threads: int = 8, voices: bool = True, log=print, same: froz
           ask: bool = False) -> list[dict]:
     """Всё по одному .review.json: пересборка файлов, голоса, контуры. log – куда писать (окно: в страницу).
     same и ask – как у update_voices; -> голоса, не похожие на сохранённые под тем же именем."""
-    if results.parse(js) is None:
-        raise SaysoError(f"{js.name}: в имени нет модели (встреча.<модель>.review.json). Это правки старой версии: "
-                         f"переименуйте старые результаты Whisper – venv\\Scripts\\python.exe rename_whisper_results.py "
-                         f"\"{js.parent}\" --apply")
     data = json.loads(js.read_text(encoding="utf-8"))
-    base = js.with_name(js.name[: -len(results.REVIEW)])
-    media = js.with_name(data.get("media") or "")
-    log(f"Правки: {js.name}, сохранены {data.get('saved', '?')}, правок на странице {data.get('edits', '?')}")
-    rebuild(data, base, log)
+    res = _result_of(js, data, log)
+    media = res.folder / (data.get("media") or "")
+    log(f"Правки: {res.base}, сохранены {data.get('saved', '?')}, правок на странице {data.get('edits', '?')}")
+    rebuild(data, res, log)
     unlike = update_voices(data, media, threads, log, same, ask) if voices else []
     update_contours(data, results.recording_stem(js, data), log)
     return unlike
+
+
+def _result_of(js: Path, data: dict, log) -> results.Result:
+    """Чей результат правки js. Сохранённые из браузера (встреча.<модель>.review.json) в папку записи или
+    в папку модели кладутся на своё место – <модель>/служебные/, где их найдут окно и apply_review."""
+    parsed = results.parse(js)
+    if parsed and not parsed[0].stem.endswith("." + parsed[0].tag):  # «встреча.<модель>» – имя из браузера
+        return parsed[0]
+    flat = results.parse_flat(js)
+    media = data.get("media")
+    if flat and media:
+        stem, tag = flat[0].stem, flat[0].tag
+        for folder in js.parents[:3]:  # папка записи, модели или служебные
+            rec = folder / media
+            if rec.is_file():
+                if not results.placed(rec):
+                    raise SaysoError(f"{rec.name} ещё не в своей папке (прежняя раскладка): разложите результаты – "
+                                     f"migrate_layout.py \"{folder}\" --apply – и повторите")
+                res = results.Result(folder, stem, tag)
+                dst = results.prepared(res.path(results.REVIEW))
+                if dst != js:
+                    dst.write_text(js.read_text(encoding="utf-8"), encoding="utf-8")
+                    log(f"Правки положены на место: {dst}")
+                return res
+    where = (f"<папка записи>\\{flat[0].tag}\\{results.SERVICE_DIR}\\{flat[0].stem}{results.REVIEW}" if flat
+             else f"<папка записи>\\<модель>\\{results.SERVICE_DIR}\\<запись>{results.REVIEW}")
+    raise SaysoError(f"{js.name}: не найдена запись, к которой относятся правки. Положите файл в папку записи "
+                     f"или на его место – {where} (или сохраните правки кнопкой в окне программы) и повторите")
 
 
 def rename_speaker(js: Path, old: str, new: str) -> None:

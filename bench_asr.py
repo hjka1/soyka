@@ -4,7 +4,7 @@
     bench_asr.bat "C:\\path\\meeting.review.json" --from 60 --to 360 --times times.txt
 
 Эталон = .review.json, выправленный на странице правок (любой модели). Сравниваются все
-.auto.json этой записи рядом с ним: <запись>.<модель>.auto.json (results.py).
+.auto.json этой записи: <папка записи>/<модель>/служебные/<запись>.auto.json (results.py).
 Слова разных моделей не совпадают по времени, поэтому:
 - текст: WER по нормализованным словам (без регистра, знаков, ё = е) в окне --from..--to;
 - роли: каждое слово эталона получает говорящего по ближайшему слову модели во времени,
@@ -143,9 +143,11 @@ def main() -> int:
     js = Path(args.review)
     truth = json.loads(js.read_text(encoding="utf-8"))
     base = results.recording_stem(js, truth)
-    autos = find_autos(js.parent, base)
+    parsed = results.parse(js)
+    autos = find_autos(parsed[0].folder if parsed else js.parent, base)
     if not autos:
-        raise SaysoError(f"Рядом с {js.name} нет {base}.*.auto.json: их пишет transcribe.bat --speakers")
+        raise SaysoError(f"У записи {base} нет <модель>\\{results.SERVICE_DIR}\\{base}{results.AUTO}: "
+                         f"их пишет transcribe.bat --speakers")
     times = {}
     if args.times:
         for line in Path(args.times).read_text(encoding="utf-8-sig").splitlines():
