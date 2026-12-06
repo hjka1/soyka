@@ -7,6 +7,7 @@
 сказано в микрофон. Если программа упала посреди записи,
 дорожки остаются и записанное не пропадает.
 
+- Текст на ходу (live.py) получает копию каждого записанного куска: Recorder.set_tap(функция).
 - Микрофон – sounddevice (PortAudio): работает с любым форматом микрофона.
 - Звук компьютера – soundcard, WASAPI loopback: то, что играет в динамиках по умолчанию (только Windows).
   Когда ничего не играет, Windows данных не шлёт (soundcard сам подставляет тишину, но на случай
@@ -21,6 +22,7 @@ import sys
 import threading
 import time
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -40,10 +42,11 @@ class RecorderError(Exception):
 class Track:
     """Одна дорожка: куски звука в wav, тишина вместо выключенного источника и вместо пропусков."""
 
-    def __init__(self, path: Path, t0: float, fill_gaps: bool = False):
+    def __init__(self, path: Path, t0: float, fill_gaps: bool = False, name: str = ""):
         import soundfile as sf
 
-        self.path, self.t0, self.fill_gaps = path, t0, fill_gaps
+        self.path, self.t0, self.fill_gaps, self.name = path, t0, fill_gaps, name
+        self.tap: Callable[[str, np.ndarray, int], None] | None = None  # копия куска: (источник, звук, где)
         self.file = sf.SoundFile(str(path), "w", samplerate=SR, channels=1, subtype="PCM_16")
         self.on = True
         self.used = False  # источник был включён хоть раз: его дорожка не пустая
@@ -67,7 +70,14 @@ class Track:
             self._write(chunk)
 
     def _write(self, a: np.ndarray) -> None:
-        self.file.write(np.clip(a, -1, 1))
+        a = np.clip(a, -1, 1)
+        self.file.write(a)
+        tap = self.tap
+        if tap is not None:
+            try:
+                tap(self.name, a, self.written)
+            except Exception:  # noqa: BLE001 – текст на ходу не должен ломать запись
+                pass
         self.written += len(a)
 
     def pad_to(self, frames: int) -> None:
@@ -183,6 +193,14 @@ class Recorder:
         self.tracks: dict[str, Track] = {}
         self.inputs: dict[str, object] = {}
         self.missing: dict[str, str] = {}  # источник -> почему не открылся
+        self.tap: Callable[[str, np.ndarray, int], None] | None = None
+
+    def set_tap(self, tap: Callable[[str, np.ndarray, int], None] | None) -> None:
+        """Куда отдавать копию записанного звука (текст на ходу); None – никуда. Можно и посреди записи."""
+        with self.lock:
+            self.tap = tap
+            for t in self.tracks.values():
+                t.tap = tap
 
     @property
     def recording(self) -> bool:
@@ -201,8 +219,9 @@ class Recorder:
             for s in SOURCES:
                 t = None
                 try:
-                    t = Track(path.with_name(f"{path.stem}.{s}.part.wav"), t0, fill_gaps=s == "sys")
+                    t = Track(path.with_name(f"{path.stem}.{s}.part.wav"), t0, fill_gaps=s == "sys", name=s)
                     t.on = self.on[s]
+                    t.tap = self.tap
                     inputs[s] = _Mic(t) if s == "mic" else _System(t)
                     tracks[s] = t
                 except Exception as e:  # noqa: BLE001 – нет устройства или файла: пишем остальное

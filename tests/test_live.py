@@ -1,0 +1,151 @@
+"""Текст на ходу (live.py): 48 -> 16 кГц, эхо, черновики и закреплённые фразы, черновой текст."""
+import sys
+import time
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+import live  # noqa: E402
+import recorder  # noqa: E402
+
+
+def tone(f, sec, sr):
+    return np.sin(2 * np.pi * f * np.arange(int(sec * sr)) / sr).astype(np.float32)
+
+
+def test_resampler_keeps_speech_band_drops_high_and_has_no_seams():
+    whole = live.Resampler()(tone(1000, 1, 48000))
+    r = live.Resampler()
+    x = tone(1000, 1, 48000)
+    parts = np.concatenate([r(x[i:i + 4799]) for i in range(0, len(x), 4799)])  # неровные куски
+    assert len(whole) == 16000 and np.allclose(parts, whole, atol=1e-5)
+    assert abs(np.abs(whole[200:]).max() - 1) < 0.02  # 1 кГц проходит
+    assert np.abs(live.Resampler()(tone(12000, 1, 48000))[200:]).max() < 0.01  # 12 кГц не заворачивается в 4
+
+
+def P(src, a, b, text):
+    return live.Phrase(src, a, b, text, "")
+
+
+def test_echo_is_same_words_at_the_same_time():
+    heard = [P("sys", 10, 14, "Про количество проектов можно сказать, потому что")]
+    assert live.is_echo(P("mic", 10.3, 14.2, "количество проектов можно сказать"), heard)
+    assert not live.is_echo(P("mic", 10.3, 14.2, "Да, согласен, давай так и сделаем"), heard)
+    assert not live.is_echo(P("mic", 30, 33, "количество проектов можно сказать"), heard)  # в другое время
+    assert not live.is_echo(P("mic", 10, 11, ""), heard)
+
+
+class FakeSource:
+    """Вместо детектора речи: речь – где звук громче 0,1; фраза кончается на тишине."""
+
+    def __init__(self, name, vad_model, t0):
+        self.name, self.t0 = name, t0
+        self.resample = lambda x: x[::3]
+        self.fed, self.speech_from, self.partial, self.next_partial = 0, None, "", 0.0
+        self.audio = np.zeros(0, dtype=np.float32)
+
+    def t(self, sample):
+        return self.t0 + sample / live.SR
+
+    def clip(self, lo, hi):
+        return self.audio[max(lo, 0):hi]
+
+    def push(self, x):
+        out = []
+        for v in x:
+            loud = abs(v) > 0.1
+            if loud and self.speech_from is None:
+                self.speech_from = self.fed
+            if not loud and self.speech_from is not None:
+                out.append((self.speech_from, self.fed))
+                self.speech_from = None
+            self.audio = np.append(self.audio, v)
+            self.fed += 1
+        return out
+
+    def flush(self):
+        out = [(self.speech_from, self.fed)] if self.speech_from is not None else []
+        self.speech_from = None
+        return out
+
+
+def run_live(monkeypatch, tmp_path, blocks, labels=True):
+    monkeypatch.setattr(live, "_Source", FakeSource)
+    monkeypatch.setattr(live, "MIN_PARTIAL", 0.0)
+    events = []
+    say = {0.5: "раз два три", 0.7: "Да, согласен"}  # громкость фразы -> «распознанный» текст
+    out = tmp_path / "rec.live.txt"
+    L = live.Live(lambda x: say.get(round(float(np.abs(x).max()), 1), ""), Path("vad"),
+                  {"mic": "Миша", "sys": "Собеседники"}, events.append, out, labels)
+    for src, x, pos in blocks:
+        L.feed(src, x, pos)
+    time.sleep(0.3)
+    finals = L.close()
+    return finals, events, out.read_text(encoding="utf-8")
+
+
+def block(level, sec, start):  # звук 48 кГц: фраза громкостью level, потом тишина
+    x = np.zeros(int(sec * 48000), dtype=np.float32)
+    x[: int(sec * 48000 * 0.7)] = level
+    return x, int(start * 48000)
+
+
+def test_echo_from_speakers_is_dropped_own_words_kept_and_text_in_order(monkeypatch, tmp_path):
+    s1, s2, s3 = block(0.5, 2, 0), block(0.7, 2, 2), block(0.5, 2, 4)
+    finals, events, text = run_live(monkeypatch, tmp_path, [
+        ("sys", *s1), ("mic", s1[0] * 1.0, s1[1]),  # микрофон слышит динамики: эхо
+        ("mic", *s2), ("sys", np.zeros_like(s2[0]), s2[1]),  # сказал сам
+        ("sys", *s3), ("mic", np.zeros_like(s3[0]), s3[1]),
+    ])
+    assert [(p.src, p.text) for p in sorted(finals, key=lambda p: p.start)] == [
+        ("sys", "раз два три"), ("mic", "Да, согласен"), ("sys", "раз два три")]
+    assert text.splitlines() == ["[00:00:00] Собеседники: раз два три", "[00:00:02] Миша: Да, согласен",
+                                 "[00:00:04] Собеседники: раз два три"]
+    final_events = [e for e in events if e["kind"] == "final"]
+    assert {e["who"] for e in final_events} == {"Миша", "Собеседники"}
+
+
+def test_draft_while_speaking_then_final_on_pause(monkeypatch, tmp_path):
+    monkeypatch.setattr(live, "_Source", FakeSource)
+    monkeypatch.setattr(live, "MIN_PARTIAL", 0.0)
+    events = []
+    L = live.Live(lambda x: "Да, согласен" if np.abs(x).max() > 0.1 else "", Path("vad"), {"mic": "Миша"},
+                  events.append, None, labels=False)
+    L.feed("mic", np.full(48000, 0.7, dtype=np.float32), 0)  # говорит и не замолчал
+    time.sleep(0.4)
+    assert [(e["kind"], e["text"]) for e in events] == [("partial", "Да, согласен")]
+    L.feed("mic", np.zeros(4800, dtype=np.float32), 48000)  # пауза
+    L.close()
+    assert [(e["kind"], e["text"]) for e in events][1:] == [("partial", ""), ("final", "Да, согласен")]
+
+
+def test_one_source_no_labels(monkeypatch, tmp_path):
+    finals, events, text = run_live(monkeypatch, tmp_path, [("mic", *block(0.7, 2, 3))], labels=False)
+    assert text == "[00:00:03] Да, согласен\n" and all(e["who"] == "" for e in events)
+
+
+def test_recorder_taps_every_written_piece_with_its_place(tmp_path):
+    got = []
+    t = recorder.Track(tmp_path / "m.wav", t0=0.0, name="mic")
+    t.tap = lambda src, a, pos: got.append((src, len(a), pos))
+    t.put(np.full(4800, 0.5, dtype=np.float32), now=0.3)  # первый кусок – на своё место: тишина перед ним
+    t.put(np.full(4800, 0.5, dtype=np.float32), now=0.4)
+    t.close()
+    assert got == [("mic", 9600, 0), ("mic", 4800, 9600), ("mic", 4800, 14400)]
+
+
+def test_tap_failure_does_not_break_recording(tmp_path):
+    t = recorder.Track(tmp_path / "m.wav", t0=0.0, name="mic")
+    t.tap = lambda *a: 1 / 0
+    t.put(np.full(4800, 0.5, dtype=np.float32), now=0.1)
+    t.close()
+    assert t.written == 4800
+
+
+@pytest.mark.parametrize("sec,expected", [(0, "00:00:00"), (3725.9, "01:02:05")])
+def test_hms(sec, expected):
+    assert live.hms(sec) == expected
