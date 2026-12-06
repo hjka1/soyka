@@ -74,8 +74,8 @@
       <div>Язык транскрибации <span class="hint" tabindex="0" data-tip="tip-lang" aria-label="Справка">?</span></div>
       <select id="lang"><option>…</option></select>
     </div>
-    <label class="check"><input type="checkbox" id="roles"><span>Спикеры</span><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></label>
-    <label class="check" id="prosodyBox"><input type="checkbox" id="prosody"><span>Интонация</span><span class="hint" tabindex="0" data-tip="tip-prosody" aria-label="Справка">?</span></label>
+    <div class="check-line"><label class="check"><input type="checkbox" id="roles"><span>Спикеры</span></label><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></div>
+    <div class="check-line" id="prosodyBox"><label class="check"><input type="checkbox" id="prosody"><span>Интонация</span></label><span class="hint" tabindex="0" data-tip="tip-prosody" aria-label="Справка">?</span></div>
     <div class="tip-src" id="tip-lang" hidden><p>Выбор языка вручную ускоряет процесс транскрибации</p></div>
     <div class="tip-src" id="tip-speakers" hidden><p>Текст будет разделён по спикерам. Это увеличит время транскрибации.</p></div>
     <div class="tip-src" id="tip-prosody" hidden><p>У каждой реплики будет отмечена интонация, громкость и паузы</p></div>
@@ -93,7 +93,7 @@
   <div class="rec-wrap" id="recWrap">
     <div class="rec-bar">
       <label class="switch" title="Можно включать и выключать во время записи"><input type="checkbox" id="liveOn"><i></i><span>Текст на ходу</span></label>
-      <label class="check"><input type="checkbox" id="recSpeakers"><span>Спикеры</span></label>
+      <div class="check-line"><label class="check"><input type="checkbox" id="recSpeakers"><span>Спикеры</span></label><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></div>
       <div class="opt-note" id="liveNote"></div>
     </div>
     <div class="rec-top">
@@ -152,19 +152,18 @@
       <div class="srow"><div>Сходство с голосом <span class="hint" tabindex="0" data-tip="tip-voicesim" aria-label="Справка">?</span></div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"></div><div></div></div>
       <div class="tip-src" id="tip-threads" hidden>
         <p>Сколько потоков процессора занимает распознавание.</p>
-        <p><b>Авто</b> – по числу потоков производительных ядер (на обычном процессоре – по потоку на ядро). Это самый быстрый вариант.</p>
-        <p>Если выбрать больше, задействуются энергоэффективные ядра, и распознавание может значительно замедлиться: на i5-13500H 16 потоков считали почти вдвое дольше 8.</p>
-        <p>Меньше – если во время распознавания нужен свободный компьютер: дольше, зато остальные программы не тормозят.</p>
+        <p><b>Авто</b> – по числу потоков производительных ядер. Это самый быстрый вариант.</p>
+        <p>Если выбрать больше, задействуются энергоэффективные ядра, и распознавание может значительно замедлиться.</p>
       </div>
       <div class="tip-src" id="tip-threshold" hidden>
         <p>Насколько охотно разметка делит голоса на разных людей, когда у записи число участников «Авто».</p>
-        <p>Выше – людей меньше: похожие голоса сливаются в одного. Ниже – людей больше: один человек может распасться на двоих.</p>
-        <p><b>Рекомендуем 0,9.</b> Лишние «Спикеры» – поднимите до 0,95; двое записаны одним – опустите до 0,8. Надёжнее всего указать у записи число участников: тогда порог не используется.</p>
+        <p>Выше – похожие голоса сливаются в одного. Ниже – один человек может разделиться на двоих.</p>
+        <p>Рекомендованное значение – <b>0,9</b>.</p>
       </div>
       <div class="tip-src" id="tip-voicesim" hidden>
-        <p>С какого сходства с сохранённым голосом из «Людей» подписывать человека именем – и в расшифровке, и на ходу.</p>
-        <p>Выше – имена реже, но надёжнее: чаще останется «Спикер N». Ниже – знакомых узнаёт чаще, но выше риск подписать чужим именем.</p>
-        <p><b>Рекомендуем 0,6.</b> На проверочной записи при нём по отдельным фразам своего узнавали в 19 случаях из 24, чужое имя ставили в 2 из 48. Путает людей – 0,65–0,7; не узнаёт знакомых – 0,55.</p>
+        <p>С какого сходства с сохранённым голосом из «Людей» подписывать человека именем.</p>
+        <p>Выше – сохранённые голоса распознаются реже. Ниже – сохранённые голоса распознаются чаще, но выше риск подписать чужим именем.</p>
+        <p>Рекомендованное значение – <b>0,6</b>.</p>
       </div>
     </section>
   </div>

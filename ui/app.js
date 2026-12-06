@@ -83,7 +83,8 @@ function render() {
   const items = snap.items, left = items.filter(x => TODO.has(x.state) || x.state === "running").length;
   $("qcount").textContent = items.length ? `${items.length} ${plural(items.length, "запись", "записи", "записей")}, к обработке ${left}` : "";
   const list = $("qlist");
-  list.innerHTML = `<div class="drop">${items.length ? "Перетащите файлы сюда" : `<div class="empty">Перетащите файлы сюда</div>`}</div>`;
+  list.classList.toggle("none", !items.length);   // пусто: место для файлов – на всю область
+  list.innerHTML = `<div class="drop${items.length ? "" : " solo"}">Перетащите файлы сюда</div>`;
   for (const it of items) list.appendChild(itemEl(it));
   fitStatus(list);
   syncPlayer();
@@ -888,5 +889,5 @@ document.querySelectorAll(".hint").forEach(h => {
   h.setAttribute("aria-describedby", h.dataset.tip);   // текст справки – и для экранного диктора
   h.onmouseenter = h.onfocus = () => showTip(h);
   h.onmouseleave = h.onblur = () => { tipBox.hidden = true; };
-  h.onclick = e => { e.preventDefault(); showTip(h); };   // в подписи галочки: не переключать её
+  h.onclick = () => showTip(h);
 });
