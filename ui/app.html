@@ -11,7 +11,6 @@
   <nav>
     <button data-tab="t-queue" class="on">Запись</button>
     <button data-tab="t-rec">Диктофон</button>
-    <button disabled title="Потоковое распознавание с микрофона – этап 6">На ходу<span class="soon">скоро</span></button>
     <button data-tab="t-settings">Настройки</button>
   </nav>
   <div class="status-line" id="status"></div>
@@ -84,16 +83,23 @@
 
 <!-- ================= Диктофон ================= -->
 <div class="tab" id="t-rec">
-  <div class="center">
-    <div class="clock" id="clock">00:00:00</div>
-    <div class="mixer">
-      <div class="src"><button class="on" data-src="mic" title="Включить или выключить, можно и во время записи">🎤 Микрофон</button><div class="meter"><i id="m-mic"></i></div></div>
-      <div class="src"><button class="on" data-src="sys" title="Включить или выключить, можно и во время записи">🔊 Звук компьютера</button><div class="meter"><i id="m-sys"></i></div></div>
+  <div class="rec-wrap" id="recWrap">
+    <div class="rec-top">
+      <div class="clock" id="clock">00:00:00</div>
+      <div class="mixer">
+        <div class="src"><button class="on" data-src="mic" title="Включить или выключить, можно и во время записи">🎤 Микрофон</button><div class="meter"><i id="m-mic"></i></div></div>
+        <div class="src"><button class="on" data-src="sys" title="Включить или выключить, можно и во время записи">🔊 Звук компьютера</button><div class="meter"><i id="m-sys"></i></div></div>
+      </div>
+      <div class="opt-note warn" id="srcNote"></div>
+      <button class="rec-btn" id="recBtn">Запись</button>
+      <div class="rec-opts">
+        <label class="switch" title="Можно включать и выключать во время записи"><input type="checkbox" id="liveOn"><i></i><span>Текст на ходу</span></label>
+        <label class="check"><input type="checkbox" id="autoQueue"><span>После остановки добавить в очередь</span></label>
+        <div class="opt-note" id="liveNote"></div>
+      </div>
+      <div class="saved" id="saved"></div>
     </div>
-    <div class="opt-note warn" id="srcNote" style="min-height:18px"></div>
-    <button class="rec-btn" id="recBtn">Запись</button>
-    <label class="check"><input type="checkbox" id="autoQueue"><span>После остановки добавить в очередь</span></label>
-    <div class="saved" id="saved"></div>
+    <div class="live-text" id="liveText"><div id="liveFinals"></div><div id="liveDrafts"></div></div>
   </div>
 </div>
 

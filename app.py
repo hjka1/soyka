@@ -13,6 +13,8 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
 - Диктофон (recorder.py): микрофон и звук компьютера в один файл в папке записей; по «Стоп» запись
   сохраняется и, если отмечено, встаёт в очередь. Закрытие окна во время записи её сохраняет.
 - Плеер: звук записи отдаёт player.py (локальный сервер с перемоткой); mkv/mov/avi перекодируются.
+- Текст на ходу (live.py): переключатель в диктофоне; модель загружается при включении, на время
+  записи очередь встаёт на паузу; фразы уходят в окно событиями live, черновик – <запись>.live.txt.
 - «Правки» открывают страницу правок (.review.html) отдельным окном; «Сохранить» в нём пишет
   .review.json рядом с записью и сразу применяет его (apply_review.apply): пересборка файлов, голоса.
 """
@@ -32,6 +34,7 @@ from webview.dom import DOMEventHandler
 import apply_review
 import asr
 import catalog
+import live
 import places
 import player
 import recorder
@@ -83,6 +86,16 @@ class Api:
         self._info: dict | None = None
         self._info_lock = threading.Lock()
         self._rec = recorder.Recorder()
+        self._rec_path: Path | None = None
+        self._live_on = False  # переключатель «Текст на ходу»
+        self._live_model = None  # загруженная модель: фраза -> текст
+        self._live_vad: Path | None = None
+        self._live_loader: threading.Thread | None = None
+        self._live_err = ""
+        self._live: live.Live | None = None  # сеанс текущей записи
+        self._live_finals: list = []  # фразы прошлых сеансов этой записи
+        self._live_lock = threading.Lock()
+        self._live_paused_queue = False  # очередь поставил на паузу текст на ходу – он её и продолжит
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
         self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
         self._reviews: dict[str, webview.Window] = {}  # открытые окна правок: путь .review.html -> окно
@@ -123,6 +136,7 @@ class Api:
                 self._rec.stop()  # записанное не теряется: сводится в файл, дорожки остаются при ошибке
             except Exception:  # noqa: BLE001 – что бы ни было, распознавание дальше надо остановить
                 pass
+        self._live_stop()  # черновой текст дописывается
         if self._worker.busy:
             self._worker.resume()
             self._worker.stop_now()
@@ -439,7 +453,7 @@ class Api:
 
     # ---------------------------------------------------------------- диктофон
     def rec_info(self) -> dict:
-        return {**self._rec.state(), "available": recorder.available()}
+        return {**self._rec.state(), "available": recorder.available(), "live": self._live_on}
 
     def rec_state(self) -> dict:
         return self._rec.state()
@@ -449,10 +463,17 @@ class Api:
         return self._rec.state()
 
     def rec_start(self) -> dict:
+        if self._live_on:  # модель – до записи, чтобы первые слова не потерялись
+            err = self._live_ready()
+            if err:
+                return {"error": err}
         try:
-            self._rec.start(places.recordings())
+            self._rec_path = self._rec.start(places.recordings())
         except (Exception, SystemExit) as e:  # noqa: BLE001 – кнопка не должна зависнуть
             return {"error": str(e) or type(e).__name__}
+        self._live_finals = []
+        if self._live_on:
+            self._live_start()
         return self._rec.state()
 
     def rec_stop(self, to_queue: bool) -> dict:
@@ -461,9 +482,94 @@ class Api:
             path = self._rec.stop()
         except Exception as e:  # noqa: BLE001
             return {"error": str(e) or type(e).__name__}
+        finally:
+            self._live_stop()
         if to_queue:
             self.add_paths([str(path)])
-        return {"path": str(path), "queued": bool(to_queue)}
+        draft = live.draft_path(path)
+        return {"path": str(path), "queued": bool(to_queue), "draft": str(draft) if draft.exists() else ""}
+
+    def open_draft(self, path: str) -> str:
+        p = Path(path)
+        if not p.name.endswith(live.SUFFIX) or not p.exists():
+            return "Текста нет"
+        return _open(p)
+
+    # ---------------------------------------------------------------- текст на ходу
+    def live_set(self, on: bool) -> dict:
+        """Переключатель «Текст на ходу». Включили посреди записи – текст пойдёт с этого места."""
+        if not on:
+            self._live_on = False
+            self._live_stop()
+            return {"on": False}
+        try:
+            d = places.models()
+        except SaysoError as e:
+            return {"on": False, "error": str(e)}
+        if not catalog.downloaded(live.MODEL, d):
+            return {"on": False, "need": f"row-{live.MODEL}", "error": "Нужна модель GigaAM v4 RNN-T"}
+        self._live_on = True
+        self._live_load(d)
+        if self._rec.recording:
+            err = self._live_ready()
+            if err:
+                self._live_on = False
+                return {"on": False, "error": err}
+            self._live_start()
+        return {"on": True}
+
+    def _live_load(self, d: Path) -> None:
+        """Загрузить модель в фоне (несколько секунд), один раз."""
+        with self._live_lock:
+            if self._live_model or (self._live_loader and self._live_loader.is_alive()):
+                return
+            self._live_err = ""
+
+            def load():
+                try:
+                    from asr import chunks, devices
+
+                    self._live_vad = chunks.vad_model(d)
+                    self._live_model = live.model_recognizer(d, devices.cpu_threads())
+                    self._emit({"type": "loaded"})  # строка «Загрузка модели…» в окне гаснет
+                except (Exception, SystemExit) as e:  # noqa: BLE001 – скажет «Запись» или окно
+                    self._live_err = f"Модель для текста на ходу не загрузилась: {e}"
+                    self._emit({"type": "live", "kind": "error", "text": self._live_err})
+
+            self._live_loader = threading.Thread(target=load, daemon=True)
+            self._live_loader.start()
+
+    def _live_ready(self) -> str:
+        loader = self._live_loader
+        if loader:
+            loader.join(120)
+        return "" if self._live_model else self._live_err or "Модель для текста на ходу ещё загружается"
+
+    def _live_start(self) -> None:
+        with self._live_lock:
+            if self._live or not self._rec.recording or not self._live_model:
+                return
+            me = self._me() or "Я"
+            both = not self._rec.state()["missing"]  # открылись оба источника: подписывать, кто говорит
+            self._live = live.Live(self._live_model, self._live_vad, {"mic": me, "sys": "Собеседники"}, self._emit,
+                                   live.draft_path(self._rec_path), labels=both, prior=self._live_finals)
+            self._rec.set_tap(self._live.feed)
+            snap = self._worker.snapshot()
+            if self._worker.busy and not snap["paused"]:  # распознавание очереди отнимало бы процессор
+                self._worker.pause()
+                self._live_paused_queue = True
+                self._emit({"type": "queue", "message": "Очередь на паузе, пока идёт текст на ходу"})
+
+    def _live_stop(self) -> None:
+        with self._live_lock:
+            session, self._live = self._live, None
+            self._rec.set_tap(None)
+        if session:
+            self._live_finals = session.close()
+        if self._live_paused_queue and not (self._live_on and self._rec.recording):
+            self._live_paused_queue = False
+            self._worker.resume()
+            self._emit({"type": "queue", "message": ""})
 
     def reveal(self, path: str) -> str:
         """Показать файл в Проводнике (сохранённую запись диктофона)."""

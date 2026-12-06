@@ -144,7 +144,37 @@ nav .soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:
 .name .play.on{color:var(--acc);border-color:var(--acc)}
 
 /* диктофон */
-.center{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.rec-wrap{flex:1;display:flex;flex-direction:column;min-height:0}
+.rec-top{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px}
+.rec-top #srcNote{min-height:18px}
+.rec-opts{display:flex;flex-direction:column;align-items:flex-start;gap:4px}
+.live-text{display:none}
+/* текст на ходу: управление – полосой сверху, текст – под ней */
+.rec-wrap.live .rec-top{flex:none;flex-direction:row;flex-wrap:wrap;justify-content:flex-start;gap:14px 18px;padding:10px 16px;
+  background:var(--panel);border-bottom:1px solid var(--line)}
+.rec-wrap.live .clock{font-size:22px;min-width:110px}
+.rec-wrap.live .mixer{width:300px;gap:5px}
+.rec-wrap.live .src{grid-template-columns:170px 1fr}
+.rec-wrap.live .src button{padding:3px 10px}
+.rec-wrap.live .rec-btn{width:58px;height:58px;font-size:12px}
+.rec-wrap.live #srcNote{min-height:0}
+.rec-wrap.live .saved{flex-basis:100%;text-align:left;min-height:0}
+.rec-wrap.live .saved:empty{display:none}
+.rec-wrap.live .live-text{display:block;flex:1;overflow:auto;padding:12px 18px 24px;font-size:14.5px;line-height:1.55}
+.ln{display:grid;grid-template-columns:70px auto 1fr;gap:10px;padding:3px 0}
+.ln .tm{color:var(--mute);font-size:12px;font-variant-numeric:tabular-nums;padding-top:2px}
+.ln .who{color:var(--acc);font-weight:500;white-space:nowrap}
+.ln .who:empty{display:none}
+.ln.sys .who{color:#c3a6ff}
+.ln.draft .tx{color:var(--mute)}
+.ln.nw{grid-template-columns:70px 1fr}
+.switch{display:flex;align-items:center;gap:8px;user-select:none}
+.switch input{display:none}
+.switch i{width:30px;height:16px;border-radius:8px;background:var(--line);position:relative;transition:background .15s;flex:none}
+.switch i::after{content:"";position:absolute;left:2px;top:2px;width:12px;height:12px;border-radius:50%;background:var(--fg);transition:left .15s}
+.switch input:checked + i{background:var(--acc)}
+.switch input:checked + i::after{left:16px}
+.switch input:disabled + i{opacity:.4}
 .rec-btn{width:88px;height:88px;border-radius:50%;background:#2a1a1d;border:2px solid var(--bad);color:var(--bad);font-size:15px;font-weight:600}
 .rec-btn.long{font-size:12px;padding:0}
 .rec-btn.on{background:var(--bad);color:#14161a}

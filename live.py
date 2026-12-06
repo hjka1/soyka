@@ -36,6 +36,7 @@ KEEP = 40.0  # с: сколько звука держать на источни�
 ECHO_SHARE = 0.6  # доля слов фразы микрофона, найденных в звуке компьютера того же времени: эхо
 ECHO_WAIT = 3.0  # с: дольше фраза микрофона не ждёт фразу звука компьютера
 SUFFIX = ".live.txt"
+MODEL = "gigaam-v4-rnnt"  # модель текста на ходу: быстрая, а Whisper на процессоре не успевает
 
 
 def hms(sec: float) -> str:
@@ -165,12 +166,14 @@ class Live:
     {"type": "live", "kind": "final", "src", "who", "start", "end", "text"} – закреплённая фраза."""
 
     def __init__(self, recognize: Callable[[np.ndarray], str], vad_model: Path, who: dict[str, str],
-                 emit: Callable[[dict], None], out: Path | None = None, labels: bool = True):
+                 emit: Callable[[dict], None], out: Path | None = None, labels: bool = True,
+                 prior: list[Phrase] | None = None):
+        """prior – фразы прошлого сеанса той же записи (текст на ходу выключали и включили снова)."""
         self.recognize, self.vad_model, self.who, self.emit = recognize, vad_model, who, emit
         self.out, self.labels = out, labels
         self.q: queue.Queue = queue.Queue()
         self.sources: dict[str, _Source] = {}
-        self.finals: list[Phrase] = []
+        self.finals: list[Phrase] = list(prior or [])
         self.held: list[tuple[Phrase, float]] = []  # фразы микрофона ждут проверки на эхо: (фраза, когда)
         self.error = ""
         self.thread = threading.Thread(target=self._run, daemon=True)
@@ -307,7 +310,7 @@ def model_recognizer(models_dir: Path, threads: int):
     """GigaAM v4 RNN-T для текста на ходу: фраза (16 кГц) -> текст."""
     import asr
 
-    m = asr.create("gigaam-v4-rnnt", "cpu", models_dir, threads=threads)
+    m = asr.create(MODEL, "cpu", models_dir, threads=threads)
     m.start("ru")
 
     def recognize(x: np.ndarray) -> str:

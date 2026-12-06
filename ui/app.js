@@ -41,6 +41,7 @@ window.sayso = {
       case "devices": api.info().then(i => { info = i; fill($("device"), ""); renderOptions(); }); break;
       case "models": downloading = ""; statusText = ""; renderStatus(); toast(e.text); loadModels(); refresh(); break;
       case "applied": refresh(); break;
+      case "live": liveEvent(e); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
   },
@@ -525,7 +526,11 @@ function renderRec() {
   b.classList.toggle("long", b.textContent.length > 6);
   b.disabled = recBusy || (none && !rec.recording);
 }
-async function loadRec() { rec = await api.rec_info(); renderRec(); }
+async function loadRec() {
+  rec = await api.rec_info(); renderRec();
+  if (localStorage.getItem("sayso-live") === "1" && !rec.live) setLive(true, true);   // модель – заранее
+  else { $("liveOn").checked = !!rec.live; renderLiveMode(); }
+}
 async function pollRec() {
   const a = rec.available, was = rec.missing || {};
   rec = {...await api.rec_state(), available: a};
@@ -539,10 +544,10 @@ $("recBtn").onclick = async () => {
   recBusy = true; renderRec();
   try {
     if (!rec.recording) {
-      const r = await api.rec_start();
+      const r = await api.rec_start();   // с текстом на ходу ждёт загрузки модели
       if (r.error) return toast(r.error);
       rec = {...r, available: rec.available};
-      $("saved").innerHTML = "";
+      $("saved").innerHTML = ""; clearLive();
       const lost = Object.values(rec.missing);
       if (lost.length) toast("Пишется без: " + lost.join("; "));
       recTimer = setInterval(pollRec, 100);
@@ -551,8 +556,11 @@ $("recBtn").onclick = async () => {
       const r = await api.rec_stop($("autoQueue").checked);
       if (r.error) toast(r.error);
       else {
-        $("saved").innerHTML = `Сохранено в <span class="path" title="${esc(r.path)}">${esc(r.path)}</span> <button class="link" id="openSaved">Показать в папке</button>`;
+        $("saved").innerHTML = `Сохранено в <span class="path" title="${esc(r.path)}">${esc(r.path)}</span> <button class="link" id="openSaved">Показать в папке</button>`
+          + (r.draft ? ` · <button class="link" id="openDraft">Открыть текст</button>` : "");
         $("openSaved").onclick = async () => toast(await api.reveal(r.path));
+        if (r.draft) $("openDraft").onclick = async () => toast(await api.open_draft(r.draft));
+        dropDrafts();
         if (r.queued) refresh();
       }
       await loadRec();
@@ -560,6 +568,50 @@ $("recBtn").onclick = async () => {
   } catch (e) { toast(String(e.message || e)); }
   finally { recBusy = false; renderRec(); }
 };
+
+// ---------------------------------------------------------------- текст на ходу
+// закреплённые фразы – по времени в #liveFinals, черновики (серым, по одному на источник) – под ними
+let liveBusy = false;
+async function setLive(on, quiet = false) {
+  liveBusy = true; $("liveOn").disabled = true;
+  const r = await api.live_set(on);
+  liveBusy = false; $("liveOn").disabled = false;
+  $("liveOn").checked = r.on;
+  localStorage.setItem("sayso-live", r.on ? "1" : "0");
+  setNote($("liveNote"), r.need ? `${esc(r.error)} <button class="link" data-go="${r.need}">Перейти в настройки</button>`
+    : quiet ? "" : esc(r.error || ""), !!r.error && !quiet);
+  if (!r.on && !r.need && quiet) localStorage.setItem("sayso-live", "0");
+  renderLiveMode();
+}
+$("liveOn").onchange = () => setLive($("liveOn").checked);
+$("liveNote").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) goSettings(b.dataset.go); });
+function renderLiveMode() {
+  $("recWrap").classList.toggle("live", $("liveOn").checked || $("liveFinals").children.length > 0);
+}
+function lineEl(e, draft) {
+  const d = document.createElement("div");
+  d.className = `ln ${e.src}${draft ? " draft" : ""}${e.who ? "" : " nw"}`;
+  d.dataset.start = e.start;
+  d.innerHTML = `<span class="tm">${hms(e.start)}</span><span class="who">${esc(e.who)}</span><span class="tx">${esc(e.text)}</span>`;
+  return d;
+}
+function liveEvent(e) {
+  if (e.kind === "error") { setNote($("liveNote"), esc(e.text), true); return; }
+  const box = $("liveText"), bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+  if (e.kind === "final") {
+    const list = $("liveFinals"), el = lineEl(e, false);
+    const after = [...list.children].find(x => +x.dataset.start > e.start);   // микрофон закрепляется чуть позже
+    list.insertBefore(el, after || null);
+  } else if (e.kind === "partial") {
+    const old = $("liveDrafts").querySelector(`.${e.src}`);
+    if (old) old.remove();
+    if (e.text) $("liveDrafts").appendChild(lineEl(e, true));
+  }
+  renderLiveMode();
+  if (bottom) box.scrollTop = box.scrollHeight;   // прокрутка – только если не листали вверх
+}
+function clearLive() { $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
+function dropDrafts() { $("liveDrafts").innerHTML = ""; }
 
 // ---------------------------------------------------------------- настройки программы: модели
 let modelRows = [], downloading = "";
