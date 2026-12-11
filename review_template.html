@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Правка расшифровки</title>
 <style>
-:root{--bg:#14161a;--panel:#1d2026;--line:#2c3038;--fg:#e6e6e6;--mute:#8b93a1;--acc:#5cc8ff;--warn:#ffb454;--bad:#ff6b6b;
-  --c0:#5cc8ff;--c1:#ffb454;--c2:#8be28b;--c3:#ff8fb3;--c4:#c7a3ff;--c5:#6ee7d8;--c6:#ffd86b;--c7:#ff9f6e}
+:root{--bg:#14161a;--panel:#1d2026;--line:#2c3038;--fg:#e6e6e6;--mute:#8b93a1;--acc:#5cc8ff;--warn:#ffb454;--bad:#ff6b6b}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
 header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px}
@@ -18,44 +17,13 @@ button:hover{border-color:var(--acc)}
 button.primary{background:var(--acc);color:#0b1016;border-color:var(--acc);font-weight:600}
 .status{color:var(--mute);font-size:13px;margin-left:auto}
 main{max-width:1200px;margin:0 auto;padding:12px 16px 80px}
-#speakers{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px}
-.spk{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
-.sw{width:12px;height:12px;border-radius:50%}
-.spk input{background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font:inherit;width:140px}
-.spk small{color:var(--mute)}
-.turn{display:grid;grid-template-columns:72px 150px 110px 1fr auto;gap:8px;align-items:start;padding:7px 8px;border-left:3px solid transparent;border-bottom:1px solid var(--line)}
-.turn.playing{background:#1a2230}
-.turn.flag{background:#2a2212}
-.t{font-variant-numeric:tabular-nums;color:var(--acc);background:none;border:none;padding:2px 0;text-align:left;cursor:pointer;font-size:14px}
-.t:hover{text-decoration:underline}
-select{background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:3px 4px;font:inherit;font-size:13px;max-width:100%}
-select.fixed{border-color:var(--warn)}
-.words{line-height:1.7}
-.w{padding:1px 2px;border-radius:3px;outline:none}
-.w:hover{background:#262a32}
-.w:focus{background:#0f1115;box-shadow:0 0 0 1px var(--acc)}
-.w.unsure{text-decoration:underline dotted var(--warn)}
-.meta{color:var(--mute);font-size:12px;margin-top:3px}
-.ops{display:flex;gap:4px;opacity:.35}
-.turn:hover .ops{opacity:1}
-.ops button{padding:2px 7px}
 #filepick{display:none}
-.banner{background:#2a2212;border:1px solid var(--warn);border-radius:6px;padding:6px 10px;margin:8px 0;font-size:13px}
-.modal{position:fixed;inset:0;z-index:20;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center}
-.modal[hidden]{display:none}
-.mbox{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:16px 18px;width:440px;max-width:92vw}
-.mbox h2{font-size:16px;margin:0 0 10px}
-.ns{border-top:1px solid var(--line);padding:10px 0}
-.ns .q{margin-bottom:8px}
-.ns .ch{display:flex;gap:8px;flex-wrap:wrap}
-.ns button.on{border-color:var(--acc);color:var(--acc)}
-.ns input{margin-top:8px;width:100%;background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:5px 8px;font:inherit}
-.mbtns{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}
-.merr{color:var(--bad);font-size:13px;min-height:18px}
 kbd{background:#0f1115;border:1px solid var(--line);border-radius:3px;padding:0 4px;font-size:12px}
+/*REVIEW_CSS*/
 </style>
 </head>
 <body>
+<!-- страница для браузера; в программе те же правки – вкладкой (ui/review.js – общий редактор) -->
 <header>
   <h1 id="title"></h1>
   <div class="hint">Клик по времени: прослушать реплику. <kbd>Пробел</kbd> пауза. Имя человека правится в карточке сверху, говорящий у реплики: в списке.
@@ -70,164 +38,26 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:3px;padding:0 
   </div>
   <audio id="au" preload="metadata"></audio>
 </header>
-<div class="modal" id="nsDlg" hidden>
-  <div class="mbox">
-    <h2>Кто это?</h2>
-    <div id="nsList"></div>
-    <div class="merr" id="nsErr"></div>
-    <div class="mbtns"><button id="nsLater">Позже</button><button class="primary" id="nsOk">Готово</button></div>
-  </div>
-</div>
-<main>
-  <div id="banner"></div>
-  <div id="speakers"></div>
-  <div id="turns"></div>
-</main>
+<main id="editor"></main>
+<script>
+/*REVIEW_JS*/
+</script>
 <script>
 const EMBEDDED = /*DATA*/null;
 const KEY = "review:" + (EMBEDDED && EMBEDDED.title);
-const CONTOURS = ["подъём", "падение", "ровно", "?"];
-let data, edits = 0, cur = -1, stopAt = null;
-
-function clone(o){ return JSON.parse(JSON.stringify(o)); }
-function ts(s){ s = Math.floor(s); const h = Math.floor(s/3600), m = Math.floor(s%3600/60), x = s%60;
-  return [h,m,x].map(v => String(v).padStart(2,"0")).join(":"); }
-function color(k){ return `var(--c${k % 8})`; }
-function text(tr){ return tr.words.map(w => w.w).join("").trim(); }
-function setStatus(s){ document.getElementById("status").textContent = s; }
-
-function load(){
-  let saved = null;
-  try { saved = JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
-  if (saved && saved.data && saved.data.turns) {
-    data = saved.data; edits = saved.edits || 0;
-    document.getElementById("banner").innerHTML = `<div class="banner">Подхвачены правки из браузера от ${saved.when}. Кнопка "Сбросить правки" вернёт исходную расшифровку.</div>`;
-  } else data = clone(EMBEDDED);
-}
-function persist(){
-  edits++;
-  try { localStorage.setItem(KEY, JSON.stringify({data, edits, when: new Date().toLocaleString("ru")})); } catch(e) {}
-  setStatus(`правок: ${edits}, не сохранено в файл`);
-}
-
-function renderSpeakers(){
-  const total = {};
-  data.turns.forEach(tr => total[tr.spk] = (total[tr.spk] || 0) + (tr.end - tr.start));
-  const box = document.getElementById("speakers");
-  box.innerHTML = "";
-  data.speakers.forEach((s, k) => {
-    const d = document.createElement("div"); d.className = "spk";
-    d.innerHTML = `<span class="sw" style="background:${color(k)}"></span><input value="${s.name.replace(/"/g,"&quot;")}" data-k="${k}">` +
-      `<small>${ts(total[k] || 0)}${s.f0 ? ", " + s.f0 + " Гц" : ""}</small>`;
-    d.querySelector("input").addEventListener("change", e => { s.name = e.target.value.trim() || `Спикер ${k+1}`; e.target.value = s.name; persist(); renderTurns(); });
-    box.appendChild(d);
-  });
-  const add = document.createElement("button"); add.textContent = "+ человек";
-  add.onclick = () => { data.speakers.push({name: `Спикер ${data.speakers.length+1}`, f0: null}); persist(); renderAll(); };
-  box.appendChild(add);
-}
-
-function spkSelect(tr, i){
-  const sel = document.createElement("select");
-  data.speakers.forEach((s, k) => { const o = new Option(s.name, k); o.style.color = color(k); sel.add(o); });
-  sel.add(new Option("+ новый человек", "new"));
-  sel.value = tr.spk;
-  sel.style.borderColor = color(tr.spk);
-  sel.onchange = () => {
-    if (sel.value === "new") { data.speakers.push({name: `Спикер ${data.speakers.length+1}`, f0: null}); tr.spk = data.speakers.length - 1; }
-    else tr.spk = +sel.value;
-    persist(); renderAll();
-  };
-  return sel;
-}
-
-function contourSelect(tr){
-  const sel = document.createElement("select");
-  CONTOURS.forEach(c => sel.add(new Option(c, c)));
-  sel.value = tr.contour_fix || tr.contour || "?";
-  if (tr.contour_fix && tr.contour_fix !== tr.contour) sel.className = "fixed";
-  sel.title = "Что услышал алгоритм: " + (tr.contour || "?") + (tr.slope != null ? `, наклон ${tr.slope} пт/с` : "");
-  sel.onchange = () => { tr.contour_fix = sel.value === tr.contour ? null : sel.value; persist(); renderTurns(); };
-  return sel;
-}
-
-function renderTurns(){
-  const box = document.getElementById("turns");
-  box.innerHTML = "";
-  data.turns.forEach((tr, i) => {
-    const row = document.createElement("div"); row.className = "turn" + (tr.note ? " flag" : "") + (i === cur ? " playing" : "");
-    row.style.borderLeftColor = color(tr.spk); row.dataset.i = i;
-    const t = document.createElement("button"); t.className = "t"; t.textContent = ts(tr.start); t.onclick = () => play(i);
-    row.appendChild(t);
-    row.appendChild(spkSelect(tr, i));
-    row.appendChild(contourSelect(tr));
-    const wd = document.createElement("div");
-    const words = document.createElement("div"); words.className = "words";
-    tr.words.forEach((w, j) => {
-      const sp = document.createElement("span"); sp.className = "w" + (w.sure === false ? " unsure" : "");
-      sp.contentEditable = "true"; sp.spellcheck = false; sp.textContent = w.w.trim();
-      sp.addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); sp.blur(); } });
-      sp.addEventListener("blur", () => {
-        const v = sp.textContent.trim();
-        if (v === w.w.trim()) return;
-        if (!v) { tr.words.splice(j, 1); if (!tr.words.length) data.turns.splice(i, 1); persist(); renderAll(); return; }
-        w.w = " " + v; persist();
-      });
-      sp.addEventListener("contextmenu", e => { e.preventDefault(); if (j > 0) split(i, j); });
-      words.appendChild(sp); words.appendChild(document.createTextNode(" "));
-    });
-    wd.appendChild(words);
-    const m = [];
-    if (tr.semi != null) m.push(`высота ${tr.semi > 0 ? "+" : ""}${tr.semi} пт`);
-    if (tr.loud_z != null) m.push(`громкость z ${tr.loud_z > 0 ? "+" : ""}${tr.loud_z}`);
-    if (tr.pauses) m.push(`пауз ${tr.pauses}`);
-    if (tr.note) m.push(tr.note);
-    if (m.length) { const meta = document.createElement("div"); meta.className = "meta"; meta.textContent = m.join(", "); wd.appendChild(meta); }
-    row.appendChild(wd);
-    const ops = document.createElement("div"); ops.className = "ops";
-    const mk = (label, title, fn) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.onclick = fn; ops.appendChild(b); };
-    if (i > 0) mk("⤒", "Слить с предыдущей репликой (говорящий остаётся от предыдущей)", () => merge(i));
-    mk("⚑", "Пометить: нужно проверить", () => { tr.note = tr.note ? "" : "проверить"; persist(); renderTurns(); });
-    mk("✕", "Удалить реплику (шум, не речь)", () => { data.turns.splice(i, 1); persist(); renderAll(); });
-    row.appendChild(ops);
-    box.appendChild(row);
-  });
-}
-function renderAll(){ renderSpeakers(); renderTurns(); }
-
-function split(i, j){
-  const tr = data.turns[i];
-  const nt = {...clone(tr), words: tr.words.slice(j), start: tr.words[j].s, contour: "?", contour_fix: null, slope: null, end_semi: null, semi: null, loud_z: null, pauses: 0, note: ""};
-  tr.words = tr.words.slice(0, j); tr.end = tr.words[tr.words.length-1].e;
-  tr.contour = "?"; tr.contour_fix = null; tr.slope = null; tr.end_semi = null;
-  data.turns.splice(i + 1, 0, nt);
-  persist(); renderAll();
-}
-function merge(i){
-  const a = data.turns[i-1], b = data.turns[i];
-  a.words = a.words.concat(b.words); a.end = b.end;
-  a.contour = b.contour; a.contour_fix = b.contour_fix; a.slope = b.slope; a.end_semi = b.end_semi;
-  a.pauses = (a.pauses || 0) + (b.pauses || 0) + 1; a.note = a.note || b.note;
-  data.turns.splice(i, 1);
-  persist(); renderAll();
-}
-
-// ---------- звук
 const au = document.getElementById("au");
-function play(i){
-  const tr = data.turns[i];
-  cur = i; stopAt = tr.end + 0.15;
-  au.currentTime = Math.max(0, tr.start - 0.1);
-  au.play().catch(() => setStatus("Запись не открылась, нажми \"Выбрать запись\" и укажи файл"));
-  renderTurns();
-  const row = document.querySelector(`.turn[data-i="${i}"]`); if (row) row.scrollIntoView({block: "center", behavior: "smooth"});
-}
-au.addEventListener("timeupdate", () => {
-  if (stopAt != null && au.currentTime >= stopAt) { au.pause(); stopAt = null; return; }
-  const i = data.turns.findIndex(tr => au.currentTime >= tr.start && au.currentTime <= tr.end + 0.3);
-  if (i >= 0 && i !== cur) { cur = i; document.querySelectorAll(".turn.playing").forEach(r => r.classList.remove("playing"));
-    const row = document.querySelector(`.turn[data-i="${i}"]`); if (row) row.classList.add("playing"); }
+let stopAt = null;
+function setStatus(s){ document.getElementById("status").textContent = s; }
+function stored(){ try { return JSON.parse(localStorage.getItem(KEY)); } catch(e) { return null; } }
+const old = stored();   // прежний формат черновика: {data, edits, when}
+const ed = SaysoReview.create(document.getElementById("editor"), EMBEDDED, {
+  draft: old && old.data ? {...old.data, edits: old.edits, when: old.when} : old,
+  saveDraft(d){ try { d ? localStorage.setItem(KEY, JSON.stringify(d)) : localStorage.removeItem(KEY); } catch(e) {} },
+  play(a, b){ stopAt = b; au.currentTime = a; au.play().catch(() => setStatus("Запись не открылась, нажми \"Выбрать запись\" и укажи файл")); },
+  onTime(cb){ au.addEventListener("timeupdate", () => cb(au.currentTime)); },
+  status: setStatus,
 });
+au.addEventListener("timeupdate", () => { if (stopAt != null && au.currentTime >= stopAt) { au.pause(); stopAt = null; } });
 au.addEventListener("error", () => setStatus("Запись рядом не найдена или формат не играет: нажми \"Выбрать запись\""));
 document.addEventListener("keydown", e => {
   if (e.code === "Space" && !e.target.isContentEditable && e.target.tagName !== "INPUT" && e.target.tagName !== "SELECT") {
@@ -235,28 +65,6 @@ document.addEventListener("keydown", e => {
   }
   if (e.key === "Escape") au.pause();
 });
-document.getElementById("pick").onclick = () => document.getElementById("filepick").click();
-document.getElementById("filepick").onchange = e => { const f = e.target.files[0]; if (f) { au.src = URL.createObjectURL(f); setStatus("Запись: " + f.name); } };
-
-// ---------- сохранение
-function speakersTxt(){
-  const total = {};
-  data.turns.forEach(tr => total[tr.spk] = (total[tr.spk] || 0) + (tr.end - tr.start));
-  const lines = ["# " + data.title, ""];
-  Object.keys(total).map(Number).sort((a,b) => a-b).forEach(k => {
-    const s = data.speakers[k]; lines.push(`- ${s.name}: ${ts(total[k])} речи${s.f0 ? ", голос " + s.f0 + " Гц" : ""}`);
-  });
-  lines.push("");
-  data.turns.forEach(tr => lines.push(`[${ts(tr.start)}] ${data.speakers[tr.spk].name}: ${text(tr)}`));
-  return lines.join("\n") + "\n";
-}
-function stem(){ return data.stem || (data.media || data.title).replace(/\.[^.]+$/, ""); }
-// в окне Sayso: сохраняет сама программа, рядом с записью, и сразу применяет правки
-const inApp = () => window.pywebview && window.pywebview.api && window.pywebview.api.save_review;
-function appliedStatus(text, done){
-  setStatus(text);
-  if (done) { try { localStorage.removeItem(KEY); } catch(e) {} document.getElementById("banner").innerHTML = ""; }
-}
 async function saveFile(name, body, mime){
   const blob = new Blob([body], {type: mime});
   if (window.showSaveFilePicker) {
@@ -270,73 +78,17 @@ async function saveFile(name, body, mime){
   return true;
 }
 document.getElementById("save").onclick = async () => {
-  document.activeElement && document.activeElement.blur();
-  const out = clone(data); out.saved = new Date().toISOString(); out.edits = edits;
-  if (inApp()) { const r = await window.pywebview.api.save_review("review", JSON.stringify(out, null, 1)); setStatus(r.text); return; }
-  if (await saveFile(stem() + ".review.json", JSON.stringify(out, null, 1), "application/json"))
-    setStatus(`сохранено ${new Date().toLocaleTimeString("ru")}, правок ${edits}. Дальше: перетащи .review.json на apply_review.bat`);
+  const out = ed.payload();
+  if (await saveFile(ed.stem() + ".review.json", JSON.stringify(out, null, 1), "application/json"))
+    setStatus(`сохранено ${new Date().toLocaleTimeString("ru")}, правок ${ed.edits}. Дальше: перетащи .review.json на apply_review.bat`);
 };
-document.getElementById("savetxt").onclick = async () => {
-  if (inApp()) setStatus((await window.pywebview.api.save_review("speakers", speakersTxt())).text);
-  else saveFile(stem() + ".speakers.txt", speakersTxt(), "text/plain");
-};
-document.getElementById("reset").onclick = () => {
-  if (!confirm("Убрать все правки и вернуть исходную расшифровку?")) return;
-  localStorage.removeItem(KEY); data = clone(EMBEDDED); edits = 0; cur = -1;
-  document.getElementById("banner").innerHTML = ""; setStatus(""); renderAll();
-};
-
-// голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
-function askNamesakes(list){
-  const box = document.getElementById("nsList");
-  box.innerHTML = "";
-  list.forEach(u => {
-    const d = document.createElement("div");
-    d.className = "ns"; d.dataset.name = u.name;
-    d.innerHTML = `<div class="q">Голос «<b></b>» не похож на сохранённый голос с этим именем</div>
-      <div class="ch"><button data-a="same">Тот же человек</button><button data-a="other">Другой человек</button></div>
-      <input type="text" hidden maxlength="200" spellcheck="false">`;
-    d.querySelector("b").textContent = u.name;
-    const inp = d.querySelector("input");
-    d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
-      d.querySelectorAll("[data-a]").forEach(x => x.classList.toggle("on", x === b));
-      d.dataset.a = b.dataset.a;
-      inp.hidden = b.dataset.a !== "other";
-      if (!inp.hidden) { if (!inp.value) inp.value = u.name + " "; inp.focus(); }
-    });
-    box.appendChild(d);
-  });
-  document.getElementById("nsErr").textContent = "";
-  document.getElementById("nsDlg").hidden = false;
-}
-document.getElementById("nsLater").onclick = () => { document.getElementById("nsDlg").hidden = true; };
-document.getElementById("nsOk").onclick = async () => {
-  const answers = {}, err = document.getElementById("nsErr");
-  for (const d of document.querySelectorAll("#nsList .ns")) {
-    if (!d.dataset.a) { err.textContent = `«${d.dataset.name}»: тот же человек или другой?`; return; }
-    const v = d.dataset.a === "other" ? d.querySelector("input").value.trim() : "";
-    if (d.dataset.a === "other" && (!v || v === d.dataset.name)) { err.textContent = `Другое имя для «${d.dataset.name}»`; return; }
-    answers[d.dataset.name] = v;
-  }
-  const r = await window.pywebview.api.namesakes(answers);
-  if (!r.ok) { err.textContent = r.text; return; }
-  data.speakers.forEach(s => { if (answers[s.name]) s.name = answers[s.name]; });   // страница – с новыми именами
-  persist(); renderAll();
-  document.getElementById("nsDlg").hidden = true;
-  setStatus(r.text);
-};
-
-window.addEventListener("pywebviewready", () => {
-  if (!inApp()) return;
-  document.getElementById("save").textContent = "Сохранить и применить";
-  document.getElementById("savetxt").textContent = "Сохранить текст";
-});
-load();
-document.getElementById("title").textContent = data.title;
-document.title = "Правка: " + data.title;
-if (data.media) au.src = "../" + encodeURI(data.media);  // страница – в папке модели, запись – в папке записи, на уровень выше
-renderAll();
-if (edits) setStatus(`правок: ${edits}, не сохранено в файл`);
+document.getElementById("savetxt").onclick = () => saveFile(ed.stem() + ".speakers.txt", ed.speakersTxt(), "text/plain");
+document.getElementById("reset").onclick = () => { if (confirm("Убрать все правки и вернуть исходную расшифровку?")) ed.reset(); };
+document.getElementById("pick").onclick = () => document.getElementById("filepick").click();
+document.getElementById("filepick").onchange = e => { const f = e.target.files[0]; if (f) { au.src = URL.createObjectURL(f); setStatus("Запись: " + f.name); } };
+document.getElementById("title").textContent = ed.title;
+document.title = "Правка: " + ed.title;
+if (EMBEDDED.media) au.src = "../" + encodeURI(EMBEDDED.media);  // страница – в папке модели, запись – в папке записи, на уровень выше
 </script>
 </body>
 </html>

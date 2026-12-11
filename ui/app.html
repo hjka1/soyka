@@ -4,7 +4,8 @@
 <meta charset="utf-8">
 <title>Sayso</title>
 <!-- ?v=… от app.py: после обновления программы окно берёт новые app.css и app.js, а не из кэша -->
-<script>document.write('<link rel="stylesheet" href="app.css' + location.search + '">')</script>
+<script>document.write('<link rel="stylesheet" href="app.css' + location.search + '">'
+  + '<link rel="stylesheet" href="review.css' + location.search + '">')</script>
 </head>
 <body>
 <header>
@@ -13,6 +14,7 @@
     <button data-tab="t-queue" class="on">Запись</button>
     <button data-tab="t-rec">Диктофон</button>
     <button data-tab="t-settings">Настройки</button>
+    <button data-tab="t-review" class="rv-tab" id="rvTab" hidden><span id="rvTabName"></span><span class="rv-x" id="rvClose" title="Закрыть правки">✕</span></button>
   </nav>
   <div class="status-line" id="status"></div>
 </header>
@@ -175,6 +177,35 @@
   </div>
 </div>
 
+<!-- ================= Правки (вкладка появляется по кнопке «Правки») ================= -->
+<div class="tab" id="t-review">
+  <div class="rv-col">
+    <div class="rv-bar">
+      <h2 id="rvTitle"></h2>
+      <button class="primary" id="rvSave">Сохранить и применить</button>
+      <button id="rvSaveTxt">Сохранить текст</button>
+      <button id="rvReset">Сбросить правки</button>
+      <span class="rv-status" id="rvStatus"></span>
+    </div>
+    <div class="rv-scroll"><div id="rvEditor"></div></div>
+    <div id="rvPlayerSlot"></div>
+  </div>
+</div>
+
+<div class="modal" id="rvCloseDlg" hidden>
+  <div class="mbox">
+    <h2>Правки не сохранены</h2>
+    <div class="mbtns col"><button class="primary" id="rvCloseSave">Сохранить и применить</button><button id="rvCloseDrop">Не сохранять</button><button id="rvCloseCancel">Отмена</button></div>
+  </div>
+</div>
+<div class="modal" id="nsDlg" hidden>
+  <div class="mbox">
+    <h2>Кто это?</h2>
+    <div id="nsList"></div>
+    <div class="opt-note warn" id="nsErr"></div>
+    <div class="mbtns"><button id="nsLater">Позже</button><button class="primary" id="nsOk">Готово</button></div>
+  </div>
+</div>
 <div class="modal" id="meDlg" hidden>
   <div class="mbox">
     <h2 id="meTitle">Как вас зовут?</h2>
@@ -187,6 +218,7 @@
 
 <div class="toast" id="toast"></div>
 
-<script>document.write('<script src="app.js' + location.search + '"><\/script>')</script>
+<script>document.write('<script src="review.js' + location.search + '"><\/script>'
+  + '<script src="app.js' + location.search + '"><\/script>')</script>
 </body>
 </html>

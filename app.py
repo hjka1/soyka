@@ -48,7 +48,7 @@ import speakers
 import status
 from errors import SaysoError
 from jobqueue import OPTION_KEYS, Queue, Worker
-from results import AUTO, PAGE, REVIEW, SPEAKERS, TEXT
+from results import AUTO, DRAFT, PAGE, REVIEW, SPEAKERS, TEXT
 
 def person_name_error(name: str) -> str:
     """Ошибка в имени человека из «Людей» или "". Имя – файл голоса voices/<имя>.npy: точка в конце ему не мешает
@@ -121,7 +121,7 @@ class Api:
         self._live_paused_queue = False  # очередь поставил на паузу текст на ходу – он её и продолжит
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
         self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
-        self._reviews: dict[str, webview.Window] = {}  # открытые окна правок: путь .review.html -> окно
+        self._review: Review | None = None  # открытая вкладка «Правки»
         self._player = player.Player(self._path_of)
         if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
             self._use_default_model()
@@ -338,9 +338,12 @@ class Api:
                 return {"confirm": f"Голос «{new}» уже сохранён. Это ваш голос?"}
         bases = self._transcripts_with(old) if files else []
         pages = {str(b.path(PAGE)).casefold(): b for b in bases}
-        open_ = [pages[k.casefold()] for k in self._reviews if k.casefold() in pages]
-        if open_:
-            return {"error": f"Закройте окно правок «{open_[0].stem}»: в нём старое имя"}
+        try:
+            open_ = self._review.result() if self._review else None
+        except (OSError, ValueError):  # записи открытых правок уже нет в очереди
+            open_ = None
+        if open_ and str(open_.path(PAGE)).casefold() in pages:
+            return {"error": f"Закройте правки «{open_.stem}»: в них старое имя"}
         lock = self._worker.files  # голоса читает распознавание и пишут правки
         if not lock.acquire(blocking=False):
             return {"error": "Имя меняется, когда очередь стоит и правки применены"}
@@ -358,6 +361,8 @@ class Api:
                             src = js
                     if src:
                         apply_review.rebuild(json.loads(src.read_text(encoding="utf-8")), b, log=lambda *a: None)
+                    if b.path(DRAFT).exists():  # несохранённые правки – тоже с новым именем
+                        apply_review.rename_speaker(b.path(DRAFT), old, new)
                 except (OSError, ValueError, KeyError):
                     failed += 1
         except FileExistsError:
@@ -480,6 +485,8 @@ class Api:
         return ""
 
     def rename(self, id: str, name: str) -> dict:
+        if self._review is not None and self._review.id == id:  # в правках – прежние имена файлов
+            return {"error": "Закройте правки этой записи, потом переименуйте", "busy": False}
         try:
             return self._worker.rename(id, name)
         except rename.RenameError as e:
@@ -530,30 +537,39 @@ class Api:
         p = results.Result.of(Path(row["path"]), row["result"]).path(kind)
         return p if p.exists() else None
 
-    def open_page(self, id: str) -> str:
-        """Страница правок – окном программы; сохранение в нём сразу применяет правки."""
-        p = self._result(id, PAGE)
-        if not p:
-            return "Страницы правок нет: запись распознана без спикеров"
-        key = str(p)
-        w = self._reviews.get(key)
-        if w is not None:
-            try:
-                w.restore()
-                return ""
-            except Exception:  # noqa: BLE001 – окно уже закрыто
-                self._reviews.pop(key, None)
+    # ---------------------------------------------------------------- вкладка «Правки»
+    def review_open(self, id: str) -> dict:
+        """Правки записи во вкладке: {"id", "title", "data" – расшифровка как на странице правок,
+        "draft" – несохранённые правки прошлого раза или None}. Вкладка одна: прежняя закрывается."""
+        if not self._result(id, PAGE):
+            return {"error": "Страницы правок нет: запись распознана без спикеров"}
+        review = Review(self, id)
         try:
-            _with_hook(p)
-            review = Review(self, p)
+            data, draft = review.load()
+            res = review.result()
         except (OSError, ValueError) as e:
-            return f"Страница правок не открылась: {e}"
-        w = webview.create_window(f"Правки: {review._res.stem} · {review._res.tag}", url=p.as_uri(), js_api=review,
-                                  width=1200, height=820, background_color="#ffffff")
-        review._window = w
-        self._reviews[key] = w
-        w.events.closed += lambda: self._reviews.pop(key, None)
-        return ""
+            return {"error": f"Правки не открылись: {e}"}
+        self._review = review
+        return {"id": id, "title": f"{res.stem} · {res.tag}", "data": data, "draft": draft}
+
+    def review_close(self) -> None:
+        self._review = None
+
+    def review_draft(self, id: str, body: str | None) -> str:
+        r = self._review_of(id)
+        return r.draft(body) if r else ""
+
+    def review_save(self, id: str, kind: str, body: str) -> dict:
+        r = self._review_of(id)
+        return r.save_review(kind, body) if r else {"ok": False, "text": "Правки закрыты"}
+
+    def review_namesakes(self, id: str, answers: dict) -> dict:
+        """Ответ «Кто это?» – и когда правки этой записи уже закрыты (вопрос пришёл после закрытия)."""
+        return (self._review_of(id) or Review(self, id)).namesakes(answers)
+
+    def _review_of(self, id: str) -> Review | None:
+        r = self._review
+        return r if r is not None and r.id == id else None
 
     def result_lines(self, id: str) -> dict:
         """Готовый текст записи для диктофона: [{start, who, text}] из .speakers.txt (или .txt без спикеров).
@@ -887,24 +903,72 @@ class Api:
 
 
 class Review:
-    """Мост окна правок: «Сохранить» пишет .review.json (или «– спикеры.txt») у результата и применяет правки."""
+    """Вкладка «Правки» одной записи очереди: черновик, «Сохранить» пишет .review.json (или «– спикеры.txt»)
+    у результата и применяет правки. Результат ищется по записи каждый раз: запись могли переименовать."""
 
-    def __init__(self, app: Api, page: Path):
-        self._app, self._page, self._window = app, page, None
+    def __init__(self, app: Api, id: str):
+        self._app, self.id = app, id
+        self.sig = ""  # отпечаток слов открытой расшифровки: черновик и сохранение – только к ней
+
+    def result(self) -> results.Result:
+        page = self._app._result(self.id, PAGE)
+        if page is None:
+            raise OSError("записи или её правок больше нет в очереди")
         parsed = results.parse(page)
         if parsed is None:
             raise ValueError(f"страница правок лежит не у своего результата: {page}")
-        self._res = parsed[0]
+        return parsed[0]
+
+    def load(self) -> tuple[dict, dict | None]:
+        """-> (расшифровка со страницы правок, черновик или None). Черновик другой расшифровки
+        (запись распознали заново – слова другие) не подхватывается."""
+        res = self.result()
+        found = rename.page_data(res.path(PAGE).read_text(encoding="utf-8"))
+        if found is None:
+            raise ValueError("в странице нет данных расшифровки")
+        data, draft = found[0], None
+        self.sig = _words_sig(data)
+        try:
+            d = json.loads(res.path(DRAFT).read_text(encoding="utf-8"))
+            if d.get("base") == self.sig:
+                draft = d
+        except (OSError, ValueError, AttributeError):
+            pass
+        return data, draft
+
+    @staticmethod
+    def _page_sig(res: results.Result) -> str:
+        found = rename.page_data(res.path(PAGE).read_text(encoding="utf-8"))
+        return _words_sig(found[0]) if found else ""
+
+    def draft(self, body: str | None) -> str:
+        """Черновик правок: body – данные вкладки (JSON), None – убрать. -> ошибка или ""."""
+        try:
+            res = self.result()
+            p = res.path(DRAFT)
+            if body is None:
+                p.unlink(missing_ok=True)
+                return ""
+            d = json.loads(body)
+            d["base"] = self.sig  # к той расшифровке, что открыта (её могли заменить, пока правили)
+            results.prepared(p).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+            return ""
+        except (OSError, ValueError) as e:
+            return f"Черновик правок не сохранился: {e}"
 
     def save_review(self, kind: str, body: str) -> dict:
         """kind: "review" – правки (.review.json, затем применить), "speakers" – текст (.speakers.txt)."""
-        target = self._res.path(REVIEW if kind == "review" else SPEAKERS)
         try:
+            res = self.result()
+            if kind == "review" and self.sig and self._page_sig(res) != self.sig:
+                return {"ok": False, "text": "Запись распознана заново: закройте правки и откройте снова"}
+            target = res.path(REVIEW if kind == "review" else SPEAKERS)
             results.prepared(target).write_text(body, encoding="utf-8")
-        except OSError as e:
+        except (OSError, ValueError) as e:
             return {"ok": False, "text": f"Не сохранилось: {e}"}
         if kind != "review":
             return {"ok": True, "text": f"Сохранено в {target.name}"}
+        res.path(DRAFT).unlink(missing_ok=True)  # правки в файле; новые после этого – новый черновик
         # не daemon: закрытие окна не должно оборвать запись голосов и калибровки на середине
         threading.Thread(target=self._apply, args=(target,)).start()
         return {"ok": True, "text": "Сохранено, применяю правки…"}
@@ -912,7 +976,10 @@ class Review:
     def namesakes(self, answers: dict) -> dict:
         """Ответ окна «кто это» на непохожие голоса: {имя: ""} – тот же человек (образец записать),
         {имя: "новое имя"} – другой человек, в правках он получает новое имя. Потом правки применяются снова."""
-        js = self._res.path(REVIEW)
+        try:
+            js = self.result().path(REVIEW)
+        except (OSError, ValueError) as e:
+            return {"ok": False, "text": f"Не сохранилось: {e}"}
         same = set()
         for old, new in answers.items():
             new = (new or "").strip()
@@ -962,37 +1029,23 @@ class Review:
         self._app._emit({"type": "applied"})
 
     def _js(self, fn: str, arg) -> None:
-        if self._window is None:
-            return
-        try:
-            self._window.evaluate_js(f"window.{fn} && {fn}({json.dumps(arg, ensure_ascii=False)})")
-        except Exception:  # noqa: BLE001 – окно правок закрыли
-            pass
+        self._app._emit({"type": "review", "id": self.id, fn: arg})
 
     def _status(self, text: str, done: bool | None = None) -> None:
-        w = self._window
-        if w is None:
-            return
-        try:
-            w.evaluate_js(f"window.appliedStatus && appliedStatus({json.dumps(text, ensure_ascii=False)}, "
-                          f"{json.dumps(done)})")
-        except Exception:  # noqa: BLE001 – окно правок закрыли
-            pass
+        if done is not None:  # страница правок пересобрана из сохранённого: дальше правки – к ней
+            try:
+                self.sig = self._page_sig(self.result())
+            except (OSError, ValueError):
+                pass
+        self._app._emit({"type": "review", "id": self.id, "text": text, "done": done})
 
 
-# есть в странице из нынешнего review_template.html: вопрос о тёзках и звук из папки записи (страница – в папке модели)
-HOOKS = ("askNamesakes", 'au.src = "../"')
+def _words_sig(data: dict) -> str:
+    """Отпечаток слов расшифровки (время каждого слова): черновик правок – только к той же расшифровке."""
+    import hashlib
 
-
-def _with_hook(page: Path) -> None:
-    """Страница правок старой версии (не сохраняет в окне, ищет запись рядом с собой): пересобрать из её же данных."""
-    html = page.read_text(encoding="utf-8")
-    if all(h in html for h in HOOKS):
-        return
-    found = rename.page_data(html)
-    if found is None:
-        raise ValueError("в странице нет данных расшифровки")
-    page.write_text(speakers.review_html(found[0]), encoding="utf-8")
+    times = [(w.get("s"), w.get("e")) for tr in data.get("turns", []) for w in tr.get("words", [])]
+    return hashlib.sha1(json.dumps(times).encode()).hexdigest()[:16]
 
 
 def _device(d, titles: dict[str, str]) -> dict:
@@ -1017,7 +1070,7 @@ def main() -> int:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115 – до конца программы
     status.listen(lambda e: api._emit({"type": "status", **e}))  # скачивание и загрузка моделей – в окно
     ui = places.resource("ui")
-    ver = max(int(f.stat().st_mtime) for f in ui.glob("app.*"))  # иначе WebView2 отдаёт прежние файлы из кэша
+    ver = max(int(f.stat().st_mtime) for f in [*ui.glob("app.*"), *ui.glob("review.*")])  # иначе WebView2 – прежние из кэша
     window = webview.create_window("Sayso", url=f"{ui / 'app.html'}?v={ver}", js_api=api,
                                    width=1320, height=820, min_size=(1040, 620), background_color="#14161a")
     api._bind(window)

@@ -1,0 +1,24 @@
+/* редактор расшифровки (review.js): вкладка «Правки» в окне и страница «– правки.html»; всё внутри .rv */
+.rv{--c0:#5cc8ff;--c1:#ffb454;--c2:#8be28b;--c3:#ff8fb3;--c4:#c7a3ff;--c5:#6ee7d8;--c6:#ffd86b;--c7:#ff9f6e;font-size:15px}
+.rv .rv-speakers{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px}
+.rv .spk{display:flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.rv .sw{width:12px;height:12px;border-radius:50%}
+.rv .spk input{background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font:inherit;width:140px}
+.rv .spk small{color:var(--mute)}
+.rv .turn{display:grid;grid-template-columns:72px 150px 110px 1fr auto;gap:8px;align-items:start;padding:7px 8px;border-left:3px solid transparent;border-bottom:1px solid var(--line)}
+.rv .turn.playing{background:#1a2230}
+.rv .turn.flag{background:#2a2212}
+.rv .tm{font-variant-numeric:tabular-nums;color:var(--acc);background:none;border:none;padding:2px 0;text-align:left;cursor:pointer;font-size:14px}
+.rv .tm:hover{text-decoration:underline}
+.rv select{background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:3px 4px;font:inherit;font-size:13px;max-width:100%}
+.rv select.fixed{border-color:var(--warn)}
+.rv .words{line-height:1.7}
+.rv .w{padding:1px 2px;border-radius:3px;outline:none}
+.rv .w:hover{background:#262a32}
+.rv .w:focus{background:#0f1115;box-shadow:0 0 0 1px var(--acc)}
+.rv .w.unsure{text-decoration:underline dotted var(--warn)}
+.rv .meta{color:var(--mute);font-size:12px;margin-top:3px}
+.rv .ops{display:flex;gap:4px;opacity:.35}
+.rv .turn:hover .ops{opacity:1}
+.rv .ops button{padding:2px 7px;font-size:13px}
+.rv .banner{background:#2a2212;border:1px solid var(--warn);border-radius:6px;padding:6px 10px;margin:8px 0;font-size:13px}

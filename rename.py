@@ -182,7 +182,7 @@ def _fixed(path: Path, kind: str, res: results.Result, old_media: str, new_media
         return data
 
     try:
-        if kind in (results.AUTO, results.REVIEW):
+        if kind in (results.AUTO, results.REVIEW, results.DRAFT):
             data = fix(json.loads(text))
             return json.dumps(data, ensure_ascii=False, indent=1 if kind == results.REVIEW else None)
         if kind == results.PARTIAL:

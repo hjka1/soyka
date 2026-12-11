@@ -292,3 +292,22 @@ details summary{cursor:pointer;color:var(--mute);margin:4px 0 8px}
 .errtext{font-size:12px;color:var(--bad);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:200px}
 .soon-tab{flex:1;display:flex;align-items:center;justify-content:center;color:var(--mute)}
 .loading{color:var(--mute);font-size:12px}
+
+/* вкладка «Правки» */
+nav .rv-tab{display:flex;align-items:center;gap:6px;max-width:320px}
+nav .rv-tab[hidden]{display:none}
+nav .rv-tab #rvTabName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav .rv-tab #rvTabName::before{content:"✎ ";color:var(--acc)}
+.rv-x{color:var(--mute);padding:0 2px;font-size:12px;border-radius:4px}
+.rv-x:hover{color:var(--bad)}
+.rv-col{flex:1;display:flex;flex-direction:column;min-width:0}
+.rv-bar{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+.rv-bar h2{font-size:15px;margin:0 8px 0 0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
+.rv-status{margin-left:auto;color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rv-scroll{flex:1;overflow:auto;padding:4px 16px 24px}
+#rvEditor{max-width:1200px;margin:0 auto}
+.ns{border-top:1px solid var(--line);padding:10px 0}
+.ns .q{margin-bottom:8px}
+.ns .ch{display:flex;gap:8px;flex-wrap:wrap}
+.ns button.on{border-color:var(--acc);color:var(--acc)}
+.ns input{margin-top:8px;width:100%}

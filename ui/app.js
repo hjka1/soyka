@@ -43,6 +43,7 @@ window.sayso = {
       case "models": downloading = ""; statusText = ""; renderStatus(); toast(e.text); loadModels(); refresh(); break;
       case "applied": recFinal = ""; refresh(); break;   // правки применены: готовый текст – заново
       case "live": liveEvent(e); break;
+      case "review": reviewEvent(e); break;
       case "live_loaded": if (/^Загрузка модели/.test(statusText) && !(snap && snap.busy)) { statusText = ""; renderStatus(); } break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
@@ -51,6 +52,7 @@ window.sayso = {
 
 window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
+  api.review_close();   // окно перезагрузилось: вкладки правок нет
   await Promise.all([refresh(), loadPeople(), loadSettings(), loadModels(), loadRec()]);
   const me = await api.me();
   if (!me.asked) askMe(true);   // первый запуск: «Как вас зовут?»
@@ -66,12 +68,19 @@ async function refresh() {
 async function loadPeople() { voices = await api.people(); renderPool(); renderVoices(); }
 
 // ---------------------------------------------------------------- вкладки
-document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () => {
-  document.querySelectorAll("nav button").forEach(x => x.classList.toggle("on", x === b));
-  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === b.dataset.tab));
-  if (b.dataset.tab === "t-settings" && api) loadModels();
-  if (b.dataset.tab === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
-  if (b.dataset.tab === "t-queue") fitStatus();
+function showTab(id) {
+  document.querySelectorAll("nav button[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === id));
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === id));
+  // плеер один: в правках – под расшифровкой, иначе – под очередью
+  const slot = id === "t-review" ? $("rvPlayerSlot") : $("qlist").parentNode;
+  if ($("player").parentNode !== slot) slot === $("rvPlayerSlot") ? slot.appendChild($("player")) : slot.insertBefore($("player"), $("qlist").nextSibling);
+  if (id === "t-settings" && api) loadModels();
+  if (id === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
+  if (id === "t-queue") fitStatus();
+}
+document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = e => {
+  if (e.target.id === "rvClose") return;   // ✕ на вкладке правок – закрыть, а не открыть
+  showTab(b.dataset.tab);
 });
 
 // ---------------------------------------------------------------- очередь
@@ -218,7 +227,7 @@ async function act(it, a) {
   if (a === "remove") await api.remove(it.id);
   else if (a === "restart") { await api.restart(it.id); toast(it.state === "done" ? "Будет распознана заново" : "Начнётся сначала"); }
   else if (a === "retry") await api.retry(it.id);
-  else if (a === "page") toast(await api.open_page(it.id));
+  else if (a === "page") return openReview(it);
   else if (a === "text") toast(await api.open_text(it.id));
   else if (a === "folder") toast(await api.open_folder(it.id));
   refresh();
@@ -268,8 +277,8 @@ async function playItem(it) {
   if (pl.id === it.id) return togglePlay();
   await loadSource(it, false);
 }
-async function loadSource(it, convert) {
-  pl = {id: it.id, converted: convert, seeking: false};
+async function loadSource(it, convert, start = 0, stopAt = null) {
+  pl = {id: it.id, converted: convert, seeking: false, start, stopAt};
   $("player").hidden = false; $("player").classList.add("loading");
   $("plName").textContent = $("plName").title = it.name;
   $("plCur").textContent = $("plDur").textContent = "0:00"; $("plSeek").value = 0;
@@ -280,11 +289,20 @@ async function loadSource(it, convert) {
   $("plName").textContent = it.name;
   if (r.error) { toast(r.error); return closePlayer(); }
   audioEl.src = r.url;
+  if (start) audioEl.currentTime = start;   // правки: с начала реплики
   audioEl.playbackRate = audioEl.defaultPlaybackRate;
   audioEl.play().catch(() => {});   // ошибка формата придёт событием error
   playButtons();
 }
-function togglePlay() { if (!pl.id) return; audioEl.paused ? audioEl.play().catch(() => {}) : audioEl.pause(); }
+function togglePlay() { if (!pl.id) return; pl.stopAt = null; audioEl.paused ? audioEl.play().catch(() => {}) : audioEl.pause(); }
+async function playRange(id, a, b) {   // правки: реплика записи с a по b секунд
+  const it = snap && snap.items.find(x => x.id === id);
+  if (!it) return toast("Записи больше нет в очереди");
+  if (pl.id === id && audioEl.getAttribute("src") && !$("player").classList.contains("loading")) {
+    pl.stopAt = b; audioEl.currentTime = a; audioEl.play().catch(() => {}); return;
+  }
+  await loadSource(it, false, a, b);
+}
 function closePlayer() {
   pl = {id: null, converted: false, seeking: false};
   audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load();
@@ -311,6 +329,8 @@ audioEl.addEventListener("loadedmetadata", () => {
   $("plSeek").max = audioEl.duration || 0; $("plDur").textContent = ms(audioEl.duration);
 });
 audioEl.addEventListener("timeupdate", () => {
+  if (pl.stopAt != null && audioEl.currentTime >= pl.stopAt) { pl.stopAt = null; audioEl.pause(); }
+  if (rv && rv.onTime && pl.id === rv.id) rv.onTime(audioEl.currentTime);
   if (pl.seeking) return;
   $("plSeek").value = audioEl.currentTime; $("plCur").textContent = ms(audioEl.currentTime);
 });
@@ -318,7 +338,7 @@ for (const ev of ["play", "pause", "ended"]) audioEl.addEventListener(ev, playBu
 audioEl.addEventListener("error", () => {
   if (!pl.id || !audioEl.getAttribute("src")) return;
   const it = snap.items.find(x => x.id === pl.id);
-  if (it && !pl.converted) loadSource(it, true);   // кодек внутри файла окну незнаком – через ffmpeg
+  if (it && !pl.converted) loadSource(it, true, pl.start, pl.stopAt);   // кодек внутри файла окну незнаком – через ffmpeg
   else { toast("Запись не воспроизводится"); closePlayer(); }
 });
 $("plSeek").addEventListener("input", () => { pl.seeking = true; $("plCur").textContent = ms(+$("plSeek").value); });
@@ -328,9 +348,9 @@ $("plBack").onclick = () => seekBy(-10);
 $("plFwd").onclick = () => seekBy(10);
 $("plClose").onclick = closePlayer;
 document.addEventListener("keydown", e => {   // пробел – пауза, если не печатают в поле
-  if (e.code !== "Space" || !pl.id || !$("t-queue").classList.contains("on") || e.repeat) return;
+  if (e.code !== "Space" || !pl.id || e.repeat || !($("t-queue").classList.contains("on") || $("t-review").classList.contains("on"))) return;
   const t = e.target, tag = t.tagName;
-  if (tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && t.type !== "range" && t.type !== "checkbox")) return;
+  if (t.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && t.type !== "range" && t.type !== "checkbox")) return;
   e.preventDefault();   // и не нажимать кнопку в фокусе
   togglePlay();
 });
@@ -996,3 +1016,142 @@ document.querySelectorAll(".hint").forEach(h => {
   h.onmouseleave = h.onblur = () => { tipBox.hidden = true; };
   h.onclick = () => showTip(h);
 });
+
+// ---------------------------------------------------------------- вкладка «Правки»
+// одна на окно: «Правки» у другой записи заменяют её (спросив про несохранённое); редактор – ui/review.js,
+// черновик – файлом у результата (Python), звук – общим плеером
+let rv = null;   // {id, ed, onTime, savedEdits}
+let rvDraftTimer = null, rvDraftBody, rvDraftChain = Promise.resolve();
+function draftOp(id, body) {   // запись и удаление черновика – строго по очереди: удалённый не вернётся
+  rvDraftChain = rvDraftChain.then(() => api.review_draft(id, body)).then(err => { if (err) toast(err); }, () => {});
+  return rvDraftChain;
+}
+async function openReview(it) {
+  if (rv && rv.id === it.id) return showTab("t-review");
+  if (rv && !await closeReview()) return;
+  const r = await api.review_open(it.id);
+  if (r.error) return toast(r.error);
+  mountReview(it.id, r);
+  $("rvTab").hidden = false;
+  showTab("t-review");
+}
+function mountReview(id, r) {
+  rv = {id, ed: null, onTime: null, savedEdits: -1};
+  $("rvTitle").textContent = $("rvTitle").title = r.title;
+  $("rvTabName").textContent = r.title.split(" · ")[0]; $("rvTab").title = r.title;
+  $("rvStatus").textContent = "";
+  rv.ed = SaysoReview.create($("rvEditor"), r.data, {
+    draft: r.draft,
+    saveDraft: d => draftSoon(id, d),
+    play: (a, b) => playRange(id, a, b),
+    onTime: cb => { rv.onTime = cb; },
+    status: t => { $("rvStatus").textContent = $("rvStatus").title = t; },
+  });
+}
+function draftSoon(id, d) {   // правки идут подряд: файл – не чаще раза в полсекунды; null – сразу
+  clearTimeout(rvDraftTimer);
+  rvDraftBody = {id, body: d ? JSON.stringify(d) : null};
+  if (!d) return flushDraft();
+  rvDraftTimer = setTimeout(flushDraft, 500);
+}
+function flushDraft() {
+  clearTimeout(rvDraftTimer);
+  const x = rvDraftBody; rvDraftBody = undefined;
+  return x ? draftOp(x.id, x.body) : rvDraftChain;
+}
+async function saveReview() {
+  if (!rv) return;
+  const me = rv, out = me.ed.payload(), n = me.ed.edits;
+  await flushDraft();
+  const r = await api.review_save(me.id, "review", JSON.stringify(out, null, 1));
+  $("rvStatus").textContent = r.text;
+  if (!r.ok) return false;
+  me.savedEdits = n;
+  if (me.ed.edits !== n) me.ed.keepDraft();   // правили, пока сохранялось: черновик (прежний убран) – заново
+  return true;
+}
+async function reviewEvent(e) {
+  if (!rv || e.id !== rv.id) {   // правки этой записи уже закрыты: вопрос и итог – всё равно
+    if (e.askNamesakes) askNamesakes(e.askNamesakes, e.id);
+    else if (e.done != null) toast(e.text);
+    return;
+  }
+  if (e.askNamesakes) askNamesakes(e.askNamesakes, e.id);
+  if (e.text) $("rvStatus").textContent = $("rvStatus").title = e.text;
+  if (e.done && rv.ed.edits === rv.savedEdits) {   // правки применены, после сохранения не правили: расшифровка – заново
+    const r = await api.review_open(rv.id);
+    if (r.error) return;
+    mountReview(rv.id, r);
+    $("rvStatus").textContent = e.text;
+  }
+}
+let rvCloseAnswer = null;
+function closeReview() {   // -> true, если закрыли
+  return new Promise(resolve => {
+    if (!rv) return resolve(true);
+    const done = async how => {
+      $("rvCloseDlg").hidden = true;
+      if (how === "cancel") return resolve(false);
+      if (how === "save" && !await saveReview()) return resolve(false);
+      if (how === "drop") { rvDraftBody = undefined; clearTimeout(rvDraftTimer); await draftOp(rv.id, null); }
+      else await flushDraft();
+      api.review_close(); rv = null;
+      $("rvEditor").innerHTML = ""; $("rvTab").hidden = true;
+      if ($("t-review").classList.contains("on")) showTab("t-queue");
+      resolve(true);
+    };
+    if (rv.ed.edits === 0 || rv.ed.edits === rv.savedEdits) return done("keep");
+    rvCloseAnswer = done;
+    $("rvCloseDlg").hidden = false;
+  });
+}
+$("rvCloseSave").onclick = () => rvCloseAnswer && rvCloseAnswer("save");
+$("rvCloseDrop").onclick = () => rvCloseAnswer && rvCloseAnswer("drop");
+$("rvCloseCancel").onclick = () => rvCloseAnswer && rvCloseAnswer("cancel");
+$("rvClose").onclick = e => { e.stopPropagation(); closeReview(); };
+$("rvSave").onclick = saveReview;
+$("rvSaveTxt").onclick = async () => { if (rv) $("rvStatus").textContent = (await api.review_save(rv.id, "speakers", rv.ed.speakersTxt())).text; };
+$("rvReset").onclick = () => { if (rv && confirm("Убрать все правки и вернуть расшифровку как была?")) rv.ed.reset(); };
+
+// голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
+let nsId = "";   // чья запись спрашивает
+function askNamesakes(list, id) {
+  nsId = id;
+  const box = $("nsList");
+  box.innerHTML = "";
+  list.forEach(u => {
+    const d = document.createElement("div");
+    d.className = "ns"; d.dataset.name = u.name;
+    d.innerHTML = `<div class="q">Голос «<b></b>» не похож на сохранённый голос с этим именем</div>
+      <div class="ch"><button data-a="same">Тот же человек</button><button data-a="other">Другой человек</button></div>
+      <input type="text" hidden maxlength="200" spellcheck="false">`;
+    d.querySelector("b").textContent = u.name;
+    const inp = d.querySelector("input");
+    d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
+      d.querySelectorAll("[data-a]").forEach(x => x.classList.toggle("on", x === b));
+      d.dataset.a = b.dataset.a;
+      inp.hidden = b.dataset.a !== "other";
+      if (!inp.hidden) { if (!inp.value) inp.value = u.name + " "; inp.focus(); }
+    });
+    box.appendChild(d);
+  });
+  $("nsErr").textContent = "";
+  $("nsDlg").hidden = false;
+}
+$("nsLater").onclick = () => { $("nsDlg").hidden = true; };
+$("nsOk").onclick = async () => {
+  const answers = {}, err = $("nsErr");
+  for (const d of document.querySelectorAll("#nsList .ns")) {
+    if (!d.dataset.a) { err.textContent = `«${d.dataset.name}»: тот же человек или другой?`; return; }
+    const v = d.dataset.a === "other" ? d.querySelector("input").value.trim() : "";
+    if (d.dataset.a === "other" && (!v || v === d.dataset.name)) { err.textContent = `Другое имя для «${d.dataset.name}»`; return; }
+    answers[d.dataset.name] = v;
+  }
+  const r = await api.review_namesakes(nsId, answers);
+  if (!r.ok) { err.textContent = r.text; return; }
+  $("nsDlg").hidden = true;
+  if (rv && rv.id === nsId) {
+    rv.ed.rename(answers, true);   // имена уже в файле правок
+    $("rvStatus").textContent = r.text;
+  } else toast(r.text);
+};

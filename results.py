@@ -32,15 +32,16 @@ TEXT, SRT = ".txt", ".srt"
 SPEAKERS, PROSODY = ".speakers.txt", ".prosody.md"
 PAGE, REVIEW, AUTO = ".review.html", ".review.json", ".auto.json"
 PARTIAL = ".partial.json"  # место остановки распознавания, чтобы продолжить (pipeline.py)
+DRAFT = ".draft.json"  # несохранённые правки вкладки «Правки» (формат .review.json)
 # длинные раньше коротких: «.speakers.txt» тоже кончается на «.txt»
-KINDS = (SPEAKERS, PROSODY, PAGE, REVIEW, AUTO, PARTIAL, TEXT, SRT)
+KINDS = (SPEAKERS, PROSODY, PAGE, REVIEW, AUTO, PARTIAL, DRAFT, TEXT, SRT)
 WHISPER_TAG = re.compile(r"whisper-[\w-]+")
 
 SERVICE_DIR = "служебные"
 # результаты, которые читает человек: «<запись> – текст.txt»; остальное – в служебные
 NAMES = {TEXT: " – текст.txt", SRT: " – субтитры.srt", SPEAKERS: " – спикеры.txt", PROSODY: " – интонация.md",
          PAGE: " – правки.html"}
-SERVICE_KINDS = (REVIEW, AUTO, PARTIAL)
+SERVICE_KINDS = (REVIEW, AUTO, PARTIAL, DRAFT)
 # файлы самой записи, не модели: в <папка записи>/служебные/<запись><вид>
 PROGRESS, LIVE_TEXT, LIVE_DATA = ".progress.txt", ".live.txt", ".live.json"
 RECORDING_FILES = (PROGRESS, LIVE_TEXT, LIVE_DATA)

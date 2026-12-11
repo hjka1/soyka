@@ -592,8 +592,13 @@ def import_turns(data: dict) -> tuple[list[dict], dict, list[str]]:
 
 
 def review_html(data: dict) -> str:
+    """Страница правок для браузера: шаблон + общий редактор (ui/review.js и .css) + данные – одним файлом."""
     blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    return places.resource("review_template.html").read_text(encoding="utf-8").replace("/*DATA*/null", blob, 1)
+    ui = places.resource("ui")
+    return (places.resource("review_template.html").read_text(encoding="utf-8")
+            .replace("/*REVIEW_CSS*/", (ui / "review.css").read_text(encoding="utf-8"), 1)
+            .replace("/*REVIEW_JS*/", (ui / "review.js").read_text(encoding="utf-8").replace("</", "<\\/"), 1)
+            .replace("/*DATA*/null", blob, 1))
 
 
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,

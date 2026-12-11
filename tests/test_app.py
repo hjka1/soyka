@@ -20,10 +20,21 @@ def res(folder: Path, stem: str = "a") -> results.Result:
     return results.Result(folder / stem, stem, TAG)
 
 
+def review(host, b: results.Result, id: str = "x") -> "app.Review":
+    """Вкладка правок записи с результатом b (страница правок создаётся, если её нет)."""
+    page = results.prepared(b.path(results.PAGE))
+    if not page.exists():
+        page.write_text(app.speakers.review_html({"title": b.base, "media": b.stem + ".m4a", "speakers": [],
+                                                  "turns": []}), encoding="utf-8")
+    host._result = lambda i, kind: b.path(kind) if i == id and b.path(kind).exists() else None
+    return app.Review(host, id)
+
+
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     a = app.Api.__new__(app.Api)
     a._window, a._info = None, None
+    a._review = None
     a._info_lock = app.threading.Lock()
     a._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
     a._worker = jobqueue.Worker(a._queue)
@@ -122,7 +133,7 @@ def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch)
     host._worker = jobqueue.Worker(host._queue)
     host._queue.set_options(threads=4)
     b = res(tmp_path, "встреча")
-    r = app.Review(host, b.path(results.PAGE))
+    r = review(host, b)
     assert r.save_review("speakers", "текст")["ok"]
     assert b.path(results.SPEAKERS).read_text(encoding="utf-8") == "текст"
     r._apply = lambda js: applied.append(js)  # без потока
@@ -130,8 +141,8 @@ def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch)
     assert applied == [tmp_path / "встреча" / TAG / results.SERVICE_DIR / "встреча.review.json"]
     assert r.save_review("../../evil", "x")["ok"]  # вид не из списка – это текст, путь из имени страницы
     assert not (tmp_path.parent / "evil").exists() and not (tmp_path / "evil").exists()
-    with pytest.raises(ValueError):  # страница не в папке модели – окна правок нет
-        app.Review(host, tmp_path / "встреча.gigaam-v4-rnnt.review.html")
+    host._result = lambda i, kind: None  # запись убрали из очереди
+    assert not r.save_review("speakers", "текст")["ok"]
 
 
 def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
@@ -142,7 +153,7 @@ def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
     host._worker = jobqueue.Worker(host._queue)
     order, statuses = [], []
     monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log, **k: order.append("apply") or [])
-    r = app.Review(host, res(tmp_path).path(results.PAGE))
+    r = review(host, res(tmp_path))
     r._status = lambda text, done=None: statuses.append(text)
     host._worker.files.acquire()  # идёт распознавание
     t = app.threading.Thread(target=r._apply, args=(tmp_path / "a.json",))
@@ -155,15 +166,53 @@ def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
     assert order == ["run done", "apply"] and statuses[-1].startswith("Сохранено и применено")
 
 
-def test_old_review_page_gets_rebuilt_with_save_hook(tmp_path):
-    data = {"title": "t", "media": "a.m4a", "speakers": [], "turns": []}
-    page = tmp_path / "a.gigaam-v4-rnnt.review.html"
-    page.write_text("<script>\n" + app.rename.EMBED + app.json.dumps(data) + ";\n</script>", encoding="utf-8")
-    app._with_hook(page)
-    html = page.read_text(encoding="utf-8")
-    assert all(h in html for h in app.HOOKS) and app.rename.page_data(html)[0] == data
-    app._with_hook(page)
-    assert page.read_text(encoding="utf-8") == html  # нынешняя – не трогается
+def test_review_tab_draft_only_for_the_same_transcript(tmp_path):
+    host = app.Api.__new__(app.Api)
+    b = res(tmp_path)
+    words = [{"spk": 0, "words": [{"w": " да", "s": 0.0, "e": 0.5}]}]
+    data = {"title": b.base, "media": "a.m4a", "speakers": [{"name": "Анна"}], "turns": words}
+    results.prepared(b.path(results.PAGE)).write_text(app.speakers.review_html(data), encoding="utf-8")
+    r = review(host, b)
+    assert r.load() == (data, None)
+    edited = {**data, "speakers": [{"name": "Аня"}], "edits": 1, "when": "сегодня"}
+    assert r.draft(app.json.dumps(edited)) == ""
+    got, draft = r.load()
+    assert got == data and draft["speakers"] == [{"name": "Аня"}] and draft["edits"] == 1
+    # запись распознали заново: другие слова – прежний черновик к ней не относится
+    other = {**data, "turns": [{"spk": 0, "words": [{"w": " нет", "s": 0.1, "e": 0.7}]}]}
+    b.path(results.PAGE).write_text(app.speakers.review_html(other), encoding="utf-8")
+    assert r.load() == (other, None)
+    assert r.draft(None) == "" and not b.path(results.DRAFT).exists()
+
+
+def test_review_save_drops_draft_and_refuses_a_replaced_transcript(tmp_path):
+    host = app.Api.__new__(app.Api)
+    b = res(tmp_path)
+    data = {"title": b.base, "media": "a.m4a", "speakers": [], "turns": [{"spk": 0, "words": [{"w": " да", "s": 0, "e": 1}]}]}
+    results.prepared(b.path(results.PAGE)).write_text(app.speakers.review_html(data), encoding="utf-8")
+    r = review(host, b)
+    r.load()
+    r._apply = lambda js: None
+    r.draft(app.json.dumps(data))
+    assert r.save_review("review", "{}")["ok"] and not b.path(results.DRAFT).exists()  # правки в файле
+    other = {**data, "turns": [{"spk": 0, "words": [{"w": " нет", "s": 2, "e": 3}]}]}
+    b.path(results.PAGE).write_text(app.speakers.review_html(other), encoding="utf-8")  # распознали заново
+    got = r.save_review("review", "{}")
+    assert not got["ok"] and "заново" in got["text"]
+    r.draft(app.json.dumps(data))
+    assert r.load()[1] is None  # черновик прежней расшифровки к новой не подхватывается
+
+
+def test_recording_with_open_review_is_not_renamed(api):
+    a, tmp = api
+    a._review = app.Review(a, "x")
+    assert "Закройте правки" in a.rename("x", "новое")["error"]
+
+
+def test_review_page_for_browser_has_editor_inside():
+    html = app.speakers.review_html({"title": "t", "media": "a.m4a", "speakers": [], "turns": []})
+    assert "SaysoReview" in html and ".rv .turn" in html and "/*REVIEW_" not in html
+    assert app.rename.page_data(html)[0]["title"] == "t"
 
 
 def test_default_model_only_for_a_new_queue(tmp_path, monkeypatch):
@@ -364,7 +413,7 @@ def test_unlike_voice_under_known_name_is_asked_not_saved(tmp_path, monkeypatch)
 
 def test_namesakes_answer_renames_other_person_and_reapplies(tmp_path):
     host = app.Api.__new__(app.Api)
-    r = app.Review(host, res(tmp_path).path(results.PAGE))
+    r = review(host, res(tmp_path))
     js = results.prepared(res(tmp_path).path(results.REVIEW))
     js.write_text(app.json.dumps({"speakers": [{"name": "Анна"}, {"name": "Борис "}]}), encoding="utf-8")
     runs = []
@@ -385,7 +434,7 @@ def test_apply_with_unlike_voices_asks_the_page(tmp_path, monkeypatch):
     host._worker = jobqueue.Worker(host._queue)
     host._emit = lambda e: None
     monkeypatch.setattr(app.apply_review, "apply", lambda js, threads, log, **k: [{"name": "Анна", "score": 0.3}])
-    r = app.Review(host, res(tmp_path).path(results.PAGE))
+    r = review(host, res(tmp_path))
     statuses, asked = [], []
     r._status = lambda text, done=None: statuses.append((text, done))
     r._js = lambda fn, arg: asked.append((fn, arg))
@@ -451,7 +500,7 @@ def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatc
 def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch):
     a, tmp = api
     import numpy as np
-    a._reviews = {}
+    a._review = None
     monkeypatch.setattr(app.places, "HOME", tmp)
     monkeypatch.setattr(app.places, "voices", lambda: tmp / "voices")
     rec = tmp / "rec"
@@ -479,12 +528,15 @@ def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch
     assert not b.path(results.SPEAKERS).exists()  # файлы не тронуты
     assert a.person_usage("Анна") == {"files": 1}
     np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))  # снова «Анна», чтобы поменять в файлах
-    a._reviews = {str(b.path(results.PAGE)): None}
-    assert "Закройте окно правок" in a.rename_person("Анна", "Аня", files=True)["error"]
-    a._reviews = {}
+    a._review = review(app.Api.__new__(app.Api), b)
+    assert "Закройте правки" in a.rename_person("Анна", "Аня", files=True)["error"]
+    a._review = None
+    draft = results.prepared(b.path(results.DRAFT))
+    draft.write_text(app.json.dumps(data, ensure_ascii=False), encoding="utf-8")
     r = a.rename_person("Анна", "Аня", files=True)
     assert r["changed"] == 1 and "error" not in r
     assert app.json.loads(b.path(results.AUTO).read_text(encoding="utf-8"))["speakers"][0]["name"] == "Аня"
+    assert app.json.loads(draft.read_text(encoding="utf-8"))["speakers"][0]["name"] == "Аня"  # и несохранённые правки
     txt = b.path(results.SPEAKERS).read_text(encoding="utf-8")
     assert "[00:00:00] Аня: да" in txt and "Спикер 2: нет" in txt
     assert b.path(results.PAGE).exists()
