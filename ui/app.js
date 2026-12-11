@@ -31,7 +31,8 @@ window.sayso = {
       case "status": statusText = e.text; renderStatus(); break;
       case "loading": statusText = "Загрузка модели…"; renderStatus(); refresh(); break;
       case "loaded": statusText = ""; renderStatus(); break;
-      case "done": case "skipped": delete live[id]; refresh(); break;
+      case "done": delete live[id]; refresh(); loadPeople(); break;   // распознавание могло пополнить голоса
+      case "skipped": delete live[id]; refresh(); break;
       case "stopped": delete live[id]; toast("Остановлено " + e.text); refresh(); break;
       case "error": delete live[id]; toast("Ошибка: " + e.text); refresh(); break;
       case "fatal": statusText = ""; renderStatus(); toast(e.text); refresh(); break;
