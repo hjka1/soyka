@@ -57,8 +57,9 @@ window.SaysoReview = (() => {
     let data, edits = 0, cur = -1, undo = [], redo = [], rendering = false;
     let picked = new Set(), anchor = -1, dragSpk = -1;   // выделенные реплики (номера), откуда тянут карточку
     root.classList.add("rv");
-    root.innerHTML = `<div class="rv-banner"></div><div class="rv-speakers"></div><div class="rv-turns"></div>`;
+    root.innerHTML = `<div class="rv-banner"></div><div class="rv-speakers"></div><div class="rv-pickbar" hidden></div><div class="rv-turns"></div>`;
     const banner = root.querySelector(".rv-banner"), spkBox = root.querySelector(".rv-speakers"), box = root.querySelector(".rv-turns");
+    const pickBar = root.querySelector(".rv-pickbar");
 
     function load() {
       const d = host.draft;
@@ -152,23 +153,35 @@ window.SaysoReview = (() => {
       data.turns.forEach(tr => total[tr.spk] = (total[tr.spk] || 0) + (tr.end - tr.start));
       spkBox.innerHTML = "";
       data.speakers.forEach((s, k) => {
-        const d = document.createElement("div"); d.className = "spk";
-        d.innerHTML = `<span class="sw" draggable="true" style="background:${color(k)}" title="Перетащите на другого: все реплики – ему">${k < 9 ? k + 1 : ""}</span><input>` +
-          `<small>${ts(total[k] || 0)}${s.f0 ? ", " + s.f0 + " Гц" : ""}</small>`;
-        const sw = d.querySelector(".sw");
-        // свой тип данных, не текст: промах мимо карточки не впишет цифру в поле
-        sw.ondragstart = e => { dragSpk = k; e.dataTransfer.setData("application/x-sayso-speaker", String(k)); e.dataTransfer.setDragImage(d, 10, 10); };
-        sw.ondragend = () => { dragSpk = -1; spkBox.querySelectorAll(".spk.over").forEach(x => x.classList.remove("over")); };
+        const d = document.createElement("div"); d.className = "spk"; d.draggable = true;
+        d.title = "Перетащите на другого человека – все реплики перейдут к нему";
+        d.innerHTML = `<span class="sw" style="background:${color(k)}">${k < 9 ? k + 1 : ""}</span><input>` +
+          `<small>${ts(total[k] || 0)}${s.f0 ? ", " + s.f0 + " Гц" : ""}</small>` +
+          (data.speakers.length > 1 ? `<button class="give" title="Все реплики – другому человеку">⇄</button>` : "");
+        const merge = (src, dst) => {
+          const from = data.speakers[src] && data.speakers[src].name, to = data.speakers[dst] && data.speakers[dst].name;
+          change(() => mergeSpeakers(src, dst), () => host.status(`Реплики «${from}» → «${to}», номера спикеров обновлены`));
+        };
+        // перетаскивание карточки; свой тип данных, не текст: промах мимо карточки не впишет цифру в поле
+        d.ondragstart = e => { dragSpk = k; e.dataTransfer.setData("application/x-sayso-speaker", String(k)); };
+        d.ondragend = () => { dragSpk = -1; spkBox.querySelectorAll(".spk.over").forEach(x => x.classList.remove("over")); };
         d.ondragover = e => { if (dragSpk >= 0 && dragSpk !== k) { e.preventDefault(); d.classList.add("over"); } };
         d.ondragleave = () => d.classList.remove("over");
-        d.ondrop = e => {
-          e.preventDefault();
-          const src = dragSpk, from = data.speakers[src] && data.speakers[src].name, name = s.name;
-          dragSpk = -1;
-          change(() => mergeSpeakers(src, k), () => host.status(`Реплики «${from}» → «${name}», номера спикеров обновлены`));
+        d.ondrop = e => { e.preventDefault(); const src = dragSpk; dragSpk = -1; merge(src, k); };
+        const give = d.querySelector(".give");
+        if (give) give.onclick = () => {   // ⇄ – список «кому отдать все реплики»
+          const sel = document.createElement("select");
+          sel.add(new Option("Все реплики →", ""));
+          data.speakers.forEach((x, j) => { if (j !== k) sel.add(new Option(x.name, j)); });
+          give.replaceWith(sel);
+          sel.focus();
+          sel.onchange = () => { if (sel.value !== "") merge(k, +sel.value); };
+          sel.onblur = () => { if (sel.isConnected) renderSpeakers(); };
         };
         const inp = d.querySelector("input");
         inp.value = s.name;
+        inp.onmousedown = () => { d.draggable = false; };   // в поле – выделять текст, а не тащить карточку
+        inp.onblur = () => { d.draggable = true; };
         inp.addEventListener("change", () => {
           const v = inp.value.trim() || `Спикер ${k + 1}`;
           if (v === data.speakers[k].name) { inp.value = v; return; }
@@ -176,7 +189,7 @@ window.SaysoReview = (() => {
         });
         spkBox.appendChild(d);
       });
-      const add = document.createElement("button"); add.textContent = "+ человек";
+      const add = document.createElement("button"); add.textContent = "+"; add.className = "add"; add.title = "Добавить человека";
       add.onclick = () => change(() => { data.speakers.push({name: `Спикер ${data.speakers.length + 1}`, f0: null}); return true; });
       spkBox.appendChild(add);
     }
@@ -302,10 +315,14 @@ window.SaysoReview = (() => {
           if ((e.shiftKey || e.ctrlKey || e.metaKey) && !e.target.closest(".words, select, input")) e.preventDefault();
         });
         row.addEventListener("click", e => {   // щелчок по строке (не по тексту и кнопкам) – выделить
-          if (e.target.closest(".words, select, button, input")) return;
+          if (e.target.closest(".words, select, button, input, .meta")) return;
           pick(i, e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "one");
         });
         row.style.borderLeftColor = color(tr.spk); row.dataset.i = i;
+        const ck = document.createElement("input"); ck.type = "checkbox"; ck.className = "pick"; ck.checked = picked.has(i);
+        ck.title = "Выделить (Shift – подряд)";
+        ck.onclick = e => pick(i, e.shiftKey ? "range" : "toggle");
+        row.appendChild(ck);
         const t = document.createElement("button"); t.className = "tm"; t.textContent = ts(tr.start); t.onclick = () => play(i);
         row.appendChild(t);
         row.appendChild(spkSelect(tr, i));
@@ -328,7 +345,7 @@ window.SaysoReview = (() => {
         return row;
       }
     }
-    function renderAll() { renderSpeakers(); renderTurns(); }
+    function renderAll() { renderSpeakers(); renderTurns(); showPicked(); }
 
     // ---------- выделение реплик: щелчок – одна, Ctrl – добавить, Shift – подряд; цифра – говорящий, Esc – снять
     function pick(i, how) {
@@ -341,8 +358,22 @@ window.SaysoReview = (() => {
       showPicked();
     }
     function showPicked() {
-      box.querySelectorAll(".turn").forEach(r => r.classList.toggle("sel", picked.has(+r.dataset.i)));
-      if (picked.size > 1) host.status(`Выделено реплик: ${picked.size}. Цифра 1–9 – говорящий`);
+      box.querySelectorAll(".turn").forEach(r => {
+        const on = picked.has(+r.dataset.i);
+        r.classList.toggle("sel", on);
+        const ck = r.querySelector(".pick"); if (ck) ck.checked = on;
+      });
+      pickBar.hidden = !picked.size;
+      if (!picked.size) return;
+      // полоса над репликами: кому отдать выделенные (цифра 1–9 – то же с клавиатуры)
+      pickBar.innerHTML = `<span>Выделено: ${picked.size}</span>` + data.speakers.map((x, k) =>
+        `<button data-k="${k}" style="border-color:${color(k)}">${k < 9 ? `<b>${k + 1}</b> ` : ""}${x.name.replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`)}</button>`).join("")
+        + `<button class="off">Снять</button>`;
+      pickBar.querySelectorAll("[data-k]").forEach(b => b.onclick = () => {
+        const list = [...picked].filter(i => i < data.turns.length);
+        change(() => setSpeaker(list, +b.dataset.k), null, list.length === 1 ? list[0] : null);
+      });
+      pickBar.querySelector(".off").onclick = () => { picked.clear(); anchor = -1; showPicked(); };
     }
 
     // ---------- звук
