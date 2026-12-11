@@ -39,7 +39,7 @@ OPTION_KEYS = ("asr", "device", "model", "lang", "speakers", "prosody", "threads
 UPDATE_EVERY = 0.25  # не чаще – события прогресса окну
 NUM = (int, float)
 # типы полей в queue.json: файл правят руками и старые версии – чужое значение берётся по умолчанию
-ITEM_TYPES = {"path": str, "id": str, "clusters": int, "people": list, "duration": (*NUM, type(None)),
+ITEM_TYPES = {"path": str, "id": str, "clusters": int, "people": list, "expected": list, "duration": (*NUM, type(None)),
               "restart": bool, "pending_name": str, "error": str, "rename_error": str, "speakers": (bool, type(None))}
 OPTION_TYPES = {"asr": str, "device": str, "model": (str, type(None)), "lang": str, "speakers": bool,
                 "prosody": bool, "threads": int, "threshold": NUM, "voice_sim": NUM}
@@ -49,8 +49,9 @@ def _typed(raw: dict, types: dict) -> dict:
     out = {k: v for k, v in raw.items()
            if k in types and isinstance(v, types[k])
            and not (isinstance(v, bool) and bool not in (types[k] if isinstance(types[k], tuple) else (types[k],)))}
-    if "people" in out:
-        out["people"] = [p for p in out["people"] if isinstance(p, str)]
+    for k in ("people", "expected"):
+        if k in out:
+            out[k] = [p for p in out[k] if isinstance(p, str)]
     return out
 
 
@@ -60,6 +61,7 @@ class Item:
     id: str = field(default_factory=lambda: uuid.uuid4().hex[:8])
     clusters: int = -1  # число участников; -1 – определить само, 1 – без разметки голосов
     people: list[str] = field(default_factory=list)  # кто на записи, из сохранённых голосов
+    expected: list[str] = field(default_factory=list)  # участники из панели диктофона: только для «не найден»
     duration: float | None = None  # секунд записи (audio.duration при добавлении)
     restart: bool = False  # «Заново»: не продолжать с места остановки
     pending_name: str = ""  # новое имя, когда распознавание этой записи закончится

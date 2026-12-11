@@ -137,12 +137,24 @@ def wav(tmp_path):
     return p
 
 
-def test_one_participant_with_one_person_is_named_without_voice_matching(wav, monkeypatch):
-    monkeypatch.setattr(sp, "load_profiles", lambda: pytest.fail("no voice matching needed"))
+def test_one_participant_with_one_person_without_voice_is_named_without_matching(wav, monkeypatch):
+    monkeypatch.setattr(sp, "load_profiles", lambda: {})
+    monkeypatch.setattr(sp, "match_profiles", lambda *a: pytest.fail("no voice to match"))
     r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Анна"], with_prosody=False)
     assert r["data"]["speakers"][0]["name"] == "Анна" and r["named"] == {}
     assert "Анна: Раз два." in r["txt"]
     assert r["data"]["params"]["prosody"] is False and r["data"]["turns"][0]["contour"] == "?"
+
+
+@pytest.mark.parametrize("sim, name", [(0.9, "Анна"), (0.3, "Спикер 1")])
+def test_one_participant_with_saved_voice_is_checked(wav, monkeypatch, sim, name):
+    # marked Анна, but someone else may be on the recording: her saved voice decides
+    monkeypatch.setattr(sp, "load_profiles", lambda: {"Анна": np.array([[1.0, 0.0]])})
+    monkeypatch.setattr(sp, "extractor", lambda *a: None)
+    monkeypatch.setattr(sp, "speaker_embeddings", lambda *a: {0: np.array([sim, np.sqrt(1 - sim * sim)])})
+    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Анна"], with_prosody=False, voice_sim=0.6)
+    assert r["data"]["speakers"][0]["name"] == name
+    assert r["named"] == ({0: "Анна"} if name == "Анна" else {})
 
 
 def test_people_limit_voice_matching_to_them(wav, monkeypatch):

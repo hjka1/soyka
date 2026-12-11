@@ -604,7 +604,8 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "md", "html", "data", "n", "named"}.
     names (--names) – имена по порядку появления. Без них имена берутся из voices/ по сходству голоса
     (>= voice_sim); people – кто есть на записи (отмечены в окне): голоса сравниваются только с ними,
-    а один человек при одном участнике подписывается сразу, без сравнения.
+    а один человек при одном участнике без сохранённого голоса подписывается сразу (голос есть –
+    сверяется, как у всех: на записи может оказаться другой; тогда «Спикер 1»).
     with_prosody=False – без интонации: контуры «?», .prosody.md не нужен (md всё равно строится).
     progress: объект progress.Progress или None.
     split – запись диктофона с двух источников: (дорожка микрофона, дорожка звука компьютера, имя
@@ -634,11 +635,14 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     n = len({s["spk"] for s in segs})
     named = {}
     people = [p.strip() for p in (people or []) if p.strip()]
+    saved = load_profiles()
+    marked = {p.lower() for p in people}  # имена файлов голосов на Windows – без учёта регистра
     if not names and clusters == 1 and len(people) == 1 and not split:
-        names = people
-    profiles = {} if names else load_profiles()
+        if people[0].lower() not in {k.lower() for k in saved}:  # голоса нет – сверить не с чем; есть –
+            names = people  # сверка ниже, как у всех: на записи может оказаться другой человек
+    profiles = {} if names else saved
     if people:
-        profiles = {k: v for k, v in profiles.items() if k in people}
+        profiles = {k: v for k, v in profiles.items() if k.lower() in marked}
     if split:  # пользователь известен по микрофону: с голосами сверяются только остальные
         me = split[2]
         profiles = {k: v for k, v in profiles.items() if k.lower() != me.lower()}

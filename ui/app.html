@@ -3,7 +3,8 @@
 <head>
 <meta charset="utf-8">
 <title>Sayso</title>
-<link rel="stylesheet" href="app.css">
+<!-- ?v=… от app.py: после обновления программы окно берёт новые app.css и app.js, а не из кэша -->
+<script>document.write('<link rel="stylesheet" href="app.css' + location.search + '">')</script>
 </head>
 <body>
 <header>
@@ -174,20 +175,6 @@
   </div>
 </div>
 
-<div class="modal" id="renDlg" hidden>
-  <div class="mbox">
-    <h2 id="renTitle">Переименовать</h2>
-    <div id="renStep1">
-      <input type="text" id="renName" maxlength="200" spellcheck="false" autocomplete="off">
-      <div class="opt-note warn" id="renErr"></div>
-      <div class="mbtns"><button id="renCancel">Отмена</button><button class="primary" id="renOk">Готово</button></div>
-    </div>
-    <div id="renStep2" hidden>
-      <div id="renAsk"></div>
-      <div class="mbtns col"><button class="primary" id="renAll"></button><button id="renPeople">Только в «Людях»</button><button id="renCancel2">Отмена</button></div>
-    </div>
-  </div>
-</div>
 <div class="modal" id="meDlg" hidden>
   <div class="mbox">
     <h2 id="meTitle">Как вас зовут?</h2>
@@ -200,6 +187,6 @@
 
 <div class="toast" id="toast"></div>
 
-<script src="app.js"></script>
+<script>document.write('<script src="app.js' + location.search + '"><\/script>')</script>
 </body>
 </html>

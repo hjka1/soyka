@@ -430,6 +430,7 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
     a.rec_stop(True)
     it = a._queue.items[0]
     assert it.people == [] and it.clusters == 2 and a._voices is None  # «Люди» не сужаются: имена – подсказками
+    assert it.expected == ["Миша", "Анна", "Гость"]  # Анну добавили руками: кого ждать в расшифровке
 
 
 def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatch):

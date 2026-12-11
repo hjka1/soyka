@@ -655,9 +655,11 @@ class Api:
         live.stamp(path)  # .live.json – к этому файлу записи
         added = self._queue.add_report([str(path)], first=True, speakers=bool(speakers))["added"]
         # имена с хода уходят разметке подсказками (.live.json); «Люди» для сравнения голосов не сужаются
-        if added and v is not None and v.touched and v.count() > 1:  # участников поправили руками: их число
+        if added and v is not None and v.touched:
             with self._queue.lock:
-                added[0].clusters = v.count()
+                if v.count() > 1:  # участников поправили руками: их число
+                    added[0].clusters = v.count()
+                added[0].expected = v.people()  # кого не окажется в расшифровке – окно покажет «не найден»
             self._queue.save()
         msg = self.start() if added and not self._worker.busy else ""  # модель не скачана – скажет
         self._emit({"type": "queue", "message": ""})
@@ -1014,7 +1016,9 @@ def main() -> int:
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115 – до конца программы
     status.listen(lambda e: api._emit({"type": "status", **e}))  # скачивание и загрузка моделей – в окно
-    window = webview.create_window("Sayso", url=str(places.resource("ui") / "app.html"), js_api=api,
+    ui = places.resource("ui")
+    ver = max(int(f.stat().st_mtime) for f in ui.glob("app.*"))  # иначе WebView2 отдаёт прежние файлы из кэша
+    window = webview.create_window("Sayso", url=f"{ui / 'app.html'}?v={ver}", js_api=api,
                                    width=1320, height=820, min_size=(1040, 620), background_color="#14161a")
     api._bind(window)
     try:

@@ -106,6 +106,17 @@ function fitStatus(list = $("qlist")) {   // плашки – в один ряд
 function speakersOf(it) { return it.speakers === null || it.speakers === undefined ? snap.options.speakers : it.speakers; }
 function editable(it) { return speakersOf(it) && ["queued", "paused", "error"].includes(it.state); }
 
+// отмечены на записи, но в готовой расшифровке их нет (голос не узнан или не говорили)
+function lostOf(it) {
+  if (it.state !== "done" || !it.found || !it.found.length) return [];
+  const found = new Set(it.found.map(p => p.toLowerCase())), seen = new Set();
+  return [...(it.people || []), ...(it.expected || [])].filter(p => {   // expected – из панели диктофона
+    const k = p.toLowerCase();
+    if (found.has(k) || seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+}
+
 function itemEl(it) {
   const el = document.createElement("div");
   el.className = `item ${it.state === "running" ? "running" : it.state}`;
@@ -116,6 +127,7 @@ function itemEl(it) {
   const fresh = it.clusters > 0 ? it.clusters - it.people.length : 0;
   // спикеры: у готовой – кто говорит в расшифровке, у остальных – кого положили на запись
   const who = it.state === "done" ? (it.found || []).map(p => `<span class="pchip found" title="Говорит в расшифровке">${esc(p)}</span>`).join("")
+      + lostOf(it).map(p => `<span class="pchip lost" title="Отмечен, но в записи его голос не нашёлся">${esc(p)} · не найден</span>`).join("")
     : roles ? it.people.map(p => can
       ? `<span class="pchip">${esc(p)}<button data-rm="${esc(p)}" title="Убрать">✕</button></span>`
       : `<span class="pchip fixed">${esc(p)}</span>`).join("")
@@ -594,7 +606,9 @@ function renderRecJob() {
     const l = live[it.id], name = l && l.stages[l.index];
     html = name ? `${esc(name)}… ${Math.round(Math.min(l.frac, 1) * 100)}%` : "Распознаётся…";
   } else if (it && it.state === "done") {
+    const lost = lostOf(it);
     html = `<span class="badge b-done">Готово</span>`
+      + (lost.length ? `<span class="pchip lost" title="Отмечены, но в записи их голос не нашёлся">Не найдены: ${esc(lost.join(", "))}</span>` : "")
       + (it.page ? `<button class="small" data-rj="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>`
         : `<button class="small" disabled title="Распознана без спикеров">Правки</button>`)
       + `<button class="small" data-rj="text">Текст</button><button class="small" data-rj="folder">Папка</button>`;
@@ -864,15 +878,52 @@ $("chModels").onclick = async () => { const s = await api.choose_dir("models"); 
 $("chRec").onclick = async () => { const s = await api.choose_dir("recordings"); if (s.error) toast(s.error); loadSettings(); };
 $("openModels").onclick = async () => toast(await api.open_dir("models"));
 $("openRec").onclick = async () => toast(await api.open_dir("recordings"));
+// ---------------------------------------------------------------- «Люди» в настройках
+// имя меняется прямо в строке (✎ или двойной щелчок), как у записи в очереди: в «Людях» и в очереди
+// сразу; если человек есть в готовых расшифровках – под строкой вопрос, менять ли и там
+let ren = null;   // {old, name, step: "edit"|"ask"|"busy", files, err}
+function nameCell(v) {
+  const tag = v.me ? `<span class="me-tag">вы</span>` : "";
+  if (ren && ren.old === v.name && ren.step === "edit")
+    return `<div class="pname"><input id="pRenIn" value="${esc(ren.name || v.name)}" maxlength="200" spellcheck="false" autocomplete="off">${tag}</div>`;
+  return `<div class="pname"><span class="t" title="Двойной щелчок – переименовать">${esc(v.name)}</span>${tag}<button class="ren" title="Переименовать">✎</button></div>`;
+}
+function renRow(v) {   // под строкой: ошибка или вопрос про готовые расшифровки
+  if (!ren || ren.old !== v.name) return "";
+  if (ren.step === "ask") return `<div class="rerr ask">«${esc(ren.old)}» есть в ${ren.files} ${plural(ren.files, "готовой расшифровке", "готовых расшифровках", "готовых расшифровках")}.
+      <button data-rq="all">Поменять и там</button><button data-rq="people">Только в «Людях»</button><button data-rq="cancel">Отмена</button></div>`;
+  return ren.err ? `<div class="rerr">${esc(ren.err)}</div>` : "";
+}
 function renderVoices() {
+  if (ren && ren.step === "edit" && document.activeElement && document.activeElement.id === "pRenIn") return;   // правят имя
   const me = voices.find(v => v.me);
-  const meRow = me
-    ? `<div class="srow"><div>${esc(me.name)}<span class="me-tag">вы</span></div><div class="mute small">образцов голоса: ${me.n}</div>
-        <div><button class="small" data-ren="${esc(me.name)}">Изменить имя</button>${me.n ? ` <button class="small danger" data-v="${esc(me.name)}" data-me="1">Удалить голос</button>` : ""}</div></div>`
-    : `<div class="srow"><div>Вы</div><div></div><div><button class="small" id="meEdit">Указать имя</button></div></div>`;
-  $("voices").innerHTML = meRow + voices.filter(v => !v.me).map(v => `<div class="srow"><div>${esc(v.name)}</div><div class="mute small">образцов голоса: ${v.n}</div><div><button class="small" data-ren="${esc(v.name)}">Изменить имя</button> <button class="small danger" data-v="${esc(v.name)}">Удалить</button></div></div>`).join("");
+  const row = v => `<div class="srow" data-person="${esc(v.name)}">${nameCell(v)}<div class="mute small">образцов голоса: ${v.n}</div>
+      <div>${v.me ? (v.n ? `<button class="small danger" data-v="${esc(v.name)}" data-me="1">Удалить голос</button>` : "")
+        : `<button class="small danger" data-v="${esc(v.name)}">Удалить</button>`}</div>${renRow(v)}</div>`;
+  $("voices").innerHTML = (me ? row(me) : `<div class="srow"><div>Вы</div><div></div><div><button class="small" id="meEdit">Указать имя</button></div></div>`)
+    + voices.filter(v => !v.me).map(row).join("");
   if ($("meEdit")) $("meEdit").onclick = () => askMe(false, "");
-  $("voices").querySelectorAll("[data-ren]").forEach(b => b.onclick = () => askRename(b.dataset.ren));
+  $("voices").querySelectorAll(".srow[data-person]").forEach(r => {
+    const name = r.dataset.person, start = () => {
+      if (ren && (ren.step === "busy" || ren.step === "ask")) return;   // идёт прежнее переименование
+      ren = {old: name, name, step: "edit"}; renderVoices(); const i = $("pRenIn"); i.focus(); i.select();
+    };
+    const t = r.querySelector(".pname .t"), b = r.querySelector(".pname .ren");
+    if (t) t.ondblclick = start;
+    if (b) b.onclick = start;
+    r.querySelectorAll("[data-rq]").forEach(x => x.onclick = () => {
+      if (x.dataset.rq === "cancel") { ren = null; renderVoices(); }
+      else if (ren && ren.step === "ask") renDo(x.dataset.rq === "all");
+    });
+  });
+  const inp = $("pRenIn");
+  if (inp) {
+    let done = false;
+    const finish = ok => { if (done) return; done = true; ok ? renNext(inp.value.trim()) : (ren = null, renderVoices()); };
+    inp.oninput = () => { ren.name = inp.value; };   // перерисовка списка не теряет набранное
+    inp.onkeydown = e => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
+    inp.onblur = () => finish(true);
+  }
   $("voices").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
     const name = b.dataset.v;
     if (!confirm(b.dataset.me ? `Удалить образцы вашего голоса? Имя останется, голос запишется заново.`
@@ -881,44 +932,33 @@ function renderVoices() {
     renderPool(); renderVoices(); refresh();
   });
 }
-// ---------------------------------------------------------------- переименовать человека из «Людей»
-// имя меняется в «Людях» и в очереди; если человек есть в готовых расшифровках – спросить, менять ли и там
-let ren = {old: "", name: ""};
-function askRename(old) {
-  ren = {old, name: ""};
-  $("renTitle").textContent = `Переименовать «${old}»`;
-  $("renStep1").hidden = false; $("renStep2").hidden = true;
-  $("renName").value = old; $("renErr").textContent = "";
-  $("renDlg").hidden = false; $("renName").focus(); $("renName").select();
+async function renNext(name) {
+  if (!ren) return;
+  if (!name || name === ren.old) { ren = null; renderVoices(); return; }
+  const mine = ren = {old: ren.old, name, step: "busy", err: ""};
+  renderVoices();
+  const u = await api.person_usage(mine.old);
+  if (ren !== mine) return;   // пока ждали – отменили
+  if (u.files) { ren = {...mine, step: "ask", files: u.files}; renderVoices(); } else renDo(false);
 }
-function renClose() { $("renDlg").hidden = true; }
-async function renNext() {
-  const name = $("renName").value.trim();
-  if (!name) { $("renErr").textContent = "Введите имя"; return; }
-  if (name === ren.old) { renClose(); return; }
-  ren.name = name;
-  $("renOk").disabled = true;
-  const u = await api.person_usage(ren.old);
-  $("renOk").disabled = false;
-  if (!u.files) { renDo(false); return; }
-  $("renAsk").innerHTML = `«${esc(ren.old)}» → «${esc(name)}». В «Людях» и в очереди имя поменяется сразу.<br>
-    «${esc(ren.old)}» есть в ${u.files} ${plural(u.files, "готовой расшифровке", "готовых расшифровках", "готовых расшифровках")}.`;
-  $("renAll").textContent = `Поменять и в готовых расшифровках (${u.files})`;
-  $("renStep1").hidden = true; $("renStep2").hidden = false;
+function renBack(err) {   // имя не подошло: снова в поле, причина под строкой
+  ren = {old: ren.old, name: ren.name, step: "edit", err}; renderVoices();
+  const i = $("pRenIn"); if (i) { i.focus(); i.select(); }
 }
 async function renDo(files, sure = false) {
-  const r = await api.rename_person(ren.old, ren.name, files, sure);
-  if (r.confirm) { if (confirm(r.confirm)) renDo(files, true); else { $("renStep1").hidden = false; $("renStep2").hidden = true; $("renErr").textContent = "Выберите другое имя"; } return; }
-  if (r.error && !r.people) { $("renStep1").hidden = false; $("renStep2").hidden = true; $("renErr").textContent = r.error; return; }
-  renClose();
+  const {old, name} = ren;
+  ren = {...ren, step: "busy"};   // второй щелчок по кнопке вопроса не шлёт переименование ещё раз
+  renderVoices();
+  const r = await api.rename_person(old, name, files, sure);
+  if (r.confirm) {
+    if (confirm(r.confirm)) return renDo(files, true);
+    return renBack("Выберите другое имя");
+  }
+  if (r.error && !r.people) return renBack(r.error);
+  ren = null;
   voices = r.people; renderPool(); renderVoices(); refresh();
   toast(r.error || (r.changed ? `Имя поменялось в ${r.changed} ${plural(r.changed, "расшифровке", "расшифровках", "расшифровках")}` : ""));
 }
-$("renOk").onclick = renNext;
-$("renCancel").onclick = $("renCancel2").onclick = renClose;
-$("renAll").onclick = () => renDo(true);
-$("renPeople").onclick = () => renDo(false);
-$("renName").onkeydown = e => { if (e.key === "Enter") renNext(); else if (e.key === "Escape") renClose(); };
 
 // ---------------------------------------------------------------- «Я»: имя пользователя
 let meFirst = false;

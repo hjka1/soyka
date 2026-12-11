@@ -120,6 +120,7 @@ nav .soon{font-size:10px;border:1px solid var(--line);border-radius:8px;padding:
 .pchip.found{border-color:var(--line);color:var(--fg);background:var(--panel2);padding-right:9px}
 .pchip{border:1px solid var(--acc);color:var(--acc);background:#16202a;border-radius:12px;padding:0 4px 0 9px;font-size:12px;display:inline-flex;align-items:center;gap:2px}
 .pchip.fixed{padding-right:9px}
+.pchip.lost{border-color:var(--line);border-style:dashed;color:var(--mute);background:none;padding-right:9px}
 .pchip button{background:none;border:none;color:inherit;padding:0 4px;font-size:12px;line-height:1.4}
 .pchip button:hover{color:var(--bad)}
 .newp{border:1px dashed var(--line);color:var(--mute);border-radius:12px;padding:0 9px;font-size:12px}
@@ -257,6 +258,14 @@ input.vert{writing-mode:vertical-lr;direction:rtl;width:22px;height:110px;accent
 .settings h2{font-size:15px;margin:0 0 10px;font-weight:600}
 .srow{display:grid;grid-template-columns:200px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
 .srow:last-child{border-bottom:none}
+.srow>.rerr{grid-column:1/-1;margin-top:0}
+.pname{display:flex;align-items:center;gap:4px;min-width:0}
+.pname .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pname .ren{opacity:0;background:none;border:none;color:var(--mute);padding:0 3px;font-size:13px}
+.srow:hover .pname .ren{opacity:1}
+.pname .ren:hover{color:var(--acc)}
+.pname input{flex:1;min-width:0;padding:1px 6px}
+.rerr.ask{color:var(--fg)}
 .mrow{grid-template-columns:200px 1fr 70px 170px}
 .mrow .size{text-align:right;font-variant-numeric:tabular-nums}
 .mrow .mbtn{display:flex;gap:6px;justify-content:flex-end}

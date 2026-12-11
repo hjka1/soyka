@@ -205,6 +205,17 @@ class Voices:
                              "me": self.voices[self.resolve(k)].me}
                     for k in [*self.voices, *self.alias] if self.resolve(k) in self.voices}
 
+    def people(self) -> list[str]:
+        """Кого ждать в расшифровке (окно пометит ненайденных): если пользователь добавлял участников
+        сам – все участники с именем и он сам (с микрофоном он в каждой записи); иначе пусто."""
+        with self.lock:
+            if not any(v.added for v in self._live()):
+                return []
+            out = [v.name for v in sorted(self._live(), key=lambda v: (not v.me, v.id)) if v.name]
+            if self.me and self.me.lower() not in {n.lower() for n in out}:
+                out.insert(0, self.me)
+            return list(dict.fromkeys(out))
+
     def count(self) -> int:
         """Сколько участников говорило (с пользователем)."""
         with self.lock:

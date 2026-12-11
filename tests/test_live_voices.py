@@ -64,6 +64,17 @@ def test_rename_merge_add_remove():
     assert t[str(anna)] == {"name": "Пётр", "user": True, "me": False} and v.count() == 1
 
 
+def test_people_for_queue_only_when_user_added_someone():
+    v = lv.Voices({"Анна": np.stack([A]), "Борис": np.stack([B])}, me="Миша")
+    v.assign(A2)  # Анна узнана сама: «Люди» не сужаются
+    assert v.people() == []
+    v.add("Вера")  # добавлена руками, ещё молчит
+    v.assign(C)  # «Спикер 1» без имени – не в списке
+    assert v.people() == ["Миша", "Анна", "Вера"]  # пользователь с микрофоном – в каждой записи
+    v.call_mode()
+    assert v.people() == ["Миша", "Анна", "Вера"]
+
+
 def test_hint_names_go_to_speaker_with_most_overlap():
     segs = [{"start": 0, "end": 10, "spk": 0}, {"start": 10, "end": 20, "spk": 1}, {"start": 20, "end": 30, "spk": 2}]
     hints = [(0.5, 9, "Анна", True), (9, 11, "Борис", False), (11, 19, "Борис", False), (21, 22, "Анна", True)]
