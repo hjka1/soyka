@@ -305,7 +305,7 @@ nav .rv-tab.dirty .nm::after{content:" •";color:var(--warn)}
 .rv-bar{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
 .rv-bar h2{font-size:15px;margin:0 8px 0 0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
 .rv-status{margin-left:auto;color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.rv-scroll{flex:1;overflow:auto;padding:4px 16px 24px}
+.rv-scroll{flex:1;overflow:auto;padding:0 16px 24px}
 .rv-ed{max-width:1200px;margin:0 auto}
 .rv-ed[hidden]{display:none}
 .ns{border-top:1px solid var(--line);padding:10px 0}

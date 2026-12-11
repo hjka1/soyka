@@ -1,12 +1,17 @@
 /* редактор расшифровки (review.js): вкладка «Правки» в окне и страница «– правки.html»; всё внутри .rv */
 .rv{--c0:#5cc8ff;--c1:#ffb454;--c2:#8be28b;--c3:#ff8fb3;--c4:#c7a3ff;--c5:#6ee7d8;--c6:#ffd86b;--c7:#ff9f6e;font-size:15px}
-.rv .rv-speakers{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 14px}
+.rv .rv-head{position:sticky;top:var(--rv-top,0);z-index:4;background:var(--bg);padding:10px 0 8px;margin-bottom:6px;border-bottom:1px solid var(--line)}
+.rv .rv-speakers{display:flex;gap:10px;flex-wrap:wrap}
 .rv .spk{display:flex;align-items:center;gap:8px;cursor:grab;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 10px}
 .rv .sw{width:18px;height:18px;border-radius:50%;color:#0b1016;font-size:11px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none}
-.rv .spk.over{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+.rv .spk.drop{border-color:var(--acc);box-shadow:0 0 0 2px var(--acc)}
+.rv .turn.drop{background:#1d3347;box-shadow:inset 0 0 0 2px var(--acc)}
+.rv.dragging,.rv.dragging *{cursor:grabbing!important;user-select:none}
+.rv .rv-ghost{position:fixed;z-index:50;pointer-events:none;background:var(--panel);color:var(--fg);border:1px solid;border-left-width:5px;border-radius:7px;padding:4px 10px;font-size:13px;white-space:nowrap;box-shadow:0 4px 14px #0008}
+.rv .rv-ghost.none{opacity:.7}
 .rv .spk input{background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:3px 6px;font:inherit;width:140px}
 .rv .spk small{color:var(--mute)}
-.rv .turn{display:grid;grid-template-columns:18px 72px 150px 110px 1fr auto;gap:8px;align-items:start;padding:7px 8px;border-left:3px solid transparent;border-bottom:1px solid var(--line)}
+.rv .turn{display:grid;grid-template-columns:18px 72px 150px 110px 1fr auto;gap:8px;align-items:start;padding:7px 8px;border-left:3px solid transparent;border-bottom:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 46px}
 .rv .turn.playing{background:#1a2230}
 .rv .turn.flag{background:#2a2212}
 .rv .turn.sel{background:#1c2a3c;box-shadow:inset 0 0 0 1px #2f4f73}
@@ -29,7 +34,7 @@
 .rv .rv-speakers .add{font-size:16px;padding:2px 12px}
 .rv .pick{margin:6px 0 0;opacity:.25;cursor:pointer}
 .rv .turn:hover .pick,.rv .pick:checked{opacity:1}
-.rv .rv-pickbar{position:sticky;top:0;z-index:3;display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#1c2a3c;border:1px solid #2f4f73;border-radius:8px;padding:6px 10px;margin:0 0 8px;font-size:13px}
+.rv .rv-pickbar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;background:#1c2a3c;border:1px solid #2f4f73;border-radius:8px;padding:6px 10px;margin:8px 0 0;font-size:13px}
 .rv .rv-pickbar[hidden]{display:none}
 .rv .rv-pickbar button{border-width:1px 1px 1px 4px;padding:2px 9px;font-size:13px}
 .rv .rv-pickbar button b{color:var(--mute);font-weight:600}

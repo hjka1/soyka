@@ -27,7 +27,7 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:3px;padding:0 
 <header>
   <h1 id="title"></h1>
   <div class="hint">Клик по времени: прослушать реплику. <kbd>Пробел</kbd> пауза. Имя человека правится в карточке сверху, говорящий у реплики: в списке.
-    Текст реплики правится как обычный текст. <kbd>Enter</kbd> разрезает реплику у курсора, <kbd>Backspace</kbd> в начале сливает с предыдущей, <kbd>Ctrl+Z</kbd> отменяет. Галочка слева выделяет реплики (<kbd>Shift</kbd> – подряд); говорящего выделенным – кнопкой в полосе сверху или цифрой <kbd>1</kbd>–<kbd>9</kbd>. ⇄ на карточке человека (или перетащить карточку на другую) – все его реплики другому. Контур интонации: список у реплики, исправленный подсвечен.</div>
+    Текст реплики правится как обычный текст. <kbd>Enter</kbd> разрезает реплику у курсора, <kbd>Backspace</kbd> в начале сливает с предыдущей, <kbd>Ctrl+Z</kbd> отменяет. Галочка слева выделяет реплики (<kbd>Shift</kbd> – подряд); говорящего выделенным – кнопкой в полосе сверху или цифрой <kbd>1</kbd>–<kbd>9</kbd>. ⇄ на карточке человека или перетащить карточку на другую – все его реплики другому; карточку на реплику – реплика (или выделенные) к этому человеку. Контур интонации: список у реплики, исправленный подсвечен.</div>
   <div class="bar">
     <button class="primary" id="save">Сохранить .review.json</button>
     <button id="savetxt">Скачать .speakers.txt</button>
@@ -57,6 +57,9 @@ const ed = SaysoReview.create(document.getElementById("editor"), EMBEDDED, {
   onTime(cb){ au.addEventListener("timeupdate", () => cb(au.currentTime)); },
   status: setStatus,
 });
+// карточки людей закреплены под шапкой, она тоже закреплена
+const head = document.querySelector("header"), editor = document.getElementById("editor");
+new ResizeObserver(() => editor.style.setProperty("--rv-top", head.offsetHeight + "px")).observe(head);
 au.addEventListener("timeupdate", () => { if (stopAt != null && au.currentTime >= stopAt) { au.pause(); stopAt = null; } });
 au.addEventListener("error", () => setStatus("Запись рядом не найдена или формат не играет: нажми \"Выбрать запись\""));
 document.addEventListener("keydown", e => {

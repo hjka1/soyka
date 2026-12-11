@@ -1026,7 +1026,7 @@ function draftOp(id, body) {   // запись и удаление чернов�
   rvDraftChain = rvDraftChain.then(() => api.review_draft(id, body)).then(err => { if (err) toast(err); }, () => {});
   return rvDraftChain;
 }
-const rvDirty = r => r.ed.edits > 0 && r.ed.edits !== r.savedEdits;
+const rvDirty = r => !!r.ed && r.ed.edits > 0 && r.ed.edits !== r.savedEdits;
 async function openReview(it) {
   if (rvs.has(it.id)) return showReview(it.id);
   const r = await api.review_open(it.id);
