@@ -55,6 +55,7 @@ window.SaysoReview = (() => {
 
   function create(root, base, host) {
     let data, edits = 0, cur = -1, undo = [], redo = [], rendering = false;
+    let picked = new Set(), anchor = -1, dragSpk = -1;   // выделенные реплики (номера), откуда тянут карточку
     root.classList.add("rv");
     root.innerHTML = `<div class="rv-banner"></div><div class="rv-speakers"></div><div class="rv-turns"></div>`;
     const banner = root.querySelector(".rv-banner"), spkBox = root.querySelector(".rv-speakers"), box = root.querySelector(".rv-turns");
@@ -85,6 +86,7 @@ window.SaysoReview = (() => {
       undo.push(before); if (undo.length > UNDO) undo.shift();
       redo = [];
       persist();
+      if (data.turns.length !== before.turns.length) { picked.clear(); anchor = -1; }   // номера сдвинулись
       if (only != null && data.turns.length === before.turns.length) { renderSpeakers(); keep ? keep() : renderRow(only); }
       else renderAll();
       if (after) setTimeout(after);   // курсор – после того, как браузер уберёт прежний абзац (он сбросил бы фокус)
@@ -93,6 +95,7 @@ window.SaysoReview = (() => {
       if (!from.length) return;
       to.push(snap());
       const s = from.pop();
+      if (s.turns.length !== data.turns.length) { picked.clear(); anchor = -1; }
       data.turns = s.turns; data.speakers = s.speakers;
       persist(); renderAll();
     }
@@ -122,6 +125,18 @@ window.SaysoReview = (() => {
         {...tr, words: b, start: b[0].s, contour: "?", contour_fix: null, slope: null, end_semi: null, semi: null, loud_z: null, pauses: 0, note: ""});
       return true;
     }
+    function setSpeaker(list, k) {   // говорящий k у реплик list -> поменялось ли что-то
+      let changed = false;
+      list.forEach(i => { if (data.turns[i] && data.turns[i].spk !== k) { upd(i, {spk: k}); changed = true; } });
+      return changed;
+    }
+    function mergeSpeakers(src, dst) {   // все реплики src – к dst, карточка src убирается
+      if (src === dst || !data.speakers[src] || !data.speakers[dst]) return false;
+      const to = k => { const x = k === src ? dst : k; return x > src ? x - 1 : x; };
+      data.turns.forEach((tr, i) => { if (to(tr.spk) !== tr.spk) upd(i, {spk: to(tr.spk)}); });
+      data.speakers.splice(src, 1);
+      return true;
+    }
     function mergeAt(i) {   // реплика i – к предыдущей (говорящий – от предыдущей)
       if (i <= 0 || i >= data.turns.length) return false;
       const a = data.turns[i - 1], b = data.turns[i];
@@ -138,8 +153,20 @@ window.SaysoReview = (() => {
       spkBox.innerHTML = "";
       data.speakers.forEach((s, k) => {
         const d = document.createElement("div"); d.className = "spk";
-        d.innerHTML = `<span class="sw" style="background:${color(k)}"></span><input>` +
+        d.innerHTML = `<span class="sw" draggable="true" style="background:${color(k)}" title="Перетащите на другого: все реплики – ему">${k < 9 ? k + 1 : ""}</span><input>` +
           `<small>${ts(total[k] || 0)}${s.f0 ? ", " + s.f0 + " Гц" : ""}</small>`;
+        const sw = d.querySelector(".sw");
+        // свой тип данных, не текст: промах мимо карточки не впишет цифру в поле
+        sw.ondragstart = e => { dragSpk = k; e.dataTransfer.setData("application/x-sayso-speaker", String(k)); e.dataTransfer.setDragImage(d, 10, 10); };
+        sw.ondragend = () => { dragSpk = -1; spkBox.querySelectorAll(".spk.over").forEach(x => x.classList.remove("over")); };
+        d.ondragover = e => { if (dragSpk >= 0 && dragSpk !== k) { e.preventDefault(); d.classList.add("over"); } };
+        d.ondragleave = () => d.classList.remove("over");
+        d.ondrop = e => {
+          e.preventDefault();
+          const src = dragSpk, from = data.speakers[src] && data.speakers[src].name, name = s.name;
+          dragSpk = -1;
+          change(() => mergeSpeakers(src, k), () => host.status(`Реплики «${from}» → «${name}», номера спикеров обновлены`));
+        };
         const inp = d.querySelector("input");
         inp.value = s.name;
         inp.addEventListener("change", () => {
@@ -160,11 +187,13 @@ window.SaysoReview = (() => {
       sel.add(new Option("+ новый человек", "new"));
       sel.value = tr.spk;
       sel.style.borderColor = color(tr.spk);
-      sel.onchange = () => change(() => {
-        if (sel.value === "new") { data.speakers.push({name: `Спикер ${data.speakers.length + 1}`, f0: null}); upd(i, {spk: data.speakers.length - 1}); }
-        else upd(i, {spk: +sel.value});
-        return true;
-      }, null, sel.value === "new" ? null : i);   // новый человек – во всех списках
+      sel.onchange = () => {   // у выделенной реплики – всем выделенным
+        const list = picked.has(i) ? [...picked] : [i];
+        change(() => {
+          if (sel.value === "new") data.speakers.push({name: `Спикер ${data.speakers.length + 1}`, f0: null});
+          return setSpeaker(list, sel.value === "new" ? data.speakers.length - 1 : +sel.value);
+        }, null, sel.value === "new" || list.length > 1 ? null : i);   // новый человек – во всех списках
+      };
       return sel;
     }
 
@@ -267,7 +296,15 @@ window.SaysoReview = (() => {
     }
     function rowEl(tr, i) {
       {
-        const row = document.createElement("div"); row.className = "turn" + (tr.note ? " flag" : "") + (i === cur ? " playing" : "");
+        const row = document.createElement("div");
+        row.className = "turn" + (tr.note ? " flag" : "") + (i === cur ? " playing" : "") + (picked.has(i) ? " sel" : "");
+        row.addEventListener("mousedown", e => {   // Shift/Ctrl-щелчок – выделение реплик, а не текста
+          if ((e.shiftKey || e.ctrlKey || e.metaKey) && !e.target.closest(".words, select, input")) e.preventDefault();
+        });
+        row.addEventListener("click", e => {   // щелчок по строке (не по тексту и кнопкам) – выделить
+          if (e.target.closest(".words, select, button, input")) return;
+          pick(i, e.shiftKey ? "range" : e.ctrlKey || e.metaKey ? "toggle" : "one");
+        });
         row.style.borderLeftColor = color(tr.spk); row.dataset.i = i;
         const t = document.createElement("button"); t.className = "tm"; t.textContent = ts(tr.start); t.onclick = () => play(i);
         row.appendChild(t);
@@ -293,6 +330,21 @@ window.SaysoReview = (() => {
     }
     function renderAll() { renderSpeakers(); renderTurns(); }
 
+    // ---------- выделение реплик: щелчок – одна, Ctrl – добавить, Shift – подряд; цифра – говорящий, Esc – снять
+    function pick(i, how) {
+      if (how === "range" && anchor >= 0) {
+        const [a, b] = anchor < i ? [anchor, i] : [i, anchor];
+        for (let k = a; k <= b; k++) picked.add(k);
+      } else if (how === "toggle") picked.has(i) ? picked.delete(i) : picked.add(i);
+      else picked = picked.size === 1 && picked.has(i) ? new Set() : new Set([i]);
+      if (how !== "range" || anchor < 0) anchor = i;
+      showPicked();
+    }
+    function showPicked() {
+      box.querySelectorAll(".turn").forEach(r => r.classList.toggle("sel", picked.has(+r.dataset.i)));
+      if (picked.size > 1) host.status(`Выделено реплик: ${picked.size}. Цифра 1–9 – говорящий`);
+    }
+
     // ---------- звук
     function mark(i) {   // подсветить реплику, которая звучит
       if (i === cur) return;
@@ -301,8 +353,9 @@ window.SaysoReview = (() => {
       const row = box.querySelector(`.turn[data-i="${i}"]`); if (row) row.classList.add("playing");
       return row;
     }
-    function play(i) {
+    function play(i) {   // и выделить её: послушал – цифра назначает говорящего
       const tr = data.turns[i];
+      picked = new Set([i]); anchor = i; showPicked();
       host.play(Math.max(0, tr.start - 0.1), tr.end + 0.15);
       const row = mark(i) || box.querySelector(`.turn[data-i="${i}"]`);
       if (row) row.scrollIntoView({block: "center", behavior: "smooth"});
@@ -317,7 +370,20 @@ window.SaysoReview = (() => {
 
     // ---------- отмена: Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z); в тексте, который ещё правят, – отмена набора
     function onKey(e) {
-      if (!(e.ctrlKey || e.metaKey) || !root.offsetParent) return;   // вкладка не видна – не её клавиши
+      if (!root.offsetParent) return;   // вкладка не видна – не её клавиши
+      const t0 = e.target, typing = t0.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(t0.tagName);
+      if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        const n = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+        if (n && e.key === n[2] && +n[2] <= data.speakers.length) {   // цифра (и NumLock включён) – говорящий выделенных
+          const list = [...picked].filter(i => i < data.turns.length);
+          if (!list.length) return;
+          e.preventDefault();
+          change(() => setSpeaker(list, +n[2] - 1), null, list.length === 1 ? list[0] : null);
+          return;
+        }
+        if (e.key === "Escape" && picked.size) { picked.clear(); showPicked(); return; }
+      }
+      if (!(e.ctrlKey || e.metaKey)) return;
       const back = e.code === "KeyZ" && !e.shiftKey, fwd = e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey);
       if (!back && !fwd) return;
       const t = e.target, el = t.closest && t.closest(".words");
@@ -354,7 +420,7 @@ window.SaysoReview = (() => {
       // для «Сохранить»: данные с отметкой времени и числом правок (текст в фокусе сначала дописывается)
       payload() { if (root.contains(document.activeElement)) document.activeElement.blur(); return {...clone(data), saved: new Date().toISOString(), edits}; },
       speakersTxt,
-      reset() { host.saveDraft(null); host.draft = null; edits = 0; cur = -1; load(); renderAll(); host.status(""); },
+      reset() { host.saveDraft(null); host.draft = null; edits = 0; cur = -1; picked.clear(); anchor = -1; load(); renderAll(); host.status(""); },
       keepDraft() { host.saveDraft({...data, edits, when: new Date().toLocaleString("ru")}); },   // черновик – как сейчас
       // тёзки: «другой человек» получает новое имя; saved – оно уже в файле правок (окно программы)
       rename(answers, saved = false) {
