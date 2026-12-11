@@ -1046,6 +1046,7 @@ async function openReview(it) {
 }
 function mountReview(x, r) {
   x.onTime = null;
+  if (x.ed) x.ed.destroy();   // правки применены – прежний редактор со своими клавишами не нужен
   x.ed = SaysoReview.create(x.el, r.data, {
     draft: r.draft,
     saveDraft: d => draftSoon(x, d),
@@ -1118,7 +1119,7 @@ function closeReview(id) {   // -> true, если закрыли
       else await flushDraft(x);
       if (rvs.get(id) !== x) return resolve(true);
       api.review_close(id);
-      rvs.delete(id); x.el.remove(); x.tab.remove();
+      rvs.delete(id); x.ed.destroy(); x.el.remove(); x.tab.remove();
       if (rv === x) {   // закрыли показанную: соседняя вкладка правок, иначе очередь
         rv = null;
         const next = [...rvs.values()].pop();

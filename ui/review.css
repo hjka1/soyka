@@ -12,10 +12,9 @@
 .rv .tm:hover{text-decoration:underline}
 .rv select{background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:3px 4px;font:inherit;font-size:13px;max-width:100%}
 .rv select.fixed{border-color:var(--warn)}
-.rv .words{line-height:1.7}
-.rv .w{padding:1px 2px;border-radius:3px;outline:none}
-.rv .w:hover{background:#262a32}
-.rv .w:focus{background:#0f1115;box-shadow:0 0 0 1px var(--acc)}
+.rv .words{line-height:1.7;padding:1px 4px;border-radius:4px;outline:none;white-space:pre-wrap;cursor:text}
+.rv .words:hover{background:#1f232a}
+.rv .words:focus{background:#0f1115;box-shadow:0 0 0 1px var(--acc)}
 .rv .w.unsure{text-decoration:underline dotted var(--warn)}
 .rv .meta{color:var(--mute);font-size:12px;margin-top:3px}
 .rv .ops{display:flex;gap:4px;opacity:.35}
