@@ -121,7 +121,7 @@ class Api:
         self._live_paused_queue = False  # очередь поставил на паузу текст на ходу – он её и продолжит
         self._downloading: str = ""  # какая модель сейчас скачивается из настроек
         self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
-        self._review: Review | None = None  # открытая вкладка «Правки»
+        self._reviews: dict[str, Review] = {}  # открытые вкладки «Правки»: id записи -> правки
         self._player = player.Player(self._path_of)
         if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
             self._use_default_model()
@@ -338,12 +338,13 @@ class Api:
                 return {"confirm": f"Голос «{new}» уже сохранён. Это ваш голос?"}
         bases = self._transcripts_with(old) if files else []
         pages = {str(b.path(PAGE)).casefold(): b for b in bases}
-        try:
-            open_ = self._review.result() if self._review else None
-        except (OSError, ValueError):  # записи открытых правок уже нет в очереди
-            open_ = None
-        if open_ and str(open_.path(PAGE)).casefold() in pages:
-            return {"error": f"Закройте правки «{open_.stem}»: в них старое имя"}
+        for r in list(self._reviews.values()):
+            try:
+                open_ = r.result()
+            except (OSError, ValueError):  # записи открытых правок уже нет в очереди
+                continue
+            if str(open_.path(PAGE)).casefold() in pages:
+                return {"error": f"Закройте правки «{open_.stem}»: в них старое имя"}
         lock = self._worker.files  # голоса читает распознавание и пишут правки
         if not lock.acquire(blocking=False):
             return {"error": "Имя меняется, когда очередь стоит и правки применены"}
@@ -485,7 +486,7 @@ class Api:
         return ""
 
     def rename(self, id: str, name: str) -> dict:
-        if self._review is not None and self._review.id == id:  # в правках – прежние имена файлов
+        if id in self._reviews:  # в правках – прежние имена файлов
             return {"error": "Закройте правки этой записи, потом переименуйте", "busy": False}
         try:
             return self._worker.rename(id, name)
@@ -540,7 +541,7 @@ class Api:
     # ---------------------------------------------------------------- вкладка «Правки»
     def review_open(self, id: str) -> dict:
         """Правки записи во вкладке: {"id", "title", "data" – расшифровка как на странице правок,
-        "draft" – несохранённые правки прошлого раза или None}. Вкладка одна: прежняя закрывается."""
+        "draft" – несохранённые правки прошлого раза или None}. Вкладок может быть несколько."""
         if not self._result(id, PAGE):
             return {"error": "Страницы правок нет: запись распознана без спикеров"}
         review = Review(self, id)
@@ -549,11 +550,15 @@ class Api:
             res = review.result()
         except (OSError, ValueError) as e:
             return {"error": f"Правки не открылись: {e}"}
-        self._review = review
+        self._reviews[id] = review
         return {"id": id, "title": f"{res.stem} · {res.tag}", "data": data, "draft": draft}
 
-    def review_close(self) -> None:
-        self._review = None
+    def review_close(self, id: str | None = None) -> None:
+        """Закрыть вкладку правок; без id – все (окно перезагрузилось)."""
+        if id is None:
+            self._reviews.clear()
+        else:
+            self._reviews.pop(id, None)
 
     def review_draft(self, id: str, body: str | None) -> str:
         r = self._review_of(id)
@@ -568,8 +573,7 @@ class Api:
         return (self._review_of(id) or Review(self, id)).namesakes(answers)
 
     def _review_of(self, id: str) -> Review | None:
-        r = self._review
-        return r if r is not None and r.id == id else None
+        return self._reviews.get(id)
 
     def result_lines(self, id: str) -> dict:
         """Готовый текст записи для диктофона: [{start, who, text}] из .speakers.txt (или .txt без спикеров).

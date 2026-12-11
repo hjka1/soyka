@@ -294,10 +294,11 @@ details summary{cursor:pointer;color:var(--mute);margin:4px 0 8px}
 .loading{color:var(--mute);font-size:12px}
 
 /* вкладка «Правки» */
-nav .rv-tab{display:flex;align-items:center;gap:6px;max-width:320px}
-nav .rv-tab[hidden]{display:none}
-nav .rv-tab #rvTabName{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-nav .rv-tab #rvTabName::before{content:"✎ ";color:var(--acc)}
+.rv-tabs{display:flex;height:100%;min-width:0;overflow:hidden}
+nav .rv-tab{display:flex;align-items:center;gap:6px;min-width:70px;max-width:220px;flex:0 1 auto}
+nav .rv-tab .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav .rv-tab .nm::before{content:"✎ ";color:var(--acc)}
+nav .rv-tab.dirty .nm::after{content:" •";color:var(--warn)}
 .rv-x{color:var(--mute);padding:0 2px;font-size:12px;border-radius:4px}
 .rv-x:hover{color:var(--bad)}
 .rv-col{flex:1;display:flex;flex-direction:column;min-width:0}
@@ -305,7 +306,8 @@ nav .rv-tab #rvTabName::before{content:"✎ ";color:var(--acc)}
 .rv-bar h2{font-size:15px;margin:0 8px 0 0;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:40%}
 .rv-status{margin-left:auto;color:var(--mute);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rv-scroll{flex:1;overflow:auto;padding:4px 16px 24px}
-#rvEditor{max-width:1200px;margin:0 auto}
+.rv-ed{max-width:1200px;margin:0 auto}
+.rv-ed[hidden]{display:none}
 .ns{border-top:1px solid var(--line);padding:10px 0}
 .ns .q{margin-bottom:8px}
 .ns .ch{display:flex;gap:8px;flex-wrap:wrap}

@@ -14,7 +14,7 @@
     <button data-tab="t-queue" class="on">Запись</button>
     <button data-tab="t-rec">Диктофон</button>
     <button data-tab="t-settings">Настройки</button>
-    <button data-tab="t-review" class="rv-tab" id="rvTab" hidden><span id="rvTabName"></span><span class="rv-x" id="rvClose" title="Закрыть правки">✕</span></button>
+    <div class="rv-tabs" id="rvTabs"></div>
   </nav>
   <div class="status-line" id="status"></div>
 </header>
@@ -187,7 +187,7 @@
       <button id="rvReset">Сбросить правки</button>
       <span class="rv-status" id="rvStatus"></span>
     </div>
-    <div class="rv-scroll"><div id="rvEditor"></div></div>
+    <div class="rv-scroll" id="rvEditors"></div>
     <div id="rvPlayerSlot"></div>
   </div>
 </div>

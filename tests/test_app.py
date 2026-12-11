@@ -34,7 +34,7 @@ def review(host, b: results.Result, id: str = "x") -> "app.Review":
 def api(tmp_path, monkeypatch):
     a = app.Api.__new__(app.Api)
     a._window, a._info = None, None
-    a._review = None
+    a._reviews = {}
     a._info_lock = app.threading.Lock()
     a._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
     a._worker = jobqueue.Worker(a._queue)
@@ -205,8 +205,10 @@ def test_review_save_drops_draft_and_refuses_a_replaced_transcript(tmp_path):
 
 def test_recording_with_open_review_is_not_renamed(api):
     a, tmp = api
-    a._review = app.Review(a, "x")
+    a._reviews = {"x": app.Review(a, "x")}
     assert "Закройте правки" in a.rename("x", "новое")["error"]
+    a.review_close("x")
+    assert a._reviews == {}
 
 
 def test_review_page_for_browser_has_editor_inside():
@@ -500,7 +502,7 @@ def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatc
 def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch):
     a, tmp = api
     import numpy as np
-    a._review = None
+    a._reviews = {}
     monkeypatch.setattr(app.places, "HOME", tmp)
     monkeypatch.setattr(app.places, "voices", lambda: tmp / "voices")
     rec = tmp / "rec"
@@ -528,9 +530,9 @@ def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch
     assert not b.path(results.SPEAKERS).exists()  # файлы не тронуты
     assert a.person_usage("Анна") == {"files": 1}
     np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))  # снова «Анна», чтобы поменять в файлах
-    a._review = review(app.Api.__new__(app.Api), b)
+    a._reviews = {"x": review(app.Api.__new__(app.Api), b)}
     assert "Закройте правки" in a.rename_person("Анна", "Аня", files=True)["error"]
-    a._review = None
+    a._reviews = {}
     draft = results.prepared(b.path(results.DRAFT))
     draft.write_text(app.json.dumps(data, ensure_ascii=False), encoding="utf-8")
     r = a.rename_person("Анна", "Аня", files=True)

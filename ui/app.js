@@ -69,7 +69,8 @@ async function loadPeople() { voices = await api.people(); renderPool(); renderV
 
 // ---------------------------------------------------------------- вкладки
 function showTab(id) {
-  document.querySelectorAll("nav button[data-tab]").forEach(x => x.classList.toggle("on", x.dataset.tab === id));
+  document.querySelectorAll("nav button[data-tab]").forEach(x => x.classList.toggle("on",
+    x.dataset.tab === id && (id !== "t-review" || (rv && x.dataset.rv === rv.id))));
   document.querySelectorAll(".tab").forEach(t => t.classList.toggle("on", t.id === id));
   // плеер один: в правках – под расшифровкой, иначе – под очередью
   const slot = id === "t-review" ? $("rvPlayerSlot") : $("qlist").parentNode;
@@ -78,10 +79,7 @@ function showTab(id) {
   if (id === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
   if (id === "t-queue") fitStatus();
 }
-document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = e => {
-  if (e.target.id === "rvClose") return;   // ✕ на вкладке правок – закрыть, а не открыть
-  showTab(b.dataset.tab);
-});
+document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 
 // ---------------------------------------------------------------- очередь
 const TODO = new Set(["queued", "paused"]);
@@ -330,7 +328,8 @@ audioEl.addEventListener("loadedmetadata", () => {
 });
 audioEl.addEventListener("timeupdate", () => {
   if (pl.stopAt != null && audioEl.currentTime >= pl.stopAt) { pl.stopAt = null; audioEl.pause(); }
-  if (rv && rv.onTime && pl.id === rv.id) rv.onTime(audioEl.currentTime);
+  const playing = rvs.get(pl.id);   // правки этой записи открыты – подсветить реплику
+  if (playing && playing.onTime) playing.onTime(audioEl.currentTime);
   if (pl.seeking) return;
   $("plSeek").value = audioEl.currentTime; $("plCur").textContent = ms(audioEl.currentTime);
 });
@@ -1017,90 +1016,118 @@ document.querySelectorAll(".hint").forEach(h => {
   h.onclick = () => showTip(h);
 });
 
-// ---------------------------------------------------------------- вкладка «Правки»
-// одна на окно: «Правки» у другой записи заменяют её (спросив про несохранённое); редактор – ui/review.js,
+// ---------------------------------------------------------------- вкладки «Правки»
+// по вкладке на запись, как в браузере: «Правки» у уже открытой – переход к ней; редактор – ui/review.js,
 // черновик – файлом у результата (Python), звук – общим плеером
-let rv = null;   // {id, ed, onTime, savedEdits}
-let rvDraftTimer = null, rvDraftBody, rvDraftChain = Promise.resolve();
+const rvs = new Map();   // id записи -> {id, ed, el, tab, title, status, onTime, savedEdits, draftTimer, draftBody}
+let rv = null;   // показанная сейчас
+let rvDraftChain = Promise.resolve();
 function draftOp(id, body) {   // запись и удаление черновика – строго по очереди: удалённый не вернётся
   rvDraftChain = rvDraftChain.then(() => api.review_draft(id, body)).then(err => { if (err) toast(err); }, () => {});
   return rvDraftChain;
 }
+const rvDirty = r => r.ed.edits > 0 && r.ed.edits !== r.savedEdits;
 async function openReview(it) {
-  if (rv && rv.id === it.id) return showTab("t-review");
-  if (rv && !await closeReview()) return;
+  if (rvs.has(it.id)) return showReview(it.id);
   const r = await api.review_open(it.id);
   if (r.error) return toast(r.error);
-  mountReview(it.id, r);
-  $("rvTab").hidden = false;
-  showTab("t-review");
+  if (rvs.has(it.id)) return showReview(it.id);   // пока открывалась, щёлкнули ещё раз
+  const x = {id: it.id, ed: null, el: document.createElement("div"), tab: document.createElement("button"),
+    title: r.title, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
+  x.el.className = "rv-ed";
+  $("rvEditors").appendChild(x.el);
+  x.tab.className = "rv-tab"; x.tab.dataset.tab = "t-review"; x.tab.dataset.rv = it.id; x.tab.title = r.title;
+  x.tab.innerHTML = `<span class="nm">${esc(r.title.split(" · ")[0])}</span><span class="rv-x" title="Закрыть правки">✕</span>`;
+  x.tab.onclick = e => e.target.classList.contains("rv-x") ? closeReview(it.id) : showReview(it.id);
+  $("rvTabs").appendChild(x.tab);
+  rvs.set(it.id, x);
+  mountReview(x, r);
+  showReview(it.id);
 }
-function mountReview(id, r) {
-  rv = {id, ed: null, onTime: null, savedEdits: -1};
-  $("rvTitle").textContent = $("rvTitle").title = r.title;
-  $("rvTabName").textContent = r.title.split(" · ")[0]; $("rvTab").title = r.title;
-  $("rvStatus").textContent = "";
-  rv.ed = SaysoReview.create($("rvEditor"), r.data, {
+function mountReview(x, r) {
+  x.onTime = null;
+  x.ed = SaysoReview.create(x.el, r.data, {
     draft: r.draft,
-    saveDraft: d => draftSoon(id, d),
-    play: (a, b) => playRange(id, a, b),
-    onTime: cb => { rv.onTime = cb; },
-    status: t => { $("rvStatus").textContent = $("rvStatus").title = t; },
+    saveDraft: d => draftSoon(x, d),
+    play: (a, b) => playRange(x.id, a, b),
+    onTime: cb => { x.onTime = cb; },
+    status: t => rvStatus(x, t),
   });
+  x.tab.classList.toggle("dirty", rvDirty(x));
 }
-function draftSoon(id, d) {   // правки идут подряд: файл – не чаще раза в полсекунды; null – сразу
-  clearTimeout(rvDraftTimer);
-  rvDraftBody = {id, body: d ? JSON.stringify(d) : null};
-  if (!d) return flushDraft();
-  rvDraftTimer = setTimeout(flushDraft, 500);
+function rvStatus(x, t) {
+  x.status = t;
+  x.tab.classList.toggle("dirty", rvDirty(x));
+  if (rv === x) $("rvStatus").textContent = $("rvStatus").title = t;
 }
-function flushDraft() {
-  clearTimeout(rvDraftTimer);
-  const x = rvDraftBody; rvDraftBody = undefined;
-  return x ? draftOp(x.id, x.body) : rvDraftChain;
+function showReview(id) {
+  rv = rvs.get(id);
+  for (const x of rvs.values()) x.el.hidden = x !== rv;
+  $("rvTitle").textContent = $("rvTitle").title = rv.title;
+  $("rvStatus").textContent = $("rvStatus").title = rv.status;
+  showTab("t-review");
+  rv.tab.scrollIntoView({inline: "nearest"});
 }
-async function saveReview() {
-  if (!rv) return;
-  const me = rv, out = me.ed.payload(), n = me.ed.edits;
-  await flushDraft();
-  const r = await api.review_save(me.id, "review", JSON.stringify(out, null, 1));
-  $("rvStatus").textContent = r.text;
-  if (!r.ok) return false;
-  me.savedEdits = n;
-  if (me.ed.edits !== n) me.ed.keepDraft();   // правили, пока сохранялось: черновик (прежний убран) – заново
+function draftSoon(x, d) {   // правки идут подряд: файл – не чаще раза в полсекунды; null – сразу
+  clearTimeout(x.draftTimer);
+  x.draftBody = d ? JSON.stringify(d) : null;
+  if (!d) return flushDraft(x);
+  x.draftTimer = setTimeout(() => flushDraft(x), 500);
+}
+function flushDraft(x) {
+  clearTimeout(x.draftTimer);
+  const body = x.draftBody; x.draftBody = undefined;
+  return body === undefined ? rvDraftChain : draftOp(x.id, body);
+}
+async function saveReview(x = rv) {
+  if (!x) return false;
+  const out = x.ed.payload(), n = x.ed.edits;
+  await flushDraft(x);
+  const r = await api.review_save(x.id, "review", JSON.stringify(out, null, 1));
+  if (!r.ok) { rvStatus(x, r.text); return false; }
+  x.savedEdits = n;
+  rvStatus(x, r.text);
+  if (x.ed.edits !== n) x.ed.keepDraft();   // правили, пока сохранялось: черновик (прежний убран) – заново
   return true;
 }
 async function reviewEvent(e) {
-  if (!rv || e.id !== rv.id) {   // правки этой записи уже закрыты: вопрос и итог – всё равно
-    if (e.askNamesakes) askNamesakes(e.askNamesakes, e.id);
-    else if (e.done != null) toast(e.text);
+  const x = rvs.get(e.id);
+  if (e.askNamesakes) askNamesakes(e.askNamesakes, e.id);
+  if (!x) {   // правки этой записи уже закрыты: итог – всплывающим сообщением
+    if (!e.askNamesakes && e.done != null) toast(e.text);
     return;
   }
-  if (e.askNamesakes) askNamesakes(e.askNamesakes, e.id);
-  if (e.text) $("rvStatus").textContent = $("rvStatus").title = e.text;
-  if (e.done && rv.ed.edits === rv.savedEdits) {   // правки применены, после сохранения не правили: расшифровка – заново
-    const r = await api.review_open(rv.id);
-    if (r.error) return;
-    mountReview(rv.id, r);
-    $("rvStatus").textContent = e.text;
+  if (e.text) rvStatus(x, e.text);
+  if (e.done && x.ed.edits === x.savedEdits) {   // правки применены, после сохранения не правили: расшифровка – заново
+    const r = await api.review_open(x.id);
+    if (r.error || rvs.get(x.id) !== x) return;
+    mountReview(x, r);
+    rvStatus(x, e.text);
   }
 }
 let rvCloseAnswer = null;
-function closeReview() {   // -> true, если закрыли
+function closeReview(id) {   // -> true, если закрыли
   return new Promise(resolve => {
-    if (!rv) return resolve(true);
+    const x = rvs.get(id);
+    if (!x) return resolve(true);
     const done = async how => {
-      $("rvCloseDlg").hidden = true;
+      $("rvCloseDlg").hidden = true; rvCloseAnswer = null;
       if (how === "cancel") return resolve(false);
-      if (how === "save" && !await saveReview()) return resolve(false);
-      if (how === "drop") { rvDraftBody = undefined; clearTimeout(rvDraftTimer); await draftOp(rv.id, null); }
-      else await flushDraft();
-      api.review_close(); rv = null;
-      $("rvEditor").innerHTML = ""; $("rvTab").hidden = true;
-      if ($("t-review").classList.contains("on")) showTab("t-queue");
+      if (how === "save" && !await saveReview(x)) return resolve(false);
+      if (how === "drop") { x.draftBody = undefined; clearTimeout(x.draftTimer); await draftOp(id, null); }
+      else await flushDraft(x);
+      if (rvs.get(id) !== x) return resolve(true);
+      api.review_close(id);
+      rvs.delete(id); x.el.remove(); x.tab.remove();
+      if (rv === x) {   // закрыли показанную: соседняя вкладка правок, иначе очередь
+        rv = null;
+        const next = [...rvs.values()].pop();
+        if ($("t-review").classList.contains("on")) next ? showReview(next.id) : showTab("t-queue");
+      }
       resolve(true);
     };
-    if (rv.ed.edits === 0 || rv.ed.edits === rv.savedEdits) return done("keep");
+    if (!rvDirty(x)) return done("keep");
+    if (rv !== x) showReview(id);   // спрашивают про эту – её и видно
     rvCloseAnswer = done;
     $("rvCloseDlg").hidden = false;
   });
@@ -1108,9 +1135,8 @@ function closeReview() {   // -> true, если закрыли
 $("rvCloseSave").onclick = () => rvCloseAnswer && rvCloseAnswer("save");
 $("rvCloseDrop").onclick = () => rvCloseAnswer && rvCloseAnswer("drop");
 $("rvCloseCancel").onclick = () => rvCloseAnswer && rvCloseAnswer("cancel");
-$("rvClose").onclick = e => { e.stopPropagation(); closeReview(); };
-$("rvSave").onclick = saveReview;
-$("rvSaveTxt").onclick = async () => { if (rv) $("rvStatus").textContent = (await api.review_save(rv.id, "speakers", rv.ed.speakersTxt())).text; };
+$("rvSave").onclick = () => saveReview();
+$("rvSaveTxt").onclick = async () => { const x = rv; if (x) rvStatus(x, (await api.review_save(x.id, "speakers", x.ed.speakersTxt())).text); };
 $("rvReset").onclick = () => { if (rv && confirm("Убрать все правки и вернуть расшифровку как была?")) rv.ed.reset(); };
 
 // голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
@@ -1150,8 +1176,7 @@ $("nsOk").onclick = async () => {
   const r = await api.review_namesakes(nsId, answers);
   if (!r.ok) { err.textContent = r.text; return; }
   $("nsDlg").hidden = true;
-  if (rv && rv.id === nsId) {
-    rv.ed.rename(answers, true);   // имена уже в файле правок
-    $("rvStatus").textContent = r.text;
-  } else toast(r.text);
+  const x = rvs.get(nsId);
+  if (x) { x.ed.rename(answers, true); rvStatus(x, r.text); }   // имена уже в файле правок
+  else toast(r.text);
 };
