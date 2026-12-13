@@ -349,6 +349,7 @@ $("plClose").onclick = closePlayer;
 document.addEventListener("keydown", e => {   // пробел – пауза, если не печатают в поле
   if (e.code !== "Space" || !pl.id || e.repeat || !($("t-queue").classList.contains("on") || $("t-review").classList.contains("on"))) return;
   const t = e.target, tag = t.tagName;
+  if (t.closest && t.closest(".rv-find")) return;   // окно «Найти и заменить»: пробел – его галочкам и кнопкам
   if (t.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && t.type !== "range" && t.type !== "checkbox")) return;
   e.preventDefault();   // и не нажимать кнопку в фокусе
   togglePlay();
@@ -1138,6 +1139,7 @@ $("rvCloseDrop").onclick = () => rvCloseAnswer && rvCloseAnswer("drop");
 $("rvCloseCancel").onclick = () => rvCloseAnswer && rvCloseAnswer("cancel");
 $("rvSave").onclick = () => saveReview();
 $("rvSaveTxt").onclick = async () => { const x = rv; if (x) rvStatus(x, (await api.review_save(x.id, "speakers", x.ed.speakersTxt())).text); };
+$("rvFind").onclick = () => { if (rv) rv.ed.find("replace"); };
 $("rvReset").onclick = () => { if (rv && confirm("Убрать все правки и вернуть расшифровку как была?")) rv.ed.reset(); };
 
 // голос под именем не похож на сохранённый: тот же человек или другой с тем же именем

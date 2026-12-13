@@ -27,12 +27,13 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:3px;padding:0 
 <header>
   <h1 id="title"></h1>
   <div class="hint">Клик по времени: прослушать реплику. <kbd>Пробел</kbd> пауза. Имя человека правится в карточке сверху, говорящий у реплики: в списке.
-    Текст реплики правится как обычный текст. <kbd>Enter</kbd> разрезает реплику у курсора, <kbd>Backspace</kbd> в начале сливает с предыдущей, <kbd>Ctrl+Z</kbd> отменяет. Галочка слева выделяет реплики (<kbd>Shift</kbd> – подряд); говорящего выделенным – кнопкой в полосе сверху или цифрой <kbd>1</kbd>–<kbd>9</kbd>. ⇄ на карточке человека или перетащить карточку на другую – все его реплики другому; карточку на реплику – реплика (или выделенные) к этому человеку. Контур интонации: список у реплики, исправленный подсвечен.</div>
+    Текст реплики правится как обычный текст. <kbd>Enter</kbd> разрезает реплику у курсора, <kbd>Backspace</kbd> в начале сливает с предыдущей, <kbd>Ctrl+Z</kbd> отменяет. Галочка слева выделяет реплики (<kbd>Shift</kbd> – подряд); говорящего выделенным – кнопкой в полосе сверху или цифрой <kbd>1</kbd>–<kbd>9</kbd>. ⇄ на карточке человека или перетащить карточку на другую – все его реплики другому; карточку на реплику – реплика (или выделенные) к этому человеку. <kbd>Ctrl+F</kbd> / <kbd>Ctrl+H</kbd> – найти и заменить. Контур интонации: список у реплики, исправленный подсвечен.</div>
   <div class="bar">
     <button class="primary" id="save">Сохранить .review.json</button>
     <button id="savetxt">Скачать .speakers.txt</button>
     <button id="pick">Выбрать запись</button>
     <input type="file" id="filepick" accept="audio/*,video/*">
+    <button id="find" title="Найти и заменить (Ctrl+F, Ctrl+H)">Найти…</button>
     <button id="reset">Сбросить правки</button>
     <span class="status" id="status"></span>
   </div>
@@ -86,6 +87,7 @@ document.getElementById("save").onclick = async () => {
     setStatus(`сохранено ${new Date().toLocaleTimeString("ru")}, правок ${ed.edits}. Дальше: перетащи .review.json на apply_review.bat`);
 };
 document.getElementById("savetxt").onclick = () => saveFile(ed.stem() + ".speakers.txt", ed.speakersTxt(), "text/plain");
+document.getElementById("find").onclick = () => ed.find("replace");
 document.getElementById("reset").onclick = () => { if (confirm("Убрать все правки и вернуть исходную расшифровку?")) ed.reset(); };
 document.getElementById("pick").onclick = () => document.getElementById("filepick").click();
 document.getElementById("filepick").onchange = e => { const f = e.target.files[0]; if (f) { au.src = URL.createObjectURL(f); setStatus("Запись: " + f.name); } };

@@ -39,3 +39,24 @@
 .rv .rv-pickbar button{border-width:1px 1px 1px 4px;padding:2px 9px;font-size:13px}
 .rv .rv-pickbar button b{color:var(--mute);font-weight:600}
 .rv .rv-pickbar .off{margin-left:auto;border-left-width:1px}
+/* окно «Найти и заменить» (Ctrl+F / Ctrl+H): поверх правок, не мешает править текст, тянется за заголовок */
+.rv .rv-find{position:fixed;top:96px;right:28px;z-index:40;width:440px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #000b;font-size:13px}
+.rv .rv-find[hidden]{display:none}
+.rv .rv-find .hd{display:flex;align-items:center;justify-content:space-between;padding:7px 8px 7px 14px;border-bottom:1px solid var(--line);cursor:move;user-select:none}
+.rv .rv-find .hd .x{background:none;border:none;color:var(--mute);padding:2px 8px}
+.rv .rv-find .hd .x:hover{color:var(--fg)}
+.rv .rv-find .tabs{display:flex;gap:4px;padding:10px 14px 0;border-bottom:1px solid var(--line)}
+.rv .rv-find .tabs button{border-radius:6px 6px 0 0;border-bottom:none;padding:4px 14px;font-size:13px;background:none;color:var(--mute)}
+.rv .rv-find .tabs button.on{background:#0f1115;color:var(--fg);border-color:var(--line)}
+.rv .rv-find .body{padding:12px 14px 4px;display:flex;flex-direction:column;gap:8px}
+.rv .rv-find .body>label{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:8px}
+.rv .rv-find input.q,.rv .rv-find input.r{background:#0f1115;color:var(--fg);border:1px solid var(--line);border-radius:5px;padding:5px 8px;font:inherit;font-size:14px}
+.rv .rv-find input.q:focus,.rv .rv-find input.r:focus{outline:none;border-color:var(--acc)}
+.rv .rv-find .opts{display:flex;gap:18px;color:var(--fg)}
+.rv .rv-find .opts label{display:flex;align-items:center;gap:6px;cursor:pointer}
+.rv .rv-find .msg{min-height:18px;color:var(--mute)}
+.rv .rv-find .btns{display:flex;gap:6px;justify-content:flex-end;padding:8px 14px 12px}
+.rv .rv-find .btns button{padding:5px 12px;font-size:13px}
+.rv .rv-find:not(.replace) .rp{display:none}
+.rv .words::highlight(rv-find){background-color:#5e4f1c;color:var(--fg)}
+.rv .words::highlight(rv-find-cur){background-color:#ffb454;color:#111}

@@ -53,6 +53,11 @@ window.SaysoReview = (() => {
     return out;
   }
 
+  const HIST = {q: [], r: []};   // последние запросы окна «Найти и заменить», пока программа открыта
+  let findSeq = 0, hlOwner = null;   // подсветка одна на окно: чья она сейчас
+  const HL = typeof Highlight === "function" && window.CSS && CSS.highlights;   // подсветка без правки текста
+  const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
   function create(root, base, host) {
     let data, edits = 0, cur = -1, undo = [], redo = [], rendering = false;
     let picked = new Set(), anchor = -1, drag = null;   // выделенные реплики (номера); карточка, которую тянут
@@ -65,6 +70,7 @@ window.SaysoReview = (() => {
       if (!root.offsetParent) return;
       const sc = scroller(), el = sc === document.scrollingElement ? document.documentElement : sc;
       el.style.scrollPaddingTop = (parseFloat(getComputedStyle(head).top) || 0) + head.offsetHeight + 8 + "px";
+      if (findShown()) paint();   // вкладку снова видно: подсветка общая на окно – вернуть свою
     });
     padObs.observe(head);
 
@@ -374,18 +380,22 @@ window.SaysoReview = (() => {
     function viewTop(sc) {   // верх видимой части списка: под закреплёнными карточками
       return Math.max(sc === document.scrollingElement ? 0 : sc.getBoundingClientRect().top, head.getBoundingClientRect().bottom);
     }
+    function topRow(top) {   // первая видимая строка (под закреплёнными карточками)
+      for (const el of document.elementsFromPoint(box.getBoundingClientRect().left + 40, top + 2)) {   // окно поиска может быть сверху
+        const row = el.closest(".turn");
+        if (row && box.contains(row)) return row;
+      }
+      return null;
+    }
     function renderTurns() {
       // строки за экраном браузер не раскладывает (высота – примерная): после перерисовки – та же реплика на том же месте
       const sc = root.offsetParent && scroller(), top = sc ? viewTop(sc) : 0;
-      let pin = null, off = 0;
-      if (sc) {
-        const x = box.getBoundingClientRect().left + 40, el = document.elementFromPoint(x, top + 2), row = el && el.closest(".turn");
-        if (row && box.contains(row)) { pin = row; off = row.getBoundingClientRect().top - top; }
-      }
+      const pin = sc && topRow(top), off = pin ? pin.getBoundingClientRect().top - top : 0;
       rendering = true;
       box.innerHTML = "";
       rendering = false;
       data.turns.forEach((tr, i) => box.appendChild(rowEl(tr, i)));
+      findSoon();
       if (!pin) return;
       let i = data.turns.indexOf(pin._tr);   // эту реплику могли удалить или слить – тогда соседняя
       if (i < 0) i = Math.min(+pin.dataset.i, data.turns.length - 1);
@@ -398,6 +408,7 @@ window.SaysoReview = (() => {
       rendering = true;
       old.replaceWith(rowEl(data.turns[i], i));
       rendering = false;
+      findSoon();
     }
     function rowEl(tr, i) {
       {
@@ -506,6 +517,198 @@ window.SaysoReview = (() => {
       if (i >= 0) mark(i);
     });
 
+    // ---------- найти и заменить (Ctrl+F / Ctrl+H): окно как в Word, текст за ним правится
+    let find = null;   // {el, q, r, wd, cs, msg, list: [{i, a, b}], cur, at: {i, a}, soon}
+    const findShown = () => !!(find && !find.el.hidden);
+    function findBuild() {
+      const id = "rv-fh-" + ++findSeq, el = document.createElement("div");
+      el.className = "rv-find"; el.hidden = true;
+      el.innerHTML = `<div class="hd"><b>Найти и заменить</b><button class="x" title="Закрыть (Esc)">✕</button></div>
+        <div class="tabs"><button data-t="find">Найти</button><button data-t="replace">Заменить</button></div>
+        <div class="body">
+          <label>Найти:<input class="q" list="${id}q" spellcheck="false" autocomplete="off"></label>
+          <label class="rp">Заменить на:<input class="r" list="${id}r" spellcheck="false" autocomplete="off"></label>
+          <div class="opts"><label><input type="checkbox" class="wd" checked> Слово целиком</label>
+            <label><input type="checkbox" class="cs"> Учитывать регистр</label></div>
+          <div class="msg"></div>
+        </div>
+        <div class="btns"><button class="rp one">Заменить</button><button class="rp all">Заменить все</button>
+          <button class="next primary">Найти далее</button><button class="close">Закрыть</button></div>
+        <datalist id="${id}q"></datalist><datalist id="${id}r"></datalist>`;
+      root.appendChild(el);
+      const $ = c => el.querySelector(c);
+      const f = {el, q: $(".q"), r: $(".r"), wd: $(".wd"), cs: $(".cs"), msg: $(".msg"), list: [], cur: -1, at: null, soon: 0, from: -1,
+        dq: el.querySelector(`#${id}q`), dr: el.querySelector(`#${id}r`)};
+      const reset = () => { f.cur = -1; f.at = null; findRun(); };
+      f.q.oninput = reset; f.wd.onchange = reset; f.cs.onchange = reset;
+      el.querySelectorAll(".tabs button").forEach(b => b.onclick = () => findTab(b.dataset.t));
+      $(".x").onclick = findClose; $(".close").onclick = findClose;
+      $(".next").onclick = () => findNext(1);
+      $(".one").onclick = replaceOne;
+      $(".all").onclick = replaceAll;
+      el.addEventListener("keydown", e => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); findClose(); }
+        else if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.type !== "checkbox") {
+          e.preventDefault(); e.stopPropagation(); findNext(e.shiftKey ? -1 : 1);
+        }
+      });
+      el.addEventListener("focusin", () => findRun());   // текст могли поправить, другая вкладка – забрать подсветку
+      $(".hd").onmousedown = e => {   // окно – за заголовок, куда удобно
+        if (e.button || e.target.closest("button")) return;
+        e.preventDefault();
+        const r = el.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
+        const move = m => {
+          el.style.left = Math.max(0, Math.min(innerWidth - r.width, m.clientX - dx)) + "px";
+          el.style.top = Math.max(0, Math.min(innerHeight - 40, m.clientY - dy)) + "px";
+          el.style.right = "auto";
+        };
+        const up = () => { document.removeEventListener("mousemove", move); document.removeEventListener("mouseup", up); };
+        document.addEventListener("mousemove", move); document.addEventListener("mouseup", up);
+      };
+      return f;
+    }
+    function findOpen(tab) {
+      if (!find) find = findBuild();
+      const sel = getSelection(), inText = sel.rangeCount && box.contains(sel.anchorNode);
+      const picked = inText && !sel.isCollapsed ? norm(sel.toString()) : "";
+      if (picked && picked.length <= 60) find.q.value = picked;   // выделенное слово – в «Найти»
+      const row = inText && sel.anchorNode.parentElement.closest(".turn");
+      find.from = row ? +row.dataset.i : -1;   // «Найти далее» – с курсора, как в Word
+      find.cur = -1; find.at = null;
+      ["q", "r"].forEach(k => { find["d" + k].innerHTML = ""; HIST[k].forEach(v => find["d" + k].appendChild(new Option(v))); });
+      find.el.hidden = false;
+      findTab(tab);
+      const a = document.activeElement; if (a && a.select) a.select();
+      findRun();
+    }
+    function findTab(tab) {
+      find.el.classList.toggle("replace", tab === "replace");
+      find.el.querySelectorAll(".tabs button").forEach(b => b.classList.toggle("on", b.dataset.t === tab));
+      (tab === "replace" && find.q.value ? find.r : find.q).focus();
+    }
+    function findClose() {
+      if (!find) return;
+      find.el.hidden = true; find.cur = -1; find.at = null; find.list = [];
+      paint();
+    }
+    function remember(k, v) {
+      v = norm(v);
+      if (!v) return;
+      HIST[k] = [v, ...HIST[k].filter(x => x !== v)].slice(0, 10);
+    }
+    function findRe() {
+      const q = norm(find.q.value);
+      if (!q) return null;
+      const body = reEsc(q).replace(/ /g, "\\s+");
+      return new RegExp(find.wd.checked ? `(?<![\\p{L}\\p{N}_])${body}(?![\\p{L}\\p{N}_])` : body, "gu" + (find.cs.checked ? "" : "i"));
+    }
+    const rowText = i => box.children[i].querySelector(".words").textContent;
+    function findRun() {   // все совпадения заново (текст строк, как он виден)
+      if (!findShown()) return;
+      const re = findRe();
+      find.list = [];
+      if (re) for (let i = 0; i < box.children.length; i++)
+        for (const m of rowText(i).matchAll(re)) find.list.push({i, a: m.index, b: m.index + m[0].length});
+      find.cur = find.at ? find.list.findIndex(m => m.i === find.at.i && m.a === find.at.a) : -1;
+      if (find.cur < 0) find.at = null;
+      paint();
+      if (!find.q.value.trim()) say("");
+      else if (!find.list.length) say("Не найдено");
+      else if (find.cur < 0) say(`Найдено: ${find.list.length}`);
+      else say(`Найдено: ${find.cur + 1} из ${find.list.length}`);
+    }
+    function findSoon() {   // строки перерисовали: совпадения – после всех перерисовок разом
+      if (!findShown() || find.soon) return;
+      find.soon = requestAnimationFrame(() => { find.soon = 0; findRun(); });
+    }
+    const say = t => { find.msg.textContent = t; };
+    function rangeOf(m) {   // совпадение -> Range по текстовым узлам строки
+      const el = box.children[m.i] && box.children[m.i].querySelector(".words");
+      if (!el) return null;
+      const r = document.createRange(), walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+      let pos = 0, node, a = false;
+      while ((node = walk.nextNode())) {
+        const end = pos + node.length;
+        if (!a && m.a <= end) { r.setStart(node, m.a - pos); a = true; }
+        if (a && m.b <= end) { r.setEnd(node, m.b - pos); return r; }
+        pos = end;
+      }
+      return null;
+    }
+    function paint() {
+      if (!HL) return;
+      if (!findShown()) {   // закрыли: убрать свою подсветку, чужую не трогать
+        if (hlOwner === root) { CSS.highlights.delete("rv-find"); CSS.highlights.delete("rv-find-cur"); hlOwner = null; }
+        return;
+      }
+      if (!root.offsetParent) return;   // вкладку не видно – подсветку не забирать
+      hlOwner = root;
+      const all = new Highlight(), one = new Highlight();
+      find.list.forEach((m, k) => { const r = rangeOf(m); if (r) (k === find.cur ? one : all).add(r); });
+      CSS.highlights.set("rv-find", all); CSS.highlights.set("rv-find-cur", one);
+    }
+    function showMatch(k, note) {
+      const m = find.list[k];
+      find.cur = k; find.at = {i: m.i, a: m.a};
+      paint();
+      box.children[m.i].scrollIntoView({block: "center"});
+      say(`Найдено: ${k + 1} из ${find.list.length}` + (note ? ` · ${note}` : ""));
+    }
+    function findNext(dir) {
+      remember("q", find.q.value);
+      findRun();
+      const n = find.list.length;
+      if (!n) return;
+      let k, note = "";
+      if (find.cur >= 0) k = find.cur + dir;
+      else {   // с курсора в тексте, иначе – с первой видимой реплики
+        const row = find.from < 0 && root.offsetParent && topRow(viewTop(scroller()));
+        const from = find.from >= 0 ? find.from : row ? +row.dataset.i : 0;
+        find.from = -1;
+        k = dir > 0 ? find.list.findIndex(m => m.i >= from) : find.list.findLastIndex(m => m.i < from);
+        if (k < 0) k = dir > 0 ? n : -1;
+      }
+      if (k >= n) { k = 0; note = "дошли до конца, продолжили с начала"; }
+      if (k < 0) { k = n - 1; note = "дошли до начала, продолжили с конца"; }
+      showMatch(k, note);
+    }
+    function caseLike(found, rep) {   // «Эпл вотч» -> «Apple Watch», «Привет» -> «Здравствуйте»: заглавная – как у найденного
+      if (find.cs.checked || !rep || found[0] === found[0].toLowerCase() || rep[0] !== rep[0].toLowerCase()) return rep;
+      return rep[0].toUpperCase() + rep.slice(1);
+    }
+    function replaceOne() {
+      remember("q", find.q.value); remember("r", find.r.value);
+      findRun();
+      if (find.cur < 0) return findNext(1);   // как в Word: сначала показать, что заменят
+      const m = find.list[find.cur], t = rowText(m.i), rep = caseLike(t.slice(m.a, m.b), norm(find.r.value));
+      const n = data.turns.length;
+      change(() => setText(m.i, t.slice(0, m.a) + rep + t.slice(m.b)), null, m.i);
+      find.at = null; findRun();
+      const gone = data.turns.length < n;   // реплику стёрли целиком
+      const from = rep ? m.a + rep.length : Math.max(m.a - 1, 0);
+      let k = find.list.findIndex(x => gone ? x.i >= m.i : x.i > m.i || (x.i === m.i && x.a >= from));
+      if (!find.list.length) return say("Заменено. Больше не найдено");
+      showMatch(k < 0 ? 0 : k, k < 0 ? "заменено, дошли до конца, продолжили с начала" : "заменено");
+    }
+    function replaceAll() {
+      remember("q", find.q.value); remember("r", find.r.value);
+      const re = findRe();
+      if (!re) return;
+      const rep = norm(find.r.value);
+      let n = 0, turns = 0;
+      const texts = [...box.children].map((r, i) => rowText(i));
+      change(() => {   // с конца: стёртая целиком реплика не сдвинет номера ещё не заменённых
+        for (let i = texts.length - 1; i >= 0; i--) {
+          let c = 0;
+          const nt = texts[i].replace(re, f => { c++; return caseLike(f, rep); });
+          if (c && setText(i, nt)) { n += c; turns++; }
+        }
+        return n > 0;
+      });
+      find.cur = -1; find.at = null; findRun();
+      say(n ? `Заменено: ${n} в ${turns} ${turns % 10 === 1 && turns % 100 !== 11 ? "реплике" : "репликах"} (Ctrl+Z – вернуть)` : "Не найдено");
+    }
+
     // ---------- отмена: Ctrl+Z / Ctrl+Y (Ctrl+Shift+Z); в тексте, который ещё правят, – отмена набора
     function onKey(e) {
       if (!root.offsetParent) return;   // вкладка не видна – не её клавиши
@@ -526,6 +729,10 @@ window.SaysoReview = (() => {
         if (e.key === "Escape" && picked.size) { picked.clear(); showPicked(); return; }
       }
       if (!(e.ctrlKey || e.metaKey)) return;
+      if (!e.shiftKey && !e.altKey && (e.code === "KeyF" || e.code === "KeyH")) {   // найти / заменить
+        e.preventDefault();
+        return findOpen(e.code === "KeyH" ? "replace" : "find");
+      }
       const back = e.code === "KeyZ" && !e.shiftKey, fwd = e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey);
       if (!back && !fwd) return;
       const t = e.target, el = t.closest && t.closest(".words");
@@ -572,7 +779,8 @@ window.SaysoReview = (() => {
         if (!saved) persist();
         renderAll();
       },
-      destroy() { dragEnd(null, true); padObs.disconnect(); document.removeEventListener("keydown", onKey); root.innerHTML = ""; },
+      find: tab => findOpen(tab),   // окно «Найти и заменить»: "find" | "replace"
+      destroy() { dragEnd(null, true); findClose(); padObs.disconnect(); document.removeEventListener("keydown", onKey); root.innerHTML = ""; },
     };
   }
   return {create, align};
