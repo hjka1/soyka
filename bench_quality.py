@@ -55,10 +55,6 @@ def best_mapping(overlap: dict, auto_keys: list, truth_keys: list) -> dict:
     return m
 
 
-def label_of(tr: dict) -> str:
-    return tr.get("contour_fix") or tr.get("contour") or "?"
-
-
 def compare(auto: dict, truth: dict) -> dict:
     A, T = words_of(auto), words_of(truth)
     common = [k for k in T if k in A]
@@ -89,21 +85,6 @@ def compare(auto: dict, truth: dict) -> dict:
 
     truth_starts = {k for k in T if T[k]["first"]}
     auto_starts = {k for k in A if A[k]["first"]}
-    conf, n_fixed, n_cmp, n_ok = {}, 0, 0, 0
-    for tr in truth["turns"]:
-        if not tr["words"]:
-            continue
-        key = (round(tr["words"][0]["s"], 2), round(tr["words"][0]["e"], 2))
-        if tr.get("contour_fix"):
-            n_fixed += 1
-        if key not in A or not A[key]["first"]:
-            continue
-        al, tl = auto["turns"][A[key]["turn"]].get("contour", "?"), label_of(tr)
-        if al == "?" or tl == "?":
-            continue
-        n_cmp += 1
-        n_ok += al == tl
-        conf[(al, tl)] = conf.get((al, tl), 0) + 1
 
     p = auto.get("params", {})
     return {
@@ -115,7 +96,6 @@ def compare(auto: dict, truth: dict) -> dict:
         "n_named": len(named),
         "turns_truth": len(truth["turns"]), "turns_auto": len(auto["turns"]),
         "missed_splits": len(truth_starts - auto_starts), "extra_splits": len(auto_starts - truth_starts),
-        "contour_cmp": n_cmp, "contour_acc": (n_ok / n_cmp) if n_cmp else None, "contour_fixed": n_fixed, "conf": conf,
         "params": p,
     }
 
@@ -136,24 +116,14 @@ def report(m: dict, stem: str) -> str:
             f"| реплики: авто / по оператору | {m['turns_auto']} / {m['turns_truth']} | |",
             f"| пропущенные границы | {m['missed_splits']} | оператор разрезал реплику, автомат не заметил смену |",
             f"| лишние границы | {m['extra_splits']} | автомат разрезал там, где оператор склеил |",
-            f"| слова исправлены / удалены | {m['words_edited']} / {m['words_dropped']} | качество Whisper, не ролей |",
-            f"| контур совпал | {pct(m['contour_acc'])} из {m['contour_cmp']} | исправлено оператором: {m['contour_fixed']} |"]
+            f"| слова исправлены / удалены | {m['words_edited']} / {m['words_dropped']} | качество Whisper, не ролей |"]
     if p.get("audio_sec"):
         a = p["audio_sec"]
-        rows.append(f"| скорость | текст {p.get('text_sec', '?')} с, роли {p.get('diar_sec', '?')} с, интонация "
-                    f"{p.get('prosody_sec', '?')} с | на {a:.0f} с записи, RTF ролей "
+        rows.append(f"| скорость | текст {p.get('text_sec', '?')} с, роли {p.get('diar_sec', '?')} с | на {a:.0f} с записи, RTF ролей "
                     f"{(p.get('diar_sec') or 0) / a:.2f} |")
     rows += ["", "| человек (оператор) | кем назвал автомат | слов | найдено | имя верно |", "|---|---|---|---|---|"]
     for s in m["per_spk"]:
         rows.append(f"| {s['truth']} | {s['auto']} | {s['words']} | {pct(s['recall'])} | {'да' if s['name_ok'] else 'нет'} |")
-    if m["conf"]:
-        labels = ["подъём", "ровно", "падение"]
-        rows += ["", "Контуры, строки = автомат, столбцы = оператор:", "",
-                 "| авто \\ оператор | " + " | ".join(labels) + " |", "|---|" + "---|" * len(labels)]
-        for al in labels:
-            rows.append(f"| {al} | " + " | ".join(str(m["conf"].get((al, tl), 0)) for tl in labels) + " |")
-    if m["contour_fixed"] == 0:
-        rows += ["", "Оператор не правил контуры, совпадение 100% ничего не говорит о качестве интонации."]
     return "\n".join(rows) + "\n"
 
 
@@ -169,9 +139,7 @@ def sweep(truth: dict, media: Path, thresholds: list[float], clusters: list[int]
         t0 = time.time()
         segs = sp.diarize(samples, sr, threads, ncl, val if kind == "threshold" else 0.9)
         turns = sp.to_turns(sp.assign_words(words, segs))
-        for tr in turns:
-            tr.update(contour="?", final_slope=None, final_end=None, semi_mean=None, semi_range=None, loud_z=None, pauses=0)
-        m = compare(sp.export(turns, {}, [], "", ""), truth)
+        m = compare(sp.export(turns, [], "", ""), truth)
         line = (f"| {kind}={val} | {m['n_auto']} | {pct(m['word_acc'])} | {pct(m['time_err'])} | "
                 f"{m['missed_splits']} / {m['extra_splits']} | {time.time() - t0:.0f} |")
         print(line, flush=True)
@@ -180,7 +148,7 @@ def sweep(truth: dict, media: Path, thresholds: list[float], clusters: list[int]
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Метрики качества ролей и интонации против правок оператора")
+    ap = argparse.ArgumentParser(description="Метрики качества ролей против правок оператора")
     ap.add_argument("review", help="файл .review.json, сохранённый со страницы правок")
     ap.add_argument("--auto", help="файл .auto.json (по умолчанию ищется рядом)")
     ap.add_argument("--sweep", default="", help="пороги кластеризации через запятую, например 0.7,0.8,0.9,0.95")

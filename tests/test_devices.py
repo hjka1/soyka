@@ -83,7 +83,7 @@ def test_run_log_has_numbers_only(tmp_path):
     r._log(pipeline.Outcome(res, audio_sec=60, text_sec=12, roles_sec=30), job)
     rows = [json.loads(x) for x in log.read_text(encoding="utf-8").splitlines()]
     assert rows[0]["audio_sec"] == 420.0 and rows[0]["text_sec"] == 84.3 and rows[0]["roles_sec"] is None
-    assert rows[1]["roles_sec"] == 30 and rows[1]["clusters"] == 1 and rows[1]["prosody"] is True
+    assert rows[1]["roles_sec"] == 30 and rows[1]["clusters"] == 1 and "prosody" not in rows[1]
     assert set(rows[0]) == {"date", "asr", "model", "device", "threads",
                                                            "audio_sec", "text_sec", "roles_sec"}
 

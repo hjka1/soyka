@@ -53,16 +53,6 @@ def test_renumber_orders_by_first_long_segment():
     assert [s["spk"] for s in out] == [1, 0, 1]
 
 
-def test_contour_label_thresholds():
-    th = {"k_hi": 8.0, "k_lo": 3.0, "end": 1.0}
-    assert sp.contour_label(9, 0, th) == "подъём"
-    assert sp.contour_label(4, 2, th) == "подъём"
-    assert sp.contour_label(4, 0, th) == "ровно"
-    assert sp.contour_label(-9, 0, th) == "падение"
-    assert sp.contour_label(-4, -2, th) == "падение"
-    assert sp.contour_label(0, 0, th) == "ровно"
-
-
 def test_match_profiles_is_greedy_and_unique():
     e = {0: np.array([1.0, 0.0]), 1: np.array([0.9, 0.1]), 2: np.array([0.0, 1.0])}
     prof = {"Анна": np.array([[1.0, 0.0]]), "Вера": np.array([[0.0, 1.0], [0.1, 0.9]])}
@@ -75,22 +65,19 @@ def test_match_profiles_is_greedy_and_unique():
 def _turns():
     ws = sp.assign_words(words([(0.0, 0.5, "Привет"), (0.6, 1.0, "всем"), (2.0, 2.4, "Добрый"), (2.5, 3.0, "день")]),
                          [{"start": 0.0, "end": 1.2, "spk": 0}, {"start": 1.8, "end": 3.2, "spk": 1}])
-    turns = sp.to_turns(ws)
-    for t in turns:
-        t.update(contour="ровно", final_slope=0.5, final_end=0.1, semi_mean=0.2, semi_range=1.0, loud_z=0.0, pauses=0)
-    return turns
+    return sp.to_turns(ws)
 
 
 def test_render_and_export_roundtrip():
     turns = _turns()
-    base = {0: {"f0_med": 120.0}, 1: {"f0_med": 200.0}}
-    txt, md = sp.render(turns, base, ["Анна"], "Тест")
+    txt = sp.render(turns, ["Анна"], "Тест")
     assert "[00:00:00] Анна: Привет всем" in txt and "Спикер 2: Добрый день" in txt
-    assert "| 00:00:02 | Спикер 2 | ровно |" in md
-    data = sp.export(turns, base, ["Анна"], "Тест", "test.mp4", {"threshold": 0.9})
-    assert data["speakers"] == [{"name": "Анна", "f0": 120}, {"name": "Спикер 2", "f0": 200}]
-    back, base2, names = sp.import_turns(data)
-    assert names == ["Анна", "Спикер 2"] and base2[1] == {"f0_med": 200}
+    assert "- Анна: 00:00:01 речи" in txt and "Гц" not in txt
+    data = sp.export(turns, ["Анна"], "Тест", "test.mp4", {"threshold": 0.9})
+    assert data["speakers"] == [{"name": "Анна"}, {"name": "Спикер 2"}]
+    assert set(data["turns"][0]) == {"spk", "start", "end", "note", "words"}
+    back, names = sp.import_turns(data)
+    assert names == ["Анна", "Спикер 2"]
     assert "".join(w["word"] for w in back[1]["words"]).strip() == "Добрый день"
     html = sp.review_html(data)
     assert '"title": "Тест"' in html and "/*DATA*/null" not in html
@@ -99,21 +86,19 @@ def test_render_and_export_roundtrip():
 def test_review_html_escapes_script_close():
     turns = _turns()
     turns[0]["words"][0]["word"] = " </script><b>"
-    html = sp.review_html(sp.export(turns, {}, [], "x", ""))
+    html = sp.review_html(sp.export(turns, [], "x", ""))
     assert "</script><b>" not in html.split("const EMBEDDED")[1].split("\n")[0]
 
 
 def test_bench_compare_counts_edits():
     turns = _turns()
-    auto = sp.export(turns, {}, [], "x", "")
+    auto = sp.export(turns, [], "x", "")
     truth = json.loads(json.dumps(auto))
-    truth["speakers"] = [{"name": "Анна", "f0": None}, {"name": "Борис", "f0": None}]
+    truth["speakers"] = [{"name": "Анна"}, {"name": "Борис"}]
     truth["turns"][1]["spk"] = 0                     # operator reassigned the second turn
-    truth["turns"][0]["contour_fix"] = "подъём"      # and fixed one contour
     m = bq.compare(auto, truth)
     assert m["n_auto"] == 2 and m["n_truth"] == 1
     assert m["word_acc"] == 0.5 and m["words_edited"] == 0
-    assert m["contour_cmp"] == 2 and m["contour_acc"] == 0.5 and m["contour_fixed"] == 1
     # a split by the operator shows up as a missed boundary
     t2 = json.loads(json.dumps(auto))
     tr = t2["turns"][1]
@@ -140,10 +125,9 @@ def wav(tmp_path):
 def test_one_participant_with_one_person_without_voice_is_named_without_matching(wav, monkeypatch):
     monkeypatch.setattr(sp, "load_profiles", lambda: {})
     monkeypatch.setattr(sp, "match_profiles", lambda *a: pytest.fail("no voice to match"))
-    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Анна"], with_prosody=False)
+    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Анна"])
     assert r["data"]["speakers"][0]["name"] == "Анна" and r["named"] == {}
-    assert "Анна: Раз два." in r["txt"]
-    assert r["data"]["params"]["prosody"] is False and r["data"]["turns"][0]["contour"] == "?"
+    assert "Анна: Раз два." in r["txt"] and "md" not in r
 
 
 @pytest.mark.parametrize("sim, name", [(0.9, "Анна"), (0.3, "Спикер 1")])
@@ -152,7 +136,7 @@ def test_one_participant_with_saved_voice_is_checked(wav, monkeypatch, sim, name
     monkeypatch.setattr(sp, "load_profiles", lambda: {"Анна": np.array([[1.0, 0.0]])})
     monkeypatch.setattr(sp, "extractor", lambda *a: None)
     monkeypatch.setattr(sp, "speaker_embeddings", lambda *a: {0: np.array([sim, np.sqrt(1 - sim * sim)])})
-    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Анна"], with_prosody=False, voice_sim=0.6)
+    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Анна"], voice_sim=0.6)
     assert r["data"]["speakers"][0]["name"] == name
     assert r["named"] == ({0: "Анна"} if name == "Анна" else {})
 
@@ -163,12 +147,12 @@ def test_people_limit_voice_matching_to_them(wav, monkeypatch):
     monkeypatch.setattr(sp, "extractor", lambda *a: None)
     monkeypatch.setattr(sp, "speaker_embeddings", lambda *a: {0: np.ones(2)})
     monkeypatch.setattr(sp, "match_profiles", lambda refs, prof, sim: seen.setdefault("p", sorted(prof)) and {0: "Борис"})
-    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Борис", "Вера"], with_prosody=False)
+    r = sp.run(wav, WORDS, [], "t", clusters=1, people=["Борис", "Вера"])
     assert seen["p"] == ["Борис"]  # Анна is not on this recording, Вера has no saved voice
     assert r["named"] == {0: "Борис"}
 
 
-def test_stages_without_prosody():
-    assert sp.stages(1, with_prosody=False) == []
-    assert sp.stages(-1, with_prosody=False) == [sp.STAGE_DIAR, sp.STAGE_MERGE]
-    assert sp.stages(3) == [sp.STAGE_DIAR, sp.STAGE_PROSODY]
+def test_stages():
+    assert sp.stages(1) == []
+    assert sp.stages(-1) == [sp.STAGE_DIAR, sp.STAGE_MERGE]
+    assert sp.stages(3) == [sp.STAGE_DIAR]

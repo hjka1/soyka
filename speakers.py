@@ -1,16 +1,13 @@
-"""Роли (кто говорил) и интонация поверх faster-whisper. Всё на CPU через onnxruntime, без torch.
+"""Роли (кто говорил) поверх распознанного текста. Всё на CPU через onnxruntime, без torch.
 
 Диаризация: sherpa-onnx (сегментация pyannote-3.0 int8 + эмбеддер TitaNet-small), число людей
 определяется само: порог кластеризации, потом короткие "призраки" (< min_total с речи) уходят к
 ближайшему голосу по эмбеддингу, потом почти одинаковые голоса (косинус >= sim) сливаются.
-Слова Whisper получают спикера по наибольшему перекрытию во времени.
-Интонация: SwiftF0 даёт F0 и громкость по кадрам; высота считается в полутонах от медианы
-конкретного человека, контур по наклону последних 300 мс реплики.
+Слова получают спикера по наибольшему перекрытию во времени.
 
 Калибровка оператором: страница .review.html (см. review_template.html) и apply_review.py.
 Голоса, подтверждённые оператором, лежат в voices/<Имя>.npy и подписывают людей в следующих
-прогонах; пороги контура берутся из calibration/contour_thresholds.json, если он есть
-(папки – places.py). Модели ролей скачиваются в models/diar при первой нужде.
+прогонах (папки – places.py). Модели ролей скачиваются в models/diar при первой нужде.
 """
 from __future__ import annotations
 
@@ -33,18 +30,15 @@ EMB_FILE = (RELEASES + "speaker-recongition-models/nemo_en_titanet_small.onnx", 
             "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e")  # 40 МБ
 SEG_DIR = "sherpa-onnx-pyannote-segmentation-3-0"
 GENERIC = re.compile(r"^Спикер \d+$")
-DEFAULT_CONTOUR = {"k_hi": 8.0, "k_lo": 3.0, "end": 1.0}
 # названия этапов для progress.Progress (transcribe.py строит из них список этапов)
 STAGE_DIAR = "Разметка голосов"
 STAGE_MERGE = "Уточнение голосов"
-STAGE_PROSODY = "Интонация"
-STAGES = [STAGE_DIAR, STAGE_MERGE, STAGE_PROSODY]
+STAGES = [STAGE_DIAR, STAGE_MERGE]
 
 
-def stages(clusters: int = -1, with_prosody: bool = True) -> list[str]:
-    """Этапы ролей: число людей известно – без уточнения голосов; один человек – и без разметки."""
-    out = [] if clusters == 1 else [STAGE_DIAR] + ([STAGE_MERGE] if clusters < 0 else [])
-    return out + ([STAGE_PROSODY] if with_prosody else [])
+def stages(clusters: int = -1) -> list[str]:
+    """Этапы ролей: число людей известно – без уточнения голосов; один человек – без этапов."""
+    return [] if clusters == 1 else [STAGE_DIAR] + ([STAGE_MERGE] if clusters < 0 else [])
 
 
 def ts(s: float) -> str:
@@ -450,121 +444,32 @@ def to_turns(words: list[dict], max_gap: float = 1.0) -> list[dict]:
     return turns
 
 
-# ---------------------------------------------------------------- интонация
-def contour_thresholds() -> dict:
-    p = places.calibration() / "contour_thresholds.json"
-    if p.exists():
-        return {**DEFAULT_CONTOUR, **json.loads(p.read_text(encoding="utf-8"))}
-    return dict(DEFAULT_CONTOUR)
-
-
-def contour_label(k: float, end: float, th: dict | None = None) -> str:
-    th = th or contour_thresholds()
-    if k > th["k_hi"] or (k > th["k_lo"] and end > th["end"]):
-        return "подъём"
-    if k < -th["k_hi"] or (k < -th["k_lo"] and end < -th["end"]):
-        return "падение"
-    return "ровно"
-
-
-def _plain(tr: dict) -> None:
-    """Поля интонации реплики пустыми (интонацию не считали или голоса мало), паузы – по словам."""
-    tr.update(semi_mean=None, semi_range=None, final_slope=None, final_end=None, loud_z=None, contour="?")
-    ws = tr["words"]
-    tr["pauses"] = sum(1 for i in range(len(ws) - 1) if ws[i + 1]["start"] - ws[i]["end"] > 0.25)
-
-
-def prosody(samples: np.ndarray, sr: int, turns: list[dict], threads: int = 8) -> dict:
-    from swift_f0 import SwiftF0
-
-    r = SwiftF0(threads=threads).detect(samples, sr, fmin=60, fmax=500)
-    t, f0, loud = np.asarray(r.timestamps), np.asarray(r.pitch_hz), np.asarray(r.loudness_db)
-    voiced = np.asarray(r.confidence) >= 0.5
-    th = contour_thresholds()
-
-    masks: dict[int, list] = {}
-    for tr in turns:
-        m = (t >= tr["start"]) & (t <= tr["end"]) & voiced
-        tr["_m"] = m
-        masks.setdefault(tr["spk"], []).append(m)
-    base = {}
-    for spk, ms in masks.items():
-        m = np.logical_or.reduce(ms)
-        base[spk] = None if m.sum() < 10 else {
-            "f0_med": float(np.median(f0[m])), "loud_med": float(np.median(loud[m])),
-            "loud_sd": float(np.std(loud[m]) + 1e-6)}
-
-    for tr in turns:
-        m, b = tr.pop("_m"), base.get(tr["spk"])
-        _plain(tr)
-        if b is None or m.sum() < 5:
-            continue
-        semi = 12 * np.log2(f0[m] / b["f0_med"])
-        tr["semi_mean"] = float(semi.mean())
-        tr["semi_range"] = float(np.percentile(semi, 95) - np.percentile(semi, 5))
-        tr["loud_z"] = float((loud[m].mean() - b["loud_med"]) / b["loud_sd"])
-        tt = t[m]
-        tail = tt >= tt[-1] - 0.3
-        if tail.sum() >= 3:
-            k = float(np.polyfit(tt[tail], semi[tail], 1)[0])  # полутоны в секунду
-            end = float(semi[tail].mean())
-            tr["final_slope"], tr["final_end"] = k, end
-            tr["contour"] = contour_label(k, end, th)
-    return base
-
-
 # ---------------------------------------------------------------- вывод
-def render(turns: list[dict], base: dict, names: list[str], title: str) -> tuple[str, str]:
-    """Возвращает (speakers.txt, prosody.md)."""
+def render(turns: list[dict], names: list[str], title: str) -> str:
+    """-> текст «– спикеры.txt»: кто сколько говорил, потом реплики."""
     label = lambda k: names[k] if k < len(names) else f"Спикер {k + 1}"  # noqa: E731
     total: dict[int, float] = {}
     for tr in turns:
         total[tr["spk"]] = total.get(tr["spk"], 0.0) + tr["end"] - tr["start"]
-
-    head = [f"# {title}", ""]
-    for k in sorted(total):
-        b = base.get(k)
-        extra = f", голос {b['f0_med']:.0f} Гц" if b else ""
-        head.append(f"- {label(k)}: {ts(total[k])} речи{extra}")
-
+    head = [f"# {title}", ""] + [f"- {label(k)}: {ts(total[k])} речи" for k in sorted(total)]
     txt = []
     for tr in turns:
         text = "".join(w["word"] for w in tr["words"]).strip()
         txt.append(f"[{ts(tr['start'])}] {label(tr['spk'])}: {text}")
-
-    md = head + ["", "Контур: движение тона в последних 300 мс реплики. Высота: средняя высота реплики в полутонах "
-                 "от медианы этого человека. Громкость: z-оценка относительно его нормы. Знак ? у имени: "
-                 "столько слов на границе смены говорящего привязаны неуверенно.", "",
-                 "| время | кто | контур | наклон, пт/с | высота, пт | громк. z | паузы | текст |",
-                 "|---|---|---|---|---|---|---|---|"]
-    for tr in turns:
-        text = "".join(w["word"] for w in tr["words"]).strip().replace("|", "/")
-        unsure = sum(1 for w in tr["words"] if not w.get("sure", True))
-        who = label(tr["spk"]) + (f" ({unsure}?)" if unsure else "")
-        f = lambda v, fmt="{:+.1f}": fmt.format(v) if v is not None else ""  # noqa: E731
-        md.append(f"| {ts(tr['start'])} | {who} | {tr['contour']} | {f(tr['final_slope'])} | "
-                  f"{f(tr['semi_mean'])} | {f(tr['loud_z'])} | {tr['pauses']} | {text} |")
-    return "\n".join(head + ["", *txt]) + "\n", "\n".join(md) + "\n"
+    return "\n".join(head + ["", *txt]) + "\n"
 
 
-def export(turns: list[dict], base: dict, names: list[str], title: str, media: str, params: dict | None = None,
+def export(turns: list[dict], names: list[str], title: str, media: str, params: dict | None = None,
            stem: str = "") -> dict:
     """Данные для страницы правок, apply_review.py и bench_quality.py.
     stem: основа имён файлов результата (встреча.<модель>, см. results.py), с ней страница сохраняет .review.json."""
     n = max([tr["spk"] for tr in turns] + [len(names) - 1]) + 1
-    speakers = []
-    for k in range(n):
-        b = base.get(k)
-        speakers.append({"name": names[k] if k < len(names) else f"Спикер {k + 1}",
-                         "f0": round(b["f0_med"]) if b else None})
+    speakers = [{"name": names[k] if k < len(names) else f"Спикер {k + 1}"} for k in range(n)]
     rnd = lambda v, d=2: None if v is None else round(v, d)  # noqa: E731
     out_turns = []
     for tr in turns:
         out_turns.append({
-            "spk": tr["spk"], "start": rnd(tr["start"]), "end": rnd(tr["end"]),
-            "contour": tr["contour"], "slope": rnd(tr["final_slope"], 1), "end_semi": rnd(tr["final_end"]),
-            "semi": rnd(tr["semi_mean"], 1), "loud_z": rnd(tr["loud_z"]), "pauses": tr["pauses"],
-            "contour_fix": None, "note": "",
+            "spk": tr["spk"], "start": rnd(tr["start"]), "end": rnd(tr["end"]), "note": "",
             "words": [{"w": w["word"], "s": rnd(w["start"]), "e": rnd(w["end"]), "sure": bool(w.get("sure", True))}
                       for w in tr["words"]],
         })
@@ -575,20 +480,16 @@ def export(turns: list[dict], base: dict, names: list[str], title: str, media: s
     return data
 
 
-def import_turns(data: dict) -> tuple[list[dict], dict, list[str]]:
-    """Обратно из review.json: (turns для render, base, names). Правки оператора уже учтены."""
+def import_turns(data: dict) -> tuple[list[dict], list[str]]:
+    """Обратно из review.json: (turns для render, names). Правки оператора уже учтены."""
     turns = []
     for tr in data["turns"]:
         if not tr["words"]:
             continue
         words = [{"word": w["w"], "start": w["s"], "end": w["e"], "sure": w.get("sure", True)} for w in tr["words"]]
-        turns.append({"spk": tr["spk"], "start": words[0]["start"], "end": words[-1]["end"], "words": words,
-                      "contour": tr.get("contour_fix") or tr.get("contour", "?"),
-                      "final_slope": tr.get("slope"), "final_end": tr.get("end_semi"), "semi_mean": tr.get("semi"),
-                      "loud_z": tr.get("loud_z"), "pauses": tr.get("pauses", 0)})
-    base = {k: ({"f0_med": s["f0"]} if s.get("f0") else None) for k, s in enumerate(data["speakers"])}
+        turns.append({"spk": tr["spk"], "start": words[0]["start"], "end": words[-1]["end"], "words": words})
     names = [s["name"].strip() or f"Спикер {k + 1}" for k, s in enumerate(data["speakers"])]
-    return turns, base, names
+    return turns, names
 
 
 def review_html(data: dict) -> str:
@@ -604,14 +505,13 @@ def review_html(data: dict) -> str:
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
         threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
         progress=None, stem: str = "", models_dir: Path | None = None, people: list[str] | None = None,
-        with_prosody: bool = True, split: tuple[Path, Path, str] | None = None,
+        split: tuple[Path, Path, str] | None = None,
         hints: list[tuple[float, float, str, bool]] | None = None) -> dict:
-    """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "md", "html", "data", "n", "named"}.
+    """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "html", "data", "n", "named"}.
     names (--names) – имена по порядку появления. Без них имена берутся из voices/ по сходству голоса
     (>= voice_sim); people – кто есть на записи (отмечены в окне): голоса сравниваются только с ними,
     а один человек при одном участнике без сохранённого голоса подписывается сразу (голос есть –
     сверяется, как у всех: на записи может оказаться другой; тогда «Спикер 1»).
-    with_prosody=False – без интонации: контуры «?», .prosody.md не нужен (md всё равно строится).
     progress: объект progress.Progress или None.
     split – запись диктофона с двух источников: (дорожка микрофона, дорожка звука компьютера, имя
     пользователя) в wav 16 кГц; сказанное в микрофон – пользователя, остальные – по голосу (split_segments).
@@ -689,20 +589,11 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
             names.append(given[k] if known else f"Спикер {other}")
         named.pop(me_id, None)
     turns = to_turns(labeled if split else assign_words(words, segs))
-    t1 = time.time()
-    if with_prosody:
-        if progress:
-            progress.stage(STAGE_PROSODY)
-        base = prosody(samples, sr, turns, threads)
-    else:
-        base = {}
-        for tr in turns:
-            _plain(tr)
     p = {**(params or {}), "threshold": threshold, "clusters": clusters, "voice_sim": voice_sim, "threads": threads,
-         "prosody": with_prosody, "people": people, "split": bool(split), "hints": len(hints or []),
+         "people": people, "split": bool(split), "hints": len(hints or []),
          "names_given": bool(params and params.get("names_given")), "audio_sec": round(len(samples) / sr, 1),
-         "diar_sec": round(t_diar, 1), "prosody_sec": round(time.time() - t1, 1)}
-    txt, md = render(turns, base, names, title)
-    data = export(turns, base, names, title, media, p, stem)
-    return {"txt": txt, "md": md, "html": review_html(data), "data": data, "n": n, "named": named, "me_emb": me_emb,
+         "diar_sec": round(t_diar, 1)}
+    txt = render(turns, names, title)
+    data = export(turns, names, title, media, p, stem)
+    return {"txt": txt, "html": review_html(data), "data": data, "n": n, "named": named, "me_emb": me_emb,
             "learn": learn}

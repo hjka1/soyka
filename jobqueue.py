@@ -3,7 +3,7 @@
 Окно – тонкий слой над этим модулем: оно показывает Queue.snapshot() и события Worker, а кнопки
 зовут методы Queue и Worker. Всё, что можно проверить без окна, – здесь.
 
-- Queue – список записей и общие настройки (модель, устройство, язык, спикеры, интонация);
+- Queue – список записей и общие настройки (модель, устройство, язык, спикеры);
   у записи – число участников и люди из сохранённых голосов. Хранится в queue.json (places.py)
   после каждого изменения: окно можно закрыть в любой момент.
 - Worker – поток, который распознаёт записи очереди по порядку одним Runner (модель грузится один
@@ -35,14 +35,14 @@ from errors import SaysoError
 from pipeline import MEDIA_EXT, Job, Options, Runner, Stop, text_complete
 
 QUEUE_VERSION = 1
-OPTION_KEYS = ("asr", "device", "model", "lang", "speakers", "prosody", "threads", "threshold", "voice_sim")
+OPTION_KEYS = ("asr", "device", "model", "lang", "speakers", "threads", "threshold", "voice_sim")
 UPDATE_EVERY = 0.25  # не чаще – события прогресса окну
 NUM = (int, float)
 # типы полей в queue.json: файл правят руками и старые версии – чужое значение берётся по умолчанию
 ITEM_TYPES = {"path": str, "id": str, "clusters": int, "people": list, "expected": list, "duration": (*NUM, type(None)),
               "restart": bool, "pending_name": str, "error": str, "rename_error": str, "speakers": (bool, type(None))}
 OPTION_TYPES = {"asr": str, "device": str, "model": (str, type(None)), "lang": str, "speakers": bool,
-                "prosody": bool, "threads": int, "threshold": NUM, "voice_sim": NUM}
+                "threads": int, "threshold": NUM, "voice_sim": NUM}
 
 
 def _typed(raw: dict, types: dict) -> dict:

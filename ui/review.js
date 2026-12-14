@@ -11,7 +11,6 @@
 // Каждое действие – шаг отмены (Ctrl+Z / Ctrl+Y). Реплики не меняются на месте, а заменяются новыми:
 // шаг отмены – копия списка реплик (ссылки) и говорящих, без копирования всех слов.
 window.SaysoReview = (() => {
-  const CONTOURS = ["подъём", "падение", "ровно", "?"];
   const UNDO = 200;   // шагов отмены
   const clone = o => JSON.parse(JSON.stringify(o));
   const ts = s => { s = Math.floor(s); return [s / 3600 | 0, (s % 3600) / 60 | 0, s % 60].map(v => String(v).padStart(2, "0")).join(":"); };
@@ -81,6 +80,9 @@ window.SaysoReview = (() => {
         data = clone(d); delete data.edits; delete data.when;
         banner.innerHTML = `<div class="banner">Подхвачены несохранённые правки${d.when ? " от " + d.when : ""}. «Сбросить правки» вернёт исходную расшифровку.</div>`;
       } else { data = clone(base); banner.innerHTML = ""; }
+      // интонацию больше не считают: её поля из расшифровок прежних версий – не тащить в правки
+      data.turns = data.turns.map(({contour, contour_fix, slope, end_semi, semi, loud_z, pauses, ...tr}) => tr);
+      data.speakers = data.speakers.map(({f0, ...sp}) => sp);
       undo = []; redo = [];
     }
     function persist() {
@@ -135,8 +137,8 @@ window.SaysoReview = (() => {
       if (j <= 0 || j >= tr.words.length) return false;
       const a = tr.words.slice(0, j), b = tr.words.slice(j);
       data.turns.splice(i, 1,
-        {...tr, words: a, end: a[a.length - 1].e, contour: "?", contour_fix: null, slope: null, end_semi: null},
-        {...tr, words: b, start: b[0].s, contour: "?", contour_fix: null, slope: null, end_semi: null, semi: null, loud_z: null, pauses: 0, note: ""});
+        {...tr, words: a, end: a[a.length - 1].e},
+        {...tr, words: b, start: b[0].s, note: ""});
       return true;
     }
     function setSpeaker(list, k) {   // говорящий k у реплик list -> поменялось ли что-то
@@ -154,9 +156,7 @@ window.SaysoReview = (() => {
     function mergeAt(i) {   // реплика i – к предыдущей (говорящий – от предыдущей)
       if (i <= 0 || i >= data.turns.length) return false;
       const a = data.turns[i - 1], b = data.turns[i];
-      data.turns.splice(i - 1, 2, {...a, words: a.words.concat(b.words), end: b.end, contour: b.contour,
-        contour_fix: b.contour_fix, slope: b.slope, end_semi: b.end_semi,
-        pauses: (a.pauses || 0) + (b.pauses || 0) + 1, note: a.note || b.note});
+      data.turns.splice(i - 1, 2, {...a, words: a.words.concat(b.words), end: b.end, note: a.note || b.note});
       return true;
     }
 
@@ -169,7 +169,7 @@ window.SaysoReview = (() => {
         const d = document.createElement("div"); d.className = "spk"; d.dataset.k = k;
         d.title = "Перетащите на другого человека – все реплики перейдут к нему; на реплику – она перейдёт к этому человеку";
         d.innerHTML = `<span class="sw" style="background:${color(k)}">${k < 9 ? k + 1 : ""}</span><input>` +
-          `<small>${ts(total[k] || 0)}${s.f0 ? ", " + s.f0 + " Гц" : ""}</small>` +
+          `<small>${ts(total[k] || 0)}</small>` +
           (data.speakers.length > 1 ? `<button class="give" title="Все реплики – другому человеку">⇄</button>` : "");
         // тянут мышью сами, без встроенного drag-and-drop: в окне WebView2 он идёт через Windows и тормозит
         d.onmousedown = e => { if (e.button === 0 && !e.target.closest("input, button, select")) { e.preventDefault(); dragStart(k, e); } };
@@ -193,7 +193,7 @@ window.SaysoReview = (() => {
         spkBox.appendChild(d);
       });
       const add = document.createElement("button"); add.textContent = "+"; add.className = "add"; add.title = "Добавить человека";
-      add.onclick = () => change(() => { data.speakers.push({name: `Спикер ${data.speakers.length + 1}`, f0: null}); return true; });
+      add.onclick = () => change(() => { data.speakers.push({name: `Спикер ${data.speakers.length + 1}`}); return true; });
       spkBox.appendChild(add);
     }
 
@@ -281,20 +281,10 @@ window.SaysoReview = (() => {
       sel.onchange = () => {   // у выделенной реплики – всем выделенным
         const list = picked.has(i) ? [...picked] : [i];
         change(() => {
-          if (sel.value === "new") data.speakers.push({name: `Спикер ${data.speakers.length + 1}`, f0: null});
+          if (sel.value === "new") data.speakers.push({name: `Спикер ${data.speakers.length + 1}`});
           return setSpeaker(list, sel.value === "new" ? data.speakers.length - 1 : +sel.value);
         }, null, sel.value === "new" || list.length > 1 ? null : i);   // новый человек – во всех списках
       };
-      return sel;
-    }
-
-    function contourSelect(tr, i) {
-      const sel = document.createElement("select");
-      CONTOURS.forEach(c => sel.add(new Option(c, c)));
-      sel.value = tr.contour_fix || tr.contour || "?";
-      if (tr.contour_fix && tr.contour_fix !== tr.contour) sel.className = "fixed";
-      sel.title = "Что услышал алгоритм: " + (tr.contour || "?") + (tr.slope != null ? `, наклон ${tr.slope} пт/с` : "");
-      sel.onchange = () => change(() => { upd(i, {contour_fix: sel.value === tr.contour ? null : sel.value}); return true; }, null, i);
       return sel;
     }
 
@@ -429,15 +419,9 @@ window.SaysoReview = (() => {
         const t = document.createElement("button"); t.className = "tm"; t.textContent = ts(tr.start); t.onclick = () => play(i);
         row.appendChild(t);
         row.appendChild(spkSelect(tr, i));
-        row.appendChild(contourSelect(tr, i));
         const wd = document.createElement("div");
         wd.appendChild(wordsEl(tr));
-        const m = [];
-        if (tr.semi != null) m.push(`высота ${tr.semi > 0 ? "+" : ""}${tr.semi} пт`);
-        if (tr.loud_z != null) m.push(`громкость z ${tr.loud_z > 0 ? "+" : ""}${tr.loud_z}`);
-        if (tr.pauses) m.push(`пауз ${tr.pauses}`);
-        if (tr.note) m.push(tr.note);
-        if (m.length) { const meta = document.createElement("div"); meta.className = "meta"; meta.textContent = m.join(", "); wd.appendChild(meta); }
+        if (tr.note) { const meta = document.createElement("div"); meta.className = "meta"; meta.textContent = tr.note; wd.appendChild(meta); }
         row.appendChild(wd);
         const ops = document.createElement("div"); ops.className = "ops";
         const mk = (label, title, fn) => { const b = document.createElement("button"); b.textContent = label; b.title = title; b.onclick = fn; ops.appendChild(b); };
@@ -751,7 +735,7 @@ window.SaysoReview = (() => {
       data.turns.forEach(tr => total[tr.spk] = (total[tr.spk] || 0) + (tr.end - tr.start));
       const lines = ["# " + data.title, ""];
       Object.keys(total).map(Number).sort((a, b) => a - b).forEach(k => {
-        const s = data.speakers[k]; lines.push(`- ${s.name}: ${ts(total[k])} речи${s.f0 ? ", голос " + s.f0 + " Гц" : ""}`);
+        const s = data.speakers[k]; lines.push(`- ${s.name}: ${ts(total[k])} речи`);
       });
       lines.push("");
       data.turns.forEach(tr => lines.push(`[${ts(tr.start)}] ${data.speakers[tr.spk].name}: ${text(tr)}`));

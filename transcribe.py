@@ -17,10 +17,9 @@ lecture\\whisper-medium\\..., так что прогоны разных моде
     transcribe.bat meeting.mp4 --speakers --names "Анна,Борис,Вера"
     transcribe.bat meeting.mp4 --asr whisper --device cuda
 
-С --speakers в папке модели появляются ещё три файла: «– спикеры.txt» (кто что сказал),
-«– интонация.md» (интонация по репликам) и «– правки.html» (страница правок для оператора: открыть
-в браузере, исправить имена, говорящих, слова и контуры, сохранить .review.json и перетащить его на
-apply_review.bat). Число людей определяется само, --clusters N задаёт его жёстко. Имена берутся
+С --speakers в папке модели появляются ещё два файла: «– спикеры.txt» (кто что сказал) и
+«– правки.html» (страница правок для оператора: открыть в браузере, исправить имена, говорящих и
+слова, сохранить .review.json и перетащить его на apply_review.bat). Число людей определяется само, --clusters N задаёт его жёстко. Имена берутся
 из voices/ по голосу (после первой правки оператором) или из --names по порядку появления.
 
 Прогресс виден в терминале и в файле служебные\\<запись>.progress.txt в папке записи (этап, доля,
@@ -79,8 +78,8 @@ def main() -> int:
                          "без --asr сам выбирает Whisper")
     ap.add_argument("--lang", default="ru")
     ap.add_argument("--force", action="store_true", help="перерасшифровать, даже если .txt уже есть")
-    ap.add_argument("--speakers", action="store_true", help="роли (кто говорил) и интонация, файлы .speakers.txt и .prosody.md")
-    ap.add_argument("--no-prosody", action="store_true", help="роли без интонации: без .prosody.md, чуть быстрее")
+    ap.add_argument("--speakers", action="store_true", help="роли (кто говорил), файл «– спикеры.txt»")
+    ap.add_argument("--no-prosody", action="store_true", help=argparse.SUPPRESS)  # интонации больше нет: ключ ничего не делает
     ap.add_argument("--names", default="", help="имена по порядку первого появления: Анна,Борис,Вера")
     ap.add_argument("--clusters", type=int, default=-1, help="число людей, если известно (иначе определяется само)")
     ap.add_argument("--threshold", type=float, default=0.9, help="порог кластеризации голосов, выше = меньше людей")
@@ -105,7 +104,7 @@ def main() -> int:
         args.model = default[1]
     args.asr = picked
     opts = Options(asr=args.asr, device=args.device, model=args.model, lang=args.lang, speakers=args.speakers,
-                   prosody=not args.no_prosody, threads=args.threads or 0, threshold=args.threshold,
+                   threads=args.threads or 0, threshold=args.threshold,
                    voice_sim=args.voice_sim, force=args.force)
     names = [n.strip() for n in args.names.split(",") if n.strip()]
     jobs = [Job(to_home(f), args.clusters, names) for f in collect(args.paths)]

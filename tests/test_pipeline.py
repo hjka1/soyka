@@ -70,7 +70,6 @@ def test_place_copies_outside_files_into_their_own_folder(tmp_path):
 def test_copy_renamed_in_the_window_is_still_the_same_recording(tmp_path, monkeypatch):
     import rename
 
-    monkeypatch.setattr(rename.places, "calibration", lambda: tmp_path / "calib")
     rec = tmp_path / "встреча.m4a"
     rec.write_bytes(b"audio")
     new = rename.rename(results.place(rec), "Планёрка")
@@ -211,7 +210,7 @@ def test_pause_holds_until_resumed_from_another_thread():
 
 
 def test_one_person_skips_voice_segmentation():
-    assert pipeline.stages(True, 1) == [pipeline.STAGE_AUDIO, pipeline.STAGE_TEXT, "Интонация"]
+    assert pipeline.stages(True, 1) == [pipeline.STAGE_AUDIO, pipeline.STAGE_TEXT]
     assert "Разметка голосов" in pipeline.stages(True, 2)
 
 
@@ -356,7 +355,7 @@ def test_damaged_partial_starts_over(setup):
     assert runner.model.calls[-1] == (None, 0) and runner.done(job)
 
 
-def test_people_and_no_prosody_reach_roles(setup, monkeypatch):
+def test_people_reach_roles(setup, monkeypatch):
     import speakers
 
     make, job, progs, tmp = setup
@@ -364,42 +363,34 @@ def test_people_and_no_prosody_reach_roles(setup, monkeypatch):
 
     def roles(wav, words, *a, **k):
         got.update(k)
-        return {"txt": "роли\n", "md": "интонация\n", "html": "", "data": {}, "n": 1, "named": {}}
+        return {"txt": "роли\n", "html": "", "data": {}, "n": 1, "named": {}}
     monkeypatch.setattr(speakers, "run", roles)
     job.people, job.clusters = ["Анна"], 1
-    runner = make(speakers=True, prosody=False)
+    runner = make(speakers=True)
     runner.run(job)
-    assert got["people"] == ["Анна"] and got["with_prosody"] is False
-    assert res(tmp, results.SPEAKERS).exists()
-    assert not res(tmp, results.PROSODY).exists()
-    assert json.loads((tmp / "runs.jsonl").read_text(encoding="utf-8"))["prosody"] is False
-    assert pipeline.stages(True, 1, False) == [pipeline.STAGE_AUDIO, pipeline.STAGE_TEXT]
+    assert got["people"] == ["Анна"] and "with_prosody" not in got
+    assert res(tmp, results.SPEAKERS).exists() and runner.done(job)
 
 
-def test_intonation_switched_on_later_means_not_done_and_off_drops_old_table(setup, monkeypatch):
+def test_old_intonation_table_is_dropped_with_new_roles(setup, monkeypatch):
     import speakers
 
     make, job, progs, tmp = setup
-    monkeypatch.setattr(speakers, "run", lambda *a, **k: {"txt": "роли\n", "md": "интонация\n", "html": "", "data": {},
-                                                          "n": 1, "named": {}})
+    monkeypatch.setattr(speakers, "run", lambda *a, **k: {"txt": "роли\n", "html": "", "data": {}, "n": 1, "named": {}})
     prosody = res(tmp, results.PROSODY)
-    make(speakers=True).run(job)
-    assert prosody.exists()
-    make(speakers=True, prosody=False, force=True).run(job)
+    results.prepared(prosody).write_text("старая таблица\n", encoding="utf-8")
+    make(speakers=True, force=True).run(job)
     assert not prosody.exists()  # the old table belongs to other roles
-    assert make(speakers=True, prosody=False).done(job) and not make(speakers=True).done(job)
 
 
 
-def test_apply_review_keeps_a_run_without_intonation_without_it(tmp_path, monkeypatch):
+def test_apply_review_writes_no_intonation(tmp_path, monkeypatch):
     import apply_review
     import speakers
 
     monkeypatch.setattr(speakers.places, "resource", lambda name: ROOT / name)
     turns = [{"spk": 0, "start": 0.0, "end": 1.0, "words": [{"word": " Раз", "start": 0.0, "end": 1.0}]}]
-    for tr in turns:
-        speakers._plain(tr)
-    data = speakers.export(turns, {}, ["Анна"], "t", "встреча.m4a", {"prosody": False})
+    data = speakers.export(turns, ["Анна"], "t", "встреча.m4a")
     apply_review.rebuild(data, results.Result(tmp_path, "встреча", "gigaam-v4-rnnt"))
     assert res(tmp_path, results.SPEAKERS).exists()
     assert not res(tmp_path, results.PROSODY).exists()

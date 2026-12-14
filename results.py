@@ -6,7 +6,7 @@ r"""Где лежат запись и её результаты.
         служебные\                        файлы самой записи: ход распознавания, текст на ходу
           Планёрка.progress.txt, Планёрка.live.txt, Планёрка.live.json
         gigaam-v4-rnnt\                   папка модели: метка модели (results.tag)
-          Планёрка – текст.txt, – субтитры.srt, – спикеры.txt, – интонация.md, – правки.html
+          Планёрка – текст.txt, – субтитры.srt, – спикеры.txt, – правки.html
           служебные\                      файлы этого результата: автоматическая разметка, правки, место остановки
             Планёрка.auto.json, Планёрка.review.json, Планёрка.partial.json
         whisper-medium\ ...
@@ -16,7 +16,7 @@ r"""Где лежат запись и её результаты.
 Запись не в своей папке (файл, перетащенный из любой папки) копируется в неё: place().
 
 Прежде всё лежало рядом с записью: встреча.gigaam-v4-rnnt.txt. parse_flat() разбирает такие имена –
-для раскладки старых результатов (migrate_layout.py) и старых ключей меток контуров.
+для раскладки старых результатов (migrate_layout.py).
 """
 from __future__ import annotations
 
@@ -29,7 +29,8 @@ from pathlib import Path
 import asr
 
 TEXT, SRT = ".txt", ".srt"
-SPEAKERS, PROSODY = ".speakers.txt", ".prosody.md"
+SPEAKERS = ".speakers.txt"
+PROSODY = ".prosody.md"  # «– интонация.md» старых версий: интонацию больше не считают, файл переносят и убирают вместе с записью
 PAGE, REVIEW, AUTO = ".review.html", ".review.json", ".auto.json"
 PARTIAL = ".partial.json"  # место остановки распознавания, чтобы продолжить (pipeline.py)
 DRAFT = ".draft.json"  # несохранённые правки вкладки «Правки» (формат .review.json)

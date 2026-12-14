@@ -20,7 +20,7 @@ import places
 PRIOR_TEXT = 84 / 420  # RNN-T на процессоре: секунд работы на секунду записи
 PRIOR_ROLES = 81 / 420  # разметка голосов с уточнением, число людей неизвестно
 KNOWN_PEOPLE = 0.85  # число людей известно: без уточнения голосов
-ONE_PERSON = 0.05  # один участник: без разметки, остаются интонация и подпись по голосу
+ONE_PERSON = 0.05  # один участник: без разметки, остаётся подпись по голосу
 AUDIO = 0.01  # извлечение звука
 
 
@@ -73,8 +73,9 @@ def text_rate(tag: str, device: str, runs: list[dict]) -> tuple[float, str]:
 def roles_rate(clusters: int, runs: list[dict]) -> tuple[float, str]:
     """Роли: прогоны с одним участником (без разметки голосов) считаются отдельно от остальных."""
     one = clusters == 1
-    got = [r["roles_sec"] / r["audio_sec"] for r in runs
-           if r.get("roles_sec") is not None and (r.get("clusters") == 1) == one]
+    rows = [r for r in runs if r.get("roles_sec") is not None and (r.get("clusters") == 1) == one]
+    rows = [r for r in rows if not r.get("prosody")] or rows  # прежние прогоны – с интонацией, были дольше
+    got = [r["roles_sec"] / r["audio_sec"] for r in rows]
     if got:
         return median(got), "runs"
     return PRIOR_ROLES * (ONE_PERSON if one else KNOWN_PEOPLE if clusters > 1 else 1.0), "prior"

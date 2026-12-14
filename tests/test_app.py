@@ -511,8 +511,8 @@ def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch
     (tmp / "voices").mkdir()
     np.save(tmp / "voices" / "Анна.npy", np.ones((2, 4), dtype=np.float32))
     np.save(tmp / "voices" / "Борис.npy", np.ones((2, 4), dtype=np.float32))
-    data = {"title": "b", "media": "b.m4a", "params": {"prosody": False}, "stem": "b.gigaam-v4-rnnt",
-            "speakers": [{"name": "Анна", "f0": 200}, {"name": ""}],
+    data = {"title": "b", "media": "b.m4a", "params": {}, "stem": "b.gigaam-v4-rnnt",
+            "speakers": [{"name": "Анна"}, {"name": ""}],
             "turns": [{"spk": 0, "words": [{"w": " да", "s": 0.0, "e": 0.5}]},
                       {"spk": 1, "words": [{"w": " нет", "s": 1.0, "e": 1.5}]}]}
     b, c = res(rec, "b"), res(rec, "c")

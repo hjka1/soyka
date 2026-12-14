@@ -519,9 +519,8 @@ function setNote(el, html, warn) {   // innerHTML – только если из
 function renderOptions() {
   if (!snap) return;
   const o = snap.options, busy = snap.busy;
-  $("roles").checked = o.speakers; $("prosody").checked = o.prosody && o.speakers;
-  $("roles").disabled = busy; $("prosody").disabled = busy || !o.speakers;
-  $("prosodyBox").style.opacity = o.speakers ? "" : ".45";
+  $("roles").checked = o.speakers;
+  $("roles").disabled = busy;
   if (info) { $("threads").value = String(o.threads); threadsNote(); }
   $("threshold").value = o.threshold; $("voiceSim").value = o.voice_sim;
   const roles = need("speakers");
@@ -595,7 +594,6 @@ document.querySelector(".side").addEventListener("click", e => {   // «Пере
 $("device").onchange = () => setOptions({device: $("device").value});
 $("lang").onchange = () => setOptions({lang: $("lang").value});
 $("roles").onchange = () => setOptions({speakers: $("roles").checked});
-$("prosody").onchange = () => setOptions({prosody: $("prosody").checked});
 $("threads").onchange = () => { threadsNote(); setOptions({threads: +$("threads").value}); };
 $("threshold").onchange = () => { const v = +$("threshold").value; if (v >= 0.5 && v <= 0.99) setOptions({threshold: v}); else refresh(); };
 $("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 && v <= 0.95) setOptions({voice_sim: v}); else refresh(); };

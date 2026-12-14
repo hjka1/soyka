@@ -25,7 +25,6 @@ TAGS = ("gigaam-v4-rnnt", "whisper-medium")
 @pytest.fixture
 def folder(tmp_path, monkeypatch):
     """Записи в своих папках: tmp/встреча/встреча.m4a с результатами двух моделей, рядом tmp/встреча.v2/."""
-    monkeypatch.setattr(rename.places, "calibration", lambda: tmp_path / "calib")
     rec = tmp_path / "встреча" / "встреча.m4a"
     rec.parent.mkdir()
     rec.write_bytes(b"audio")
@@ -92,7 +91,6 @@ def test_taken_folder_name_changes_nothing(folder):
 
 def test_recording_outside_its_folder_renames_only_itself_and_results(tmp_path, monkeypatch):
     """Прежняя запись, ещё не в своей папке (rename.py из командной строки): папка вокруг не трогается."""
-    monkeypatch.setattr(rename.places, "calibration", lambda: tmp_path / "calib")
     r = tmp_path / "встреча.m4a"
     r.write_bytes(b"audio")
     put(results.Result.of(r, "gigaam-v4-rnnt").path(results.TEXT), "текст")
@@ -158,14 +156,6 @@ def test_case_only_and_same_name(folder):
     assert (new.parent / "gigaam-v4-rnnt" / "Встреча – текст.txt").exists()
 
 
-def test_contour_labels_follow_the_recording(folder):
-    (folder / "calib").mkdir()
-    (folder / "calib" / "contours.json").write_text(json.dumps({"встреча": [1], "другая": [2]}), encoding="utf-8")
-    rename.rename(rec(folder), "Планёрка")
-    db = json.loads((folder / "calib" / "contours.json").read_text(encoding="utf-8"))
-    assert db == {"Планёрка": [1], "другая": [2]}
-
-
 def test_missing_recording(folder):
     with pytest.raises(rename.RenameError, match="не найден"):
         rename.rename(folder / "нет.m4a", "x")
@@ -174,7 +164,6 @@ def test_missing_recording(folder):
 def test_partial_still_resumes_after_rename(tmp_path, monkeypatch):
     import pipeline
 
-    monkeypatch.setattr(rename.places, "calibration", lambda: tmp_path / "calib")
     rec = tmp_path / "встреча" / "встреча.m4a"
     rec.parent.mkdir()
     rec.write_bytes(b"audio")
@@ -202,7 +191,6 @@ def test_same_name_other_extension_in_the_folder_is_refused(folder):
 
 
 def test_same_name_other_extension_outside_its_folder_keeps_results_in_place(tmp_path, monkeypatch):
-    monkeypatch.setattr(rename.places, "calibration", lambda: tmp_path / "calib")
     for n in ("встреча.m4a", "встреча.wav"):
         (tmp_path / n).write_bytes(b"x")
     put(results.Result.of(tmp_path / "встреча.m4a", "gigaam-v4-rnnt").path(results.TEXT), "текст")
@@ -236,12 +224,3 @@ def test_unreadable_result_after_moves_puts_everything_back(folder, monkeypatch)
 def test_too_long_path_is_refused_before_anything(folder):
     with pytest.raises(rename.RenameError, match="длинное"):
         rename.rename(rec(folder), "я" * 199)
-
-
-def test_old_contour_keys_by_result_name_follow_too(folder):
-    (folder / "calib").mkdir()
-    db = {"встреча.gigaam-v4-ctc": [1], "встреча": [2], "встреча.v2": [3]}
-    (folder / "calib" / "contours.json").write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
-    rename.rename(rec(folder), "Планёрка")
-    got = json.loads((folder / "calib" / "contours.json").read_text(encoding="utf-8"))
-    assert sorted(got) == ["Планёрка", "встреча.v2"] and sorted(got["Планёрка"]) == [1, 2]

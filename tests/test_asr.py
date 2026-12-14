@@ -36,9 +36,9 @@ def test_whisper_segment_converts_to_common_format():
 
 
 def test_export_carries_stem_for_review_page():
-    data = sp.export([], {}, ["Анна"], "встреча.gigaam-v4-ctc", "встреча.m4a", stem="встреча.gigaam-v4-ctc")
+    data = sp.export([], ["Анна"], "встреча.gigaam-v4-ctc", "встреча.m4a", stem="встреча.gigaam-v4-ctc")
     assert data["stem"] == "встреча.gigaam-v4-ctc" and data["media"] == "встреча.m4a"
-    assert "stem" not in sp.export([], {}, ["Анна"], "x", "x.m4a")
+    assert "stem" not in sp.export([], ["Анна"], "x", "x.m4a")
 
 
 def test_apply_review_finds_json_of_any_model(tmp_path):
@@ -123,23 +123,6 @@ def test_default_falls_back_to_whisper_for_what_gigaam_cannot_do(capsys):
     assert transcribe.pick_asr(None, None, "en", "cpu") == asr.DEFAULT
     with pytest.raises(SaysoError):  # chosen explicitly: no silent switch
         asr.create("gigaam-v4-rnnt", lang="de")
-
-
-def test_contours_of_a_meeting_counted_once(tmp_path, monkeypatch):
-    import json
-
-    ROW = {"k": 1.0, "end": 0.0, "label": "ровно", "fixed": False}
-    import places
-
-    monkeypatch.setattr(places, "HOME", tmp_path)
-    tmp_path = tmp_path / "calibration"
-    tmp_path.mkdir()
-    (tmp_path / "contours.json").write_text(json.dumps({"встреча.gigaam-v4-ctc": [ROW], "другая": [ROW]}),
-                                            encoding="utf-8")
-    data = {"turns": [{"slope": 9.0, "end_semi": 1.0, "contour": "подъём"}]}
-    apply_review.update_contours(data, "встреча")
-    db = json.loads((tmp_path / "contours.json").read_text(encoding="utf-8"))
-    assert sorted(db) == ["встреча", "другая"]
 
 
 def test_default_model_from_window_settings():

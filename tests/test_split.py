@@ -96,6 +96,6 @@ def test_short_recording_without_voice_segments_is_one_speaker(tmp_path, monkeyp
     monkeypatch.setattr(speakers, "diarize", lambda *a, **k: [])  # 7 с: разметка ничего не нашла
     monkeypatch.setattr(speakers, "load_profiles", lambda: {})
     words = [W(0.5, 1.0, "раз"), W(2.0, 2.5, "два")]
-    r = speakers.run(wav, words, [], "a", threads=1, clusters=-1, with_prosody=False)
+    r = speakers.run(wav, words, [], "a", threads=1, clusters=-1)
     assert r["n"] == 1 and "раз два" in r["txt"]
     assert speakers.assign_words(words, [])[0]["spk"] == 0

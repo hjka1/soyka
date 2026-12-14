@@ -6,8 +6,7 @@ r"""Переименовать запись вместе с её результ�
 моделей (gigaam-v4-rnnt\встреча – текст.txt, служебные\встреча.review.json...) и служебных файлов
 записи (ход распознавания, текст на ходу), а внутри них имя записи: media и stem в данных страницы
 правок, заголовок «# встреча.<модель>», имя в месте остановки (иначе страница не найдёт звук, а
-продолжение с места остановки не узнает запись). Метки контуров в calibration/contours.json
-переходят к новому имени.
+продолжение с места остановки не узнает запись).
 
 Всё или ничего: сначала проверяется, что новые имена свободны, потом файлы переименовываются по
 одному, последней – папка записи; если какой-то не поддался (открыт в плеере или редакторе), уже
@@ -30,7 +29,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import errors
-import places
 import results
 from pipeline import MEDIA_EXT
 
@@ -252,25 +250,7 @@ def apply(p: Plan) -> Path:
             raise RenameError(f"{str(e).split(' – ')[0]}. Вернуть как было не удалось: {', '.join(stuck)}",
                               busy=e.busy) from e
         raise
-    _move_contours(p.old_stem, p.new_stem)
     return p.new_recording
-
-
-def _move_contours(old: str, new: str) -> None:
-    """Метки контуров записи – под новым именем. Не вышло – не беда: это подсказка для порогов."""
-    store = places.calibration() / "contours.json"
-    try:
-        if not store.exists():
-            return
-        db = json.loads(store.read_text(encoding="utf-8"))
-        # прежде ключом было имя результата (встреча.gigaam-v4-ctc), как и в apply_review.update_contours
-        keys = [k for k in db if results.recording_stem(Path(k + results.REVIEW)) == old]
-        if not keys or new in db:
-            return
-        db[new] = [row for k in keys for row in db.pop(k)]
-        store.write_text(json.dumps(db, ensure_ascii=False), encoding="utf-8")
-    except (OSError, ValueError):
-        pass
 
 
 def rename(recording: Path, new_name: str) -> Path:
