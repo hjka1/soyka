@@ -473,7 +473,7 @@ function renderPool() {
 // ---------------------------------------------------------------- кнопки внизу
 function firstTodo() { return snap.items.find(x => TODO.has(x.state)); }
 $("start").onclick = async () => { toast(await api.start()); refresh(); };
-$("pause").onclick = async () => { snap.paused ? await api.resume() : await api.pause(); refresh(); };
+$("pause").onclick = async () => { snap.paused ? toast(await api.resume()) : await api.pause(); refresh(); };
 $("after").onclick = async () => { await api.stop_after(!snap.stop_after); refresh(); };
 $("stop").onclick = async () => { await api.resume(); await api.stop_now(); refresh(); };
 

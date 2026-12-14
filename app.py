@@ -67,6 +67,7 @@ def person_name_error(name: str) -> str:
 RESULT_LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)\] (.*)")  # строка готового текста: [00:01:23] Имя: текст
 
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
+HOLD = "Очередь на паузе, пока идёт текст на ходу"
 SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
 
 
@@ -511,13 +512,21 @@ class Api:
             need = self._missing()
             if need:
                 return f"Скачайте {', '.join(x['title'] for x in need)}: Настройки → Модели"
-            return "" if self._worker.start() else "Очередь уже идёт"
+            if not self._worker.start():
+                return "Очередь уже идёт"
+            self._hold_queue()
+            return ""
 
     def pause(self) -> None:
         self._worker.pause()
 
-    def resume(self) -> None:
+    def resume(self) -> str:
+        """«Продолжить». Пока идёт текст на ходу, очередь ждёт: продолжится сама, когда он закончится."""
+        if self._live is not None and self._worker.busy:
+            self._live_paused_queue = True
+            return f"{HOLD}: продолжится сама"
         self._worker.resume()
+        return ""
 
     def stop_now(self) -> None:
         self._worker.stop_now()
@@ -764,10 +773,15 @@ class Api:
                                    self._rec_path, labels=both, prior=self._live_prev,
                                    voices=self._voices_get() if self._live_embed else None, embed=self._live_embed)
             self._rec.set_tap(self._live.feed)
-            if self._worker.busy and not self._worker.paused:  # распознавание очереди отнимало бы процессор
-                self._worker.pause()
-                self._live_paused_queue = True
-                self._emit({"type": "queue", "message": "Очередь на паузе, пока идёт текст на ходу"})
+            self._hold_queue()
+
+    def _hold_queue(self) -> None:
+        """Идёт текст на ходу – очередь на паузу (её распознавание отнимало бы процессор, и текст на ходу
+        отставал бы и выключался); он её и продолжит. И при включении текста, и при «Начать» во время него."""
+        if self._live is not None and self._worker.busy and not self._worker.paused:
+            self._worker.pause()
+            self._live_paused_queue = True
+            self._emit({"type": "queue", "message": HOLD})
 
     def _live_stop(self) -> None:
         """По одному: сеанс, который закрывает другой поток (текст на ходу сломался или отстал), «Стоп»

@@ -35,6 +35,7 @@ def api(tmp_path, monkeypatch):
     a = app.Api.__new__(app.Api)
     a._window, a._info = None, None
     a._reviews = {}
+    a._live, a._live_paused_queue = None, False
     a._info_lock = app.threading.Lock()
     a._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
     a._worker = jobqueue.Worker(a._queue)
@@ -461,6 +462,48 @@ def test_failed_apply_brings_the_draft_back(tmp_path, monkeypatch):
     assert draft["speakers"] == [{"name": "Аня"}] and draft["edits"] == 3 and draft["base"] == r.sig
     assert events[-1]["failed"] is True and "не применились" in events[-1]["text"]
     assert r.load()[1]["edits"] == 3  # открыли снова – правки на месте
+
+
+def test_queue_started_or_resumed_during_live_text_waits_for_it(api, monkeypatch):
+    a, tmp = api
+    a._downloading, a._dl_lock = "", app.threading.Lock()
+    a._live_paused_queue, a._live_on = False, True
+    a._live_lock, a._live_close = app.threading.Lock(), app.threading.Lock()
+    events = []
+    a._emit = events.append
+    monkeypatch.setattr(a, "_missing", lambda: [])
+    busy = {"on": False}
+    monkeypatch.setattr(jobqueue.Worker, "busy", property(lambda self: busy["on"]))
+
+    def start():
+        busy["on"] = True
+        return True
+    monkeypatch.setattr(a._worker, "start", start)
+
+    class Session:
+        def close(self):
+            return None
+
+    class Rec:
+        recording = True
+
+        def set_tap(self, fn):
+            pass
+    a._rec, a._live = Rec(), Session()
+    assert a.start() == "" and a._worker.paused and a._live_paused_queue  # «Начать» во время текста на ходу
+    assert events[-1] == {"type": "queue", "message": app.HOLD}
+    assert app.HOLD in a.resume() and a._worker.paused  # «Продолжить» – ждёт
+    a._rec.recording = False  # «Стоп» записи: текст на ходу закончился – очередь пошла
+    a._live_stop()
+    assert not a._worker.paused and not a._live_paused_queue
+
+    a._worker.pause()  # пауза своя, до текста на ходу: «Продолжить» во время него – тоже после него
+    a._rec.recording, a._live = True, Session()
+    assert a.resume() and a._worker.paused and a._live_paused_queue
+    a._live_on = False
+    a._live_stop()
+    assert not a._worker.paused
+    assert a.resume() == ""  # без текста на ходу – как раньше
 
 
 def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
