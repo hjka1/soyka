@@ -15,7 +15,6 @@
 """
 from __future__ import annotations
 
-import contextlib
 import json
 import tempfile
 import threading
@@ -32,7 +31,7 @@ import places
 import results
 from errors import SaysoError
 from asr.base import Segment, Word
-from results import AUTO, PAGE, PARTIAL, PROSODY, SPEAKERS, SRT, TEXT, Result
+from results import AUTO, PARTIAL, SPEAKERS, SRT, TEXT, Result
 
 MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
 STAGE_AUDIO = "Подготовка аудио"
@@ -438,8 +437,7 @@ class Runner:
                                    if keep else "на ролях: прежний полный результат не тронут, новый отброшен")
                     return out, None
                 self._write(res, {**text.files(), **roles} if hold else roles)
-                with contextlib.suppress(OSError):  # интонация старых версий – не к этим ролям; занят файл – не беда
-                    res.path(PROSODY).unlink(missing_ok=True)
+                results.drop_legacy(res)
             res.path(PARTIAL).unlink(missing_ok=True)
         self._log(out, job)
         return out, None
@@ -522,10 +520,9 @@ class Runner:
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")
-        prog.note(f"  Правки оператора: открой «{res.path(PAGE).name}» в окне программы (кнопка «Правки») или в "
-                  f"браузере – тогда сохрани .review.json в папку записи {res.folder} и перетащи его на apply_review.bat")
+        prog.note("  Правки: кнопка «Правки» у записи в окне программы (sayso.bat)")
         # .auto.json – нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
-        return {SPEAKERS: r["txt"], PAGE: r["html"], AUTO: json.dumps(r["data"], ensure_ascii=False)}
+        return {SPEAKERS: r["txt"], AUTO: json.dumps(r["data"], ensure_ascii=False)}
 
     def _log(self, out: Outcome, job: Job) -> None:
         """Строка в журнал прогонов этой машины: по нему окно оценивает время следующего прогона.

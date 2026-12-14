@@ -30,7 +30,7 @@ def test_data_next_to_program_models_folder_from_settings(home, tmp_path_factory
     assert places.models() == home / "shared" / "models"
     places.save_settings(models_dir=None)
     assert places.models() == home / "models" and places.settings() == {}
-    assert places.resource("review_template.html").exists()
+    assert places.resource("ui/review.js").exists()
 
 
 def test_broken_settings_say_what_to_do(home):

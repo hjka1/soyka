@@ -210,7 +210,7 @@ function renderRunning() {   // только ячейка записи в раб
 function actsHtml(it) {
   const s = it.state;
   const rm = `<button class="small danger" data-act="remove" title="Убрать из очереди (файлы остаются)">✕</button>`;
-  const page = it.page ? `<button class="small" data-act="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>`
+  const page = it.review ? `<button class="small" data-act="page" title="Исправить имена, говорящих, слова">Правки</button>`
     : `<button class="small" disabled title="Распознана без спикеров. Включите «Спикеры» и распознайте заново (↻)">Правки</button>`;
   if (s === "done") return `${page}
     <button class="small" data-act="text">Текст</button><button class="small" data-act="folder">Папка</button>
@@ -627,7 +627,7 @@ function renderRecJob() {
     const lost = lostOf(it);
     html = `<span class="badge b-done">Готово</span>`
       + (lost.length ? `<span class="pchip lost" title="Отмечены, но в записи их голос не нашёлся">Не найдены: ${esc(lost.join(", "))}</span>` : "")
-      + (it.page ? `<button class="small" data-rj="page" title="Страница правок: исправить имена, говорящих, слова">Правки</button>`
+      + (it.review ? `<button class="small" data-rj="page" title="Исправить имена, говорящих, слова">Правки</button>`
         : `<button class="small" disabled title="Распознана без спикеров">Правки</button>`)
       + `<button class="small" data-rj="text">Текст</button><button class="small" data-rj="folder">Папка</button>`;
     if (recFinal !== it.id) showRecFinal(it.id);
@@ -1203,6 +1203,6 @@ $("nsOk").onclick = async () => {
   if (!r.ok) { err.textContent = r.text; return; }
   $("nsDlg").hidden = true;
   const x = rvs.get(nsId);
-  if (x) { x.ed.rename(answers, true); rvStatus(x, r.text); }   // имена уже в файле правок
+  if (x) { x.ed.rename(answers); rvStatus(x, r.text); }   // имена уже в файле правок
   else toast(r.text);
 };

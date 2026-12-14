@@ -10,7 +10,7 @@ r"""Разложить прежние результаты по папкам (re
 записи с прежними результатами (а в папке диктофона и из очереди – для каждой):
 - запись копируется в свою папку, сама остаётся где была; записи диктофона переносятся – они свои;
 - результаты и служебные файлы записи переносятся в папки моделей и в служебные;
-- страницы правок пересобираются из своих же данных: звук они берут из папки записи;
+- страницы правок прежних версий переносятся как есть: программа их больше не делает и убирает при новых спикерах или правках;
 - очередь окна переходит на запись в её папке.
 Ничего не перезаписывается: занятое место – запись пропускается и называется в отчёте.
 Окно sayso на это время закройте: при закрытии оно записало бы очередь со старыми путями.
@@ -28,9 +28,6 @@ import errors
 import places
 import results
 from pipeline import MEDIA_EXT
-
-AUDIO_UP = 'au.src = "../"'  # страница нынешнего шаблона ищет запись на уровень выше (review_template.html)
-
 
 @dataclass
 class Item:
@@ -205,31 +202,7 @@ def _one(it: Item, errs: list[str]) -> bool:
                 pass
         errs.append(f"{it.recording}: {e}")
         return False
-    for _, dst in it.files:
-        if dst.name.endswith(results.NAMES[results.PAGE]):
-            try:
-                rebuild_page(dst)
-            except (OSError, ValueError) as e:  # испорчена: файлы уже на месте, страница – как была
-                errs.append(f"{dst}: страница правок не пересобрана ({e})")
     return True
-
-
-def rebuild_page(page: Path) -> None:
-    """Страница правок старого шаблона искала запись рядом с собой: пересобрать из её же данных."""
-    import rename
-    import speakers
-
-    html = page.read_text(encoding="utf-8")
-    if AUDIO_UP in html:
-        return
-    found = rename.page_data(html)
-    if found is not None:
-        tmp = page.with_name(page.name + ".tmp")
-        try:
-            tmp.write_text(speakers.review_html(found[0]), encoding="utf-8")
-            os.replace(tmp, page)
-        finally:
-            tmp.unlink(missing_ok=True)
 
 
 def _fix_queue(queue_file: Path, moved: dict[str, Path], errs: list[str]) -> None:

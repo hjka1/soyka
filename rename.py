@@ -32,7 +32,6 @@ import errors
 import results
 from pipeline import MEDIA_EXT
 
-EMBED = "const EMBEDDED = "  # строка страницы правок с данными (review_template.html)
 BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
 RESERVED = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?",
                       re.IGNORECASE)  # имена устройств Windows
@@ -70,25 +69,6 @@ def check_name(stem: str) -> str:
     if len(stem) > 200:
         return "Слишком длинное имя"
     return ""
-
-
-def page_data(html: str) -> tuple[dict, int] | None:
-    """Данные страницы правок и номер их строки; None, если строки с данными нет."""
-    lines = html.split("\n")
-    for i, line in enumerate(lines):
-        if line.startswith(EMBED) and line.rstrip("\r").endswith(";"):
-            return json.loads(line.rstrip("\r")[len(EMBED):-1].replace("<\\/", "</")), i
-    return None
-
-
-def with_page_data(html: str, data: dict) -> str:
-    found = page_data(html)
-    if found is None:
-        return html
-    lines = html.split("\n")
-    cr = "\r" if lines[found[1]].endswith("\r") else ""
-    lines[found[1]] = EMBED + json.dumps(data, ensure_ascii=False).replace("</", "<\\/") + ";" + cr
-    return "\n".join(lines)
 
 
 def _same_file(a: Path, b: Path) -> bool:
@@ -188,9 +168,6 @@ def _fixed(path: Path, kind: str, res: results.Result, old_media: str, new_media
             if data.get("media") == old_media:
                 data["media"] = new_media
             return json.dumps(data, ensure_ascii=False)
-        if kind == results.PAGE:
-            found = page_data(text)
-            return None if found is None else with_page_data(text, fix(found[0]))
     except ValueError:
         return None  # испорчен: переименуется как есть
     if kind in (results.SPEAKERS, results.PROSODY):
@@ -227,9 +204,12 @@ def apply(p: Plan) -> Path:
         for path, text in p.edits.items():
             tmp = path.with_name(path.name + ".tmp")
             try:
+                st = path.stat()
                 old = path.read_bytes()
                 tmp.write_text(text, encoding="utf-8")
                 os.replace(tmp, path)
+                # время изменения прежнее: по нему решается, действуют ли правки прежних версий (transcript.py)
+                os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
             except OSError as e:
                 tmp.unlink(missing_ok=True)
                 raise _busy(e, path.name) from e

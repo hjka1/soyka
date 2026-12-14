@@ -21,7 +21,27 @@ import errors
 import results
 from asr.whisper import SIZE, WhisperBackend
 from pipeline import MEDIA_EXT
-from rename import EMBED, page_data, with_page_data  # noqa: F401 (EMBED – для тестов)
+
+EMBED = "const EMBEDDED = "  # строка страницы правок прежних версий с данными
+
+
+def page_data(html: str) -> tuple[dict, int] | None:
+    """Данные страницы правок и номер их строки; None, если строки с данными нет."""
+    lines = html.split("\n")
+    for i, line in enumerate(lines):
+        if line.startswith(EMBED) and line.rstrip("\r").endswith(";"):
+            return json.loads(line.rstrip("\r")[len(EMBED):-1].replace("<\\/", "</")), i
+    return None
+
+
+def with_page_data(html: str, data: dict) -> str:
+    found = page_data(html)
+    if found is None:
+        return html
+    lines = html.split("\n")
+    cr = "\r" if lines[found[1]].endswith("\r") else ""
+    lines[found[1]] = EMBED + json.dumps(data, ensure_ascii=False).replace("</", "<\\/") + ";" + cr
+    return "\n".join(lines)
 
 
 def plan(folder: Path) -> list[tuple[Path, list[tuple[Path, Path]]]]:

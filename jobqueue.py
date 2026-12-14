@@ -470,8 +470,8 @@ class Worker:
         runner = runner or self.probe()
         job = item.job()
         if not item.restart and runner.done(job):
-            res = runner.result(job)  # страница правок есть, только если распознано со спикерами
-            return {"state": "done", "result": res.tag, "page": res.path(results.PAGE).exists(),
+            res = runner.result(job)  # править есть что, только если распознано со спикерами
+            return {"state": "done", "result": res.tag, "review": res.path(results.AUTO).exists(),
                     "found": found_speakers(res.path(results.SPEAKERS))}
         if item.error:  # раньше места остановки: такую запись очередь сама не берёт
             return {"state": "error", "error": item.error}

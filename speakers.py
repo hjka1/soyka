@@ -5,7 +5,7 @@
 ближайшему голосу по эмбеддингу, потом почти одинаковые голоса (косинус >= sim) сливаются.
 Слова получают спикера по наибольшему перекрытию во времени.
 
-Калибровка оператором: страница .review.html (см. review_template.html) и apply_review.py.
+Правки человека: вкладка «Правки» в окне (ui/review.js) и apply_review.py.
 Голоса, подтверждённые оператором, лежат в voices/<Имя>.npy и подписывают людей в следующих
 прогонах (папки – places.py). Модели ролей скачиваются в models/diar при первой нужде.
 """
@@ -492,22 +492,12 @@ def import_turns(data: dict) -> tuple[list[dict], list[str]]:
     return turns, names
 
 
-def review_html(data: dict) -> str:
-    """Страница правок для браузера: шаблон + общий редактор (ui/review.js и .css) + данные – одним файлом."""
-    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    ui = places.resource("ui")
-    return (places.resource("review_template.html").read_text(encoding="utf-8")
-            .replace("/*REVIEW_CSS*/", (ui / "review.css").read_text(encoding="utf-8"), 1)
-            .replace("/*REVIEW_JS*/", (ui / "review.js").read_text(encoding="utf-8").replace("</", "<\\/"), 1)
-            .replace("/*DATA*/null", blob, 1))
-
-
 def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int = 8, clusters: int = -1,
         threshold: float = 0.9, media: str = "", voice_sim: float = 0.6, params: dict | None = None,
         progress=None, stem: str = "", models_dir: Path | None = None, people: list[str] | None = None,
         split: tuple[Path, Path, str] | None = None,
         hints: list[tuple[float, float, str, bool]] | None = None) -> dict:
-    """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "html", "data", "n", "named"}.
+    """Полный проход: wav 16 кГц моно + слова с временем (от любой модели asr/) -> {"txt", "data", "n", "named"}.
     names (--names) – имена по порядку появления. Без них имена берутся из voices/ по сходству голоса
     (>= voice_sim); people – кто есть на записи (отмечены в окне): голоса сравниваются только с ними,
     а один человек при одном участнике без сохранённого голоса подписывается сразу (голос есть –
@@ -595,5 +585,5 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
          "diar_sec": round(t_diar, 1)}
     txt = render(turns, names, title)
     data = export(turns, names, title, media, p, stem)
-    return {"txt": txt, "html": review_html(data), "data": data, "n": n, "named": named, "me_emb": me_emb,
+    return {"txt": txt, "data": data, "n": n, "named": named, "me_emb": me_emb,
             "learn": learn}

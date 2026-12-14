@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import migrate_layout as mig  # noqa: E402
-import rename  # noqa: E402
 import results  # noqa: E402
 
 OLD_PAGE = "<html>\n<script>\nconst EMBEDDED = {};\nif (data.media) au.src = encodeURI(data.media);\n</script>\n"
@@ -73,8 +72,7 @@ def test_apply_copies_outside_recording_and_moves_results(ext):
     assert sorted(p.name for p in d.iterdir() if p.is_file()) == [
         "без результатов.m4a", "встреча.m4a", "пропала.gigaam-v4-rnnt.txt"]
     res = results.Result.of(home / "встреча.m4a", "gigaam-v4-rnnt")
-    html = res.path(results.PAGE).read_text(encoding="utf-8")
-    assert mig.AUDIO_UP in html and rename.page_data(html)[0]["media"] == "встреча.m4a"  # пересобрана
+    assert res.path(results.PAGE).read_text(encoding="utf-8").startswith("<html>")  # прежняя, как есть
     assert mig.show(mig.plan([d], own, None)) == mig.show(mig.Plan([], [d / "пропала.gigaam-v4-rnnt.txt"]))  # второй раз – нечего
 
 
@@ -120,19 +118,6 @@ def test_existing_target_file_is_not_overwritten(ext, tmp_path):
     assert "уже есть" in p.items[0].problem
     mig.apply(p, log=lambda s: None)
     assert target.read_text(encoding="utf-8") == "новое" and (d / "встреча.gigaam-v4-rnnt.txt").exists()
-
-
-def test_broken_page_is_reported_and_the_rest_goes_on(ext, tmp_path):
-    d, own = ext
-    (d / "встреча.gigaam-v4-rnnt.review.html").write_text("<script>\nconst EMBEDDED = {испорчено;\n</script>",
-                                                          encoding="utf-8")
-    q = tmp_path / "queue.json"
-    q.write_text(json.dumps({"version": 1, "items": [{"path": str(d / "встреча.m4a")}]}), encoding="utf-8")
-    done, errs = mig.apply(mig.plan([d], own, q), log=lambda s: None)
-    assert done == 1 and len(errs) == 1 and "не пересобрана" in errs[0]
-    page = d / "встреча" / "gigaam-v4-rnnt" / "встреча – правки.html"
-    assert "испорчено" in page.read_text(encoding="utf-8")  # как была, на новом месте
-    assert json.loads(q.read_text(encoding="utf-8"))["items"][0]["path"] == str((d / "встреча" / "встреча.m4a").resolve())
 
 
 def test_failure_midway_puts_the_recording_back(ext, tmp_path, monkeypatch):

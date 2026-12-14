@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import estimate  # noqa: E402
 import jobqueue  # noqa: E402
 import pipeline  # noqa: E402
+import results  # noqa: E402
 from test_pipeline import SEGS, Fake  # noqa: E402
 
 
@@ -88,12 +89,12 @@ def test_worker_runs_items_in_order_and_skips_done(env):
     assert [e["id"] for e in events if e["type"] == "done"] == [i.id for i in q.items]
     assert events[-1]["type"] == "idle"
     rows = w.snapshot()["items"]
-    assert [r["page"] for r in rows] == [False] * 3  # без спикеров – страницы правок нет
+    assert [r["review"] for r in rows] == [False] * 3  # без спикеров – править нечего
     assert rows[0]["result"] == "gigaam-v4-rnnt"
-    page = recs / "a" / "gigaam-v4-rnnt" / "a – правки.html"
-    assert (page.parent / "a – текст.txt").exists()
-    page.write_text("x", encoding="utf-8")
-    assert w.snapshot()["items"][0]["page"] is True
+    model = recs / "a" / "gigaam-v4-rnnt"
+    assert (model / "a – текст.txt").exists()
+    results.prepared(model / "служебные" / "a.auto.json").write_text("{}", encoding="utf-8")
+    assert w.snapshot()["items"][0]["review"] is True
     events.clear()
     w.start()
     w.wait(10)

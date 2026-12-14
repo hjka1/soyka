@@ -4,10 +4,10 @@ Thanks for looking. The most useful contributions right now are measurements, no
 
 ## Reports that help
 
-- **A benchmark table from your machine.** Run `bench_quality.bat` on a recording you corrected on the review page and paste the table into an issue with your CPU, OS, recording length, number of people and the model (`small`, `medium`, `large-v3`). The "Measured" section of the README grows from such reports.
+- **A benchmark table from your machine.** Run `bench_quality.bat` on a recording you corrected in the Review tab and paste the table into an issue with your CPU, OS, recording length, number of people and the model (`small`, `medium`, `large-v3`). The "Measured" section of the README grows from such reports.
 - **A voice-profile result across sessions.** Did `voices/` recognise the same people on a different day or microphone? Which `--voice-sim` worked? Numbers from the "имена по голосу верны" line and the per-speaker table are enough.
-- **macOS and Linux.** The Python code has nothing Windows-specific, but only the `.bat` launchers exist. A `.sh` twin and a report that `get_models.py`, `transcribe.py --speakers` and the review page work there would close that gap.
-- **Other languages.** Whisper and the diarization models are multilingual. The review page strings are Russian. Reports from other languages, or a small i18n of the page, are welcome.
+- **macOS and Linux.** The Python code has nothing Windows-specific, but only the `.bat` launchers exist. A `.sh` twin and a report that `get_models.py`, `transcribe.py --speakers` and the window work there would close that gap.
+- **Other languages.** Whisper and the diarization models are multilingual. The interface is Russian. Reports from other languages, or a small i18n of the window, are welcome.
 
 ## Code
 

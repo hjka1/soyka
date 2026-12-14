@@ -1,4 +1,4 @@
-/* редактор расшифровки (review.js): вкладка «Правки» в окне и страница «– правки.html»; всё внутри .rv */
+/* редактор расшифровки (review.js): вкладка «Правки» в окне; всё внутри .rv */
 .rv{--c0:#5cc8ff;--c1:#ffb454;--c2:#8be28b;--c3:#ff8fb3;--c4:#c7a3ff;--c5:#6ee7d8;--c6:#ffd86b;--c7:#ff9f6e;font-size:15px}
 .rv .rv-head{position:sticky;top:var(--rv-top,0);z-index:4;background:var(--bg);padding:10px 0 8px;margin-bottom:6px;border-bottom:1px solid var(--line)}
 .rv .rv-speakers{display:flex;gap:10px;flex-wrap:wrap}

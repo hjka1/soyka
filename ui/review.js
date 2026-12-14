@@ -1,6 +1,6 @@
 "use strict";
-// Редактор расшифровки – один на вкладку «Правки» в окне программы (app.js) и страницу «– правки.html»
-// в браузере (review_template.html). Рисует внутри root; звук, черновик и сохранение – у хозяина (host):
+// Редактор расшифровки во вкладке «Правки» окна программы (app.js). Рисует внутри root; звук, черновик
+// и сохранение – у хозяина (host):
 //   host.draft          – черновик прошлых правок {…данные, edits, when} или null
 //   host.saveDraft(d)   – сохранить черновик (d = null – убрать)
 //   host.play(a, b)     – проиграть запись с a по b секунд
@@ -749,18 +749,6 @@ window.SaysoReview = (() => {
     }
     document.addEventListener("keydown", onKey);
 
-    function speakersTxt() {
-      const total = {};
-      data.turns.forEach(tr => total[tr.spk] = (total[tr.spk] || 0) + (tr.end - tr.start));
-      const lines = ["# " + data.title, ""];
-      Object.keys(total).map(Number).sort((a, b) => a - b).forEach(k => {
-        const s = data.speakers[k]; lines.push(`- ${s.name}: ${ts(total[k])} речи`);
-      });
-      lines.push("");
-      data.turns.forEach(tr => lines.push(`[${ts(tr.start)}] ${data.speakers[tr.spk].name}: ${text(tr)}`));
-      return lines.join("\n") + "\n";
-    }
-
     load();
     renderAll();
     if (edits) host.status(`правок: ${edits}, черновик`);
@@ -768,18 +756,15 @@ window.SaysoReview = (() => {
     return {
       get edits() { return edits; },
       get title() { return data.title; },
-      stem: () => data.stem || (data.media || data.title).replace(/\.[^.]+$/, ""),
-      // для «Сохранить»: данные с отметкой времени и числом правок (текст в фокусе сначала дописывается)
+      // для «Применить»: данные с отметкой времени и числом правок (текст в фокусе сначала дописывается)
       payload() { if (root.contains(document.activeElement)) document.activeElement.blur(); return {...clone(data), saved: new Date().toISOString(), edits}; },
-      speakersTxt,
       reset() { host.saveDraft(null); host.draft = null; edits = 0; cur = -1; picked.clear(); anchor = -1; load(); renderAll(); host.status(""); },
       keepDraft() { host.saveDraft({...data, edits, when: new Date().toLocaleString("ru")}); },   // черновик – как сейчас
-      // тёзки: «другой человек» получает новое имя; saved – оно уже в файле правок (окно программы)
-      rename(answers, saved = false) {
+      // тёзки: «другой человек» получает новое имя (в файле правок оно уже есть)
+      rename(answers) {
         const fix = speakers => speakers.forEach(s => { if (answers[s.name]) s.name = answers[s.name]; });
         fix(data.speakers);
         [...undo, ...redo].forEach(x => fix(x.speakers));   // отмена не вернёт прежнее имя
-        if (!saved) persist();
         renderAll();
       },
       find: tab => findOpen(tab),   // окно «Найти и заменить»: "find" | "replace"
@@ -787,7 +772,7 @@ window.SaysoReview = (() => {
       destroy() { dragEnd(null, true); findClose(); padObs.disconnect(); document.removeEventListener("keydown", onKey); root.innerHTML = ""; },
     };
   }
-  // шпаргалка «?» над правками – одна на окно программы и страницу для браузера
+  // шпаргалка «?» над правками
   const HELP = [
     "<b>Время</b> у реплики – прослушать её, <kbd>Пробел</kbd> – пауза",
     "<b>Имя</b> человека – в карточке сверху (настоящее – чтобы потом узнавать его по голосу), говорящий у реплики – в списке рядом со временем",

@@ -60,6 +60,9 @@ def rec(folder: Path) -> Path:
 
 
 def test_renames_recording_its_folder_all_models_results_and_names_inside(folder):
+    import os
+    auto_old = results.Result.of(rec(folder), "whisper-medium").path(results.AUTO)
+    os.utime(auto_old, (1_000_000, 1_000_000))
     new = rename.rename(rec(folder), "Планёрка 05.12")
     home = folder / "Планёрка 05.12"
     assert new == home / "Планёрка 05.12.m4a"  # the dot in the name is not taken for an extension
@@ -70,11 +73,12 @@ def test_renames_recording_its_folder_all_models_results_and_names_inside(folder
     for kind in results.RECORDING_FILES:
         assert results.recording_file(new, kind).exists()
     res = {t: results.Result.of(new, t) for t in (*TAGS, "gigaam-v4-ctc")}
+    assert os.path.getmtime(res["whisper-medium"].path(results.AUTO)) == 1_000_000  # время прежнее (правки старых версий)
     auto = json.loads(res["whisper-medium"].path(results.AUTO).read_text(encoding="utf-8"))
     assert auto == {"title": "Планёрка 05.12.whisper-medium", "media": "Планёрка 05.12.m4a",
                     "stem": "Планёрка 05.12.whisper-medium", "turns": []}
     html = res["gigaam-v4-rnnt"].path(results.PAGE).read_text(encoding="utf-8")
-    assert rename.page_data(html)[0]["media"] == "Планёрка 05.12.m4a" and "const KEY = 1;" in html
+    assert '"media": "встреча.m4a"' in html  # страница прежних версий переносится как есть
     head = res["gigaam-v4-rnnt"].path(results.SPEAKERS).read_text(encoding="utf-8").splitlines()[0]
     assert head == "# Планёрка 05.12.gigaam-v4-rnnt"
     partial = json.loads(res["gigaam-v4-ctc"].path(results.PARTIAL).read_text(encoding="utf-8"))
@@ -211,7 +215,7 @@ def test_unreadable_result_after_moves_puts_everything_back(folder, monkeypatch)
     real = Path.read_bytes
 
     def locked(self):
-        if self.name.startswith("Планёрка") and self.name.endswith(results.NAMES[results.PAGE]):
+        if self.name.startswith("Планёрка") and self.name.endswith(results.NAMES[results.SPEAKERS]):
             raise PermissionError(13, "занят")
         return real(self)
     monkeypatch.setattr(Path, "read_bytes", locked)

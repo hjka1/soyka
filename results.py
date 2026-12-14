@@ -6,7 +6,7 @@ r"""Где лежат запись и её результаты.
         служебные\                        файлы самой записи: ход распознавания, текст на ходу
           Планёрка.progress.txt, Планёрка.live.txt, Планёрка.live.json
         gigaam-v4-rnnt\                   папка модели: метка модели (results.tag)
-          Планёрка – текст.txt, – субтитры.srt, – спикеры.txt, – правки.html
+          Планёрка – текст.txt, – субтитры.srt, – спикеры.txt
           служебные\                      файлы этого результата: автоматическая разметка, правки, место остановки
             Планёрка.auto.json, Планёрка.review.json, Планёрка.partial.json
         whisper-medium\ ...
@@ -31,7 +31,8 @@ import asr
 TEXT, SRT = ".txt", ".srt"
 SPEAKERS = ".speakers.txt"
 PROSODY = ".prosody.md"  # «– интонация.md» старых версий: интонацию больше не считают, файл переносят и убирают вместе с записью
-PAGE, REVIEW, AUTO = ".review.html", ".review.json", ".auto.json"
+PAGE = ".review.html"  # «– правки.html» старых версий (страница правок для браузера): переносят и убирают, как PROSODY
+REVIEW, AUTO = ".review.json", ".auto.json"
 PARTIAL = ".partial.json"  # место остановки распознавания, чтобы продолжить (pipeline.py)
 DRAFT = ".draft.json"  # несохранённые правки вкладки «Правки» (формат .review.json)
 # длинные раньше коротких: «.speakers.txt» тоже кончается на «.txt»
@@ -46,6 +47,7 @@ SERVICE_KINDS = (REVIEW, AUTO, PARTIAL, DRAFT)
 # файлы самой записи, не модели: в <папка записи>/служебные/<запись><вид>
 PROGRESS, LIVE_TEXT, LIVE_DATA = ".progress.txt", ".live.txt", ".live.json"
 RECORDING_FILES = (PROGRESS, LIVE_TEXT, LIVE_DATA)
+LEGACY = (PROSODY, PAGE)  # файлы старых версий: новые спикеры или правки их убирают
 
 
 def tag(asr_name: str, model: str | None = None) -> str:
@@ -226,3 +228,12 @@ def place(recording: Path) -> Path:
         tmp.unlink(missing_ok=True)
         raise
     return target
+
+
+def drop_legacy(res: Result) -> None:
+    """Убрать файлы старых версий (интонацию, страницу правок): они не к новым спикерам. Занят – не беда."""
+    for kind in LEGACY:
+        try:
+            res.path(kind).unlink(missing_ok=True)
+        except OSError:
+            pass

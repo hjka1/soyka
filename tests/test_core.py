@@ -79,15 +79,6 @@ def test_render_and_export_roundtrip():
     back, names = sp.import_turns(data)
     assert names == ["Анна", "Спикер 2"]
     assert "".join(w["word"] for w in back[1]["words"]).strip() == "Добрый день"
-    html = sp.review_html(data)
-    assert '"title": "Тест"' in html and "/*DATA*/null" not in html
-
-
-def test_review_html_escapes_script_close():
-    turns = _turns()
-    turns[0]["words"][0]["word"] = " </script><b>"
-    html = sp.review_html(sp.export(turns, [], "x", ""))
-    assert "</script><b>" not in html.split("const EMBEDDED")[1].split("\n")[0]
 
 
 def test_bench_compare_counts_edits():
