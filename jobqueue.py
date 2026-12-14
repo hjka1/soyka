@@ -634,7 +634,7 @@ class Worker:
         if runner.model is None and self._next(runner) is not None:  # модель и модели ролей, со скачиванием
             self.emit({"type": "loading"})
             try:
-                runner.load(self.needs_speakers())  # модели разметки – как требует Начать (Api._missing)
+                runner.load(self.needs_speakers())  # модели разметки – как требует Начать (ModelStore.missing)
             except (Exception, SystemExit) as e:
                 self.emit({"type": "fatal", "text": str(e) or type(e).__name__})
                 self.emit({"type": "idle"})

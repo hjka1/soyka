@@ -10,6 +10,7 @@ sys.path.insert(0, str(ROOT))
 pytest.importorskip("webview")
 import app  # noqa: E402
 import dictaphone  # noqa: E402
+import modelstore  # noqa: E402
 import jobqueue  # noqa: E402
 import results  # noqa: E402
 
@@ -35,7 +36,6 @@ def review(host, b: results.Result, id: str = "x") -> "app.Review":
 
 def recorder_of(a, me: str = "Миша") -> "app.Dictaphone":
     """Диктофон окна a: события – в a._emit (задать до вызова), «Начать» – a.start."""
-    a._downloading, a._dl_lock = "", app.threading.Lock()
     a._dict = app.Dictaphone(a._queue, a._worker, a._emit, lambda: me, a.start)
     return a._dict
 
@@ -43,11 +43,11 @@ def recorder_of(a, me: str = "Миша") -> "app.Dictaphone":
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     a = app.Api.__new__(app.Api)
-    a._window, a._info = None, None
+    a._window = None
     a._reviews = {}
-    a._info_lock = app.threading.Lock()
     a._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
     a._worker = jobqueue.Worker(a._queue)
+    a._models = app.ModelStore(a._worker, lambda e: a._emit(e))
     (tmp_path / "a.m4a").write_bytes(b"x")
     return a, tmp_path
 
@@ -118,9 +118,9 @@ def test_default_model_goes_to_settings_and_idle_queue(api, monkeypatch):
 def test_devices_named_by_kind_and_unavailable_ones_just_grey():
     from asr.devices import Device
     titles = {"cpu": "Процессор", "intel": "Встроенная видеокарта Intel", "cuda": "Дискретная видеокарта"}
-    d = app._device(Device("cuda", "Видеокарта NVIDIA (CUDA)", False, "видеокарты NVIDIA нет"), titles)
+    d = modelstore._device(Device("cuda", "Видеокарта NVIDIA (CUDA)", False, "видеокарты NVIDIA нет"), titles)
     assert d == {"key": "cuda", "title": "Дискретная видеокарта", "ok": False, "note": "", "setup": ""}
-    ok = app._device(Device("intel", "x", True, "Intel(R) Iris(R) Xe Graphics (iGPU)", "экспериментально"), titles)
+    ok = modelstore._device(Device("intel", "x", True, "Intel(R) Iris(R) Xe Graphics (iGPU)", "экспериментально"), titles)
     assert ok["title"] == "Встроенная видеокарта Intel" and ok["note"] == "экспериментально"
 
 
@@ -245,7 +245,6 @@ def test_intel_without_openvino_can_be_chosen_but_start_sends_to_settings(api, m
     assert not d.ok and d.setup == "openvino"
     monkeypatch.setattr(devices, "_windows_adapters", lambda: ["AMD Radeon RX 7600"])
     assert devices.intel_gpu().setup == ""  # видеокарты Intel нет – ставить нечего
-    a._downloading, a._dl_lock = "", app.threading.Lock()
     a._queue.set_options(device="intel", speakers=False)
     monkeypatch.setattr(app.places, "models", lambda: tmp)
     from asr import ovruntime
@@ -257,7 +256,6 @@ def test_intel_without_openvino_can_be_chosen_but_start_sends_to_settings(api, m
 
 def test_missing_downloads_block_start_and_are_listed_for_the_window(api, monkeypatch):
     a, tmp = api
-    a._downloading, a._dl_lock = "", app.threading.Lock()
     monkeypatch.setattr(app.places, "models", lambda: tmp)
     a._queue.set_options(speakers=True, device="cpu", asr="gigaam-v4-rnnt", model=None)
     snap = a.snapshot()
@@ -295,7 +293,6 @@ def test_openvino_row_only_with_intel_graphics(api, monkeypatch):
     a, tmp = api
     from asr import devices
 
-    a._downloading = ""
     monkeypatch.setattr(app.places, "models", lambda: tmp)
     from asr import ovruntime
 
@@ -471,7 +468,7 @@ def test_queue_started_or_resumed_during_live_text_waits_for_it(api, monkeypatch
     events = []
     a._emit = events.append
     d = recorder_of(a)
-    monkeypatch.setattr(a, "_missing", lambda: [])
+    monkeypatch.setattr(a._models, "missing", lambda with_speakers=None: [])
     busy = {"on": False}
     monkeypatch.setattr(jobqueue.Worker, "busy", property(lambda self: busy["on"]))
 
@@ -625,3 +622,26 @@ def test_rename_person_in_people_queue_and_finished_transcripts(api, monkeypatch
         assert "стоит" in a.rename_person("Аня", "Анна")["error"]
     finally:
         a._worker.files.release()
+
+
+def test_download_blocks_start_and_openvino_rechecks_devices(api, monkeypatch):
+    a, tmp = api
+    events = []
+    a._models = modelstore.ModelStore(a._worker, events.append)
+    monkeypatch.setattr(modelstore.places, "models", lambda: tmp)
+    go = app.threading.Event()
+    monkeypatch.setattr(modelstore.catalog, "fetch", lambda key, d: go.wait(5))
+    a._models._info = {"models": []}  # устройства уже проверены
+    assert a.download_model(modelstore.catalog.OPENVINO) == ""
+    try:
+        assert a.start() == "Дождитесь, пока скачается модель" and not a._worker.busy
+        assert a.download_model("roles") == "Уже скачивается другая модель"
+        assert "скачивание" in a.delete_model("roles")["error"]
+    finally:
+        go.set()
+    for _ in range(100):
+        if events and events[-1]["type"] == "devices":
+            break
+        app.time.sleep(0.05)
+    assert [e["type"] for e in events] == ["models", "devices"] and events[0]["text"] == ""
+    assert a._models.downloading == "" and a._models._info is None  # видеокарта Intel – проверить заново

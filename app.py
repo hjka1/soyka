@@ -3,8 +3,8 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
     sayso.bat                                  (или venv\Scripts\pythonw.exe app.py)
 
 Окно – страница ui/app.html и этот мост к ней. Вся работа – в jobqueue.py (очередь и поток
-распознавания), dictaphone.py (диктофон и текст на ходу), rename.py, places.py, people.py, transcript.py:
-здесь только вызовы из страницы и события в неё.
+распознавания), dictaphone.py (диктофон и текст на ходу), modelstore.py (модели: какие есть, скачать,
+удалить), rename.py, places.py, people.py, transcript.py: здесь только вызовы из страницы и события в неё.
 
 - Страница зовёт методы Api (window.pywebview.api.*); каждый вызов идёт в своём потоке pywebview.
 - События очереди (начало, этап, доля, конец, ошибка) уходят в страницу через sayso.event(...).
@@ -23,7 +23,6 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
 from __future__ import annotations
 
 import contextlib
-import dataclasses
 import json
 import os
 import re
@@ -48,6 +47,7 @@ import status
 import transcript
 from dictaphone import HOLD, Dictaphone
 from errors import SaysoError
+from modelstore import ModelStore
 from jobqueue import OPTION_KEYS, Queue, Worker
 from results import AUTO, DRAFT, REVIEW, SPEAKERS, TEXT
 
@@ -91,11 +91,8 @@ class Api:
         self._window: webview.Window | None = None
         self._queue = Queue()
         self._worker = Worker(self._queue, self._emit)
-        self._info: dict | None = None
-        self._info_lock = threading.Lock()
+        self._models = ModelStore(self._worker, self._emit)
         self._dict = Dictaphone(self._queue, self._worker, self._emit, self._me, self.start)
-        self._downloading: str = ""  # какая модель сейчас скачивается из настроек
-        self._dl_lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
         self._reviews: dict[str, Review] = {}  # открытые вкладки «Правки»: id записи -> правки
         self._player = player.Player(self._path_of)
         if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
@@ -147,24 +144,8 @@ class Api:
 
     # ---------------------------------------------------------------- что есть
     def info(self) -> dict:
-        """Модели, их языки и устройства этой машины (проверка видеокарт – несколько секунд, один раз)."""
-        with self._info_lock:
-            if self._info is None:
-                from asr import devices
-
-                seen, models = {}, []
-                titles = {"cpu": "Процессор", **devices.gpu_titles()}
-                for m in catalog.window_models():
-                    cls = asr.backend_class(m.asr)
-                    dk = (cls.devices, cls.cuda_runtime)
-                    if dk not in seen:
-                        seen[dk] = devices.detect(cls.devices, cls.cuda_runtime)
-                    models.append({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title,
-                                   "languages": ["auto"] if cls.language_free else list(cls.languages) if cls.languages else None,
-                                   "devices": [_device(d, titles) for d in seen[dk]]})
-                self._info = {"models": models, "cpu_threads": devices.cpu_threads(),
-                              "cpu_hybrid": devices.cpu_hybrid(), "cpu_total": os.cpu_count() or 0}
-            return self._info
+        """Модели, их языки и устройства этой машины (modelstore.py)."""
+        return self._models.info()
 
     def snapshot(self) -> dict:
         """Очередь для окна, ключ её модели и чего не хватает для запуска (окно скажет, что скачать)."""
@@ -173,17 +154,7 @@ class Api:
         except SaysoError:  # неизвестная модель в настройках: окно покажет первую, ошибку скажет очередь
             key = ""
         snap = self._worker.snapshot()
-        return {**snap, "model_key": key, "missing": self._missing(snap["needs_speakers"])}
-
-    def _missing(self, with_speakers: bool | None = None) -> list[dict]:
-        """Что надо скачать для очереди: модели разметки – если спикеры нужны хоть одной ждущей записи."""
-        try:
-            if with_speakers is None:
-                with_speakers = self._worker.needs_speakers()
-            opts = dataclasses.replace(self._queue.opts, speakers=with_speakers)
-            return catalog.missing(opts, places.models())
-        except (SaysoError, OSError):  # испорченные настройки, недоступный диск: скажет сам запуск
-            return []
+        return {**snap, "model_key": key, "missing": self._models.missing(snap["needs_speakers"])}
 
     def people(self) -> list[dict]:
         """Сохранённые люди; «Я» – первым, даже пока его голоса нет."""
@@ -343,14 +314,8 @@ class Api:
         if self._worker.busy or any(r["state"] in ("paused", "unknown") for r in self._worker.snapshot()["items"]):
             return False
         key = self._default_key()
-        self._queue.set_options(**catalog.fit_options(key, self._queue.opts, self._usable(key)))
+        self._queue.set_options(**catalog.fit_options(key, self._queue.opts, self._models.usable(key)))
         return True
-
-    def _usable(self, key: str) -> list[str] | None:
-        """Устройства модели, которые можно выбрать на этой машине; None – ещё не проверены."""
-        info = self._info
-        m = next((m for m in info["models"] if m["key"] == key), None) if info else None
-        return [d["key"] for d in m["devices"] if d["ok"] or d["setup"]] if m else None
 
     def choose_model(self, key: str) -> str:
         """Модель для очереди из списка справа: устройство и язык подбираются под неё (catalog.fit_options)."""
@@ -358,7 +323,7 @@ class Api:
             return "Настройки меняются, когда очередь стоит"
         if key not in [m.key for m in catalog.window_models()]:
             return "Нет такой модели"
-        self._queue.set_options(**catalog.fit_options(key, self._queue.opts, self._usable(key)))
+        self._queue.set_options(**catalog.fit_options(key, self._queue.opts, self._models.usable(key)))
         return ""
 
     def set_default_model(self, key: str) -> dict:
@@ -436,17 +401,10 @@ class Api:
 
     # ---------------------------------------------------------------- кнопки
     def start(self) -> str:
-        with self._dl_lock:
-            if self._downloading:
-                return "Дождитесь, пока скачается модель"
-            need = self._missing()
-            if need:
-                return f"Скачайте {', '.join(x['title'] for x in need)}: Настройки → Модели"
-            if not self._worker.start():
-                return "Очередь уже идёт"
-            if self._worker.held:
-                self._emit({"type": "queue", "message": HOLD})
-            return ""
+        msg = self._models.start()  # не всё скачано или скачивается – скажет
+        if not msg and self._worker.held:
+            self._emit({"type": "queue", "message": HOLD})
+        return msg
 
     def pause(self) -> None:
         self._worker.pause()
@@ -557,7 +515,7 @@ class Api:
     def choose_dir(self, which: str) -> dict:
         """Окно выбора папки моделей (models) или записей (recordings); -> новые настройки."""
         busy = {"error": "Папка моделей меняется, когда очередь стоит и ничего не скачивается"}
-        if which == "models" and (self._worker.busy or self._downloading):
+        if which == "models" and (self._worker.busy or self._models.downloading):
             return busy
         try:
             cur = places.models() if which == "models" else places.recordings()
@@ -566,9 +524,11 @@ class Api:
         got = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(cur if cur.exists() else Path.home()))
         if not got:
             return self.settings()
-        if which == "models" and (self._downloading or not self._worker.reset()):  # очередь успели запустить, пока было открыто окно
-            return busy
-        places.save_settings(**{"models_dir" if which == "models" else "recordings_dir": str(got[0])})
+        if which == "models":
+            if not self._models.set_folder(str(got[0])):  # очередь или скачивание успели начаться, пока было открыто окно
+                return busy
+        else:
+            places.save_settings(recordings_dir=str(got[0]))
         return self.settings()
 
     # ---------------------------------------------------------------- диктофон (dictaphone.py)
@@ -613,64 +573,15 @@ class Api:
         subprocess.Popen(["explorer", "/select,", str(p)], creationflags=places.NO_WINDOW)
         return ""
 
-    # ---------------------------------------------------------------- модели
+    # ---------------------------------------------------------------- модели (modelstore.py)
     def models(self) -> dict:
-        try:
-            d = places.models()
-        except SaysoError as e:
-            return {"error": str(e), "rows": []}
-        from asr import devices
-
-        intel = any("intel" in a.lower() for a in devices._windows_adapters())  # без неё OpenVINO не нужен
-        return {"rows": catalog.rows(d, intel=intel), "downloading": self._downloading}
+        return self._models.rows()
 
     def download_model(self, key: str) -> str:
-        """Скачать в фоне; ход скачивания – событиями status (status.py), конец – событием models."""
-        try:
-            d = places.models()
-        except SaysoError as e:
-            return str(e)
-        with self._dl_lock:
-            if self._downloading:
-                return "Уже скачивается другая модель"
-            if self._worker.busy:
-                return "Модели скачиваются, когда очередь стоит"
-            self._downloading = key
-        threading.Thread(target=self._download, args=(key, d), daemon=True).start()
-        return ""
-
-    def _download(self, key: str, d: Path) -> None:
-        text = ""
-        try:
-            catalog.fetch(key, d)
-        except (Exception, SystemExit) as e:  # noqa: BLE001 – обрыв связи, место; sys.exit чужой библиотеки
-            text = f"Не скачалось: {e}"
-        finally:
-            if key == catalog.OPENVINO:
-                with self._info_lock:
-                    self._info = None  # устройства проверятся заново: видеокарта Intel стала доступна
-            self._downloading = ""
-        self._emit({"type": "models", "text": text})
-        if key == catalog.OPENVINO:
-            self._emit({"type": "devices"})
+        return self._models.download(key)
 
     def delete_model(self, key: str) -> dict:
-        if self._downloading:
-            return {"error": "Идёт скачивание модели"}
-        if not self._worker.reset():  # загруженная модель держит свои файлы
-            return {"error": "Модели удаляются, когда очередь стоит"}
-        import gc
-
-        gc.collect()  # отпустить файлы только что выгруженной модели
-        try:
-            later = catalog.delete(key, places.models())
-        except (OSError, ValueError, KeyError, RuntimeError, SaysoError) as e:
-            return {"error": f"Не удалилась: {e}"}
-        if key == catalog.OPENVINO and not later:
-            with self._info_lock:
-                self._info = None
-            self._emit({"type": "devices"})
-        return {**self.models(), "message": later or ""}
+        return self._models.delete(key)
 
     def delete_voice(self, name: str) -> list[dict]:
         """Удалить голос. «Я» при этом остаётся – пропадают только образцы его голоса."""
@@ -829,13 +740,6 @@ class Review:
                 pass
         # failed – не применились: окно вернёт правкам черновик (его убрали при сохранении)
         self._app._emit({"type": "review", "id": self.id, "text": text, "done": done, "failed": failed})
-
-
-def _device(d, titles: dict[str, str]) -> dict:
-    """Устройство для списка в окне: недоступное – просто серым, без объяснений; setup – что скачать,
-    чтобы заработало (видеокарта Intel без OpenVINO: выбрать можно, окно отправит в настройки)."""
-    return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else "",
-            "setup": d.setup}
 
 
 def _open(p: Path) -> str:
