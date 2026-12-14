@@ -134,15 +134,11 @@ def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch)
     host._queue.set_options(threads=4)
     b = res(tmp_path, "встреча")
     r = review(host, b)
-    assert r.save_review("speakers", "текст")["ok"]
-    assert b.path(results.SPEAKERS).read_text(encoding="utf-8") == "текст"
     r._apply = lambda js: applied.append(js)  # без потока
-    assert r.save_review("review", "{}")["ok"]
+    assert r.save_review("{}")["ok"]
     assert applied == [tmp_path / "встреча" / TAG / results.SERVICE_DIR / "встреча.review.json"]
-    assert r.save_review("../../evil", "x")["ok"]  # вид не из списка – это текст, путь из имени страницы
-    assert not (tmp_path.parent / "evil").exists() and not (tmp_path / "evil").exists()
     host._result = lambda i, kind: None  # запись убрали из очереди
-    assert not r.save_review("speakers", "текст")["ok"]
+    assert not r.save_review("{}")["ok"]
 
 
 def test_review_apply_waits_for_the_recording_in_work(tmp_path, monkeypatch):
@@ -194,10 +190,10 @@ def test_review_save_drops_draft_and_refuses_a_replaced_transcript(tmp_path):
     r.load()
     r._apply = lambda js: None
     r.draft(app.json.dumps(data))
-    assert r.save_review("review", "{}")["ok"] and not b.path(results.DRAFT).exists()  # правки в файле
+    assert r.save_review("{}")["ok"] and not b.path(results.DRAFT).exists()  # правки в файле
     other = {**data, "turns": [{"spk": 0, "words": [{"w": " нет", "s": 2, "e": 3}]}]}
     b.path(results.PAGE).write_text(app.speakers.review_html(other), encoding="utf-8")  # распознали заново
-    got = r.save_review("review", "{}")
+    got = r.save_review("{}")
     assert not got["ok"] and "заново" in got["text"]
     r.draft(app.json.dumps(data))
     assert r.load()[1] is None  # черновик прежней расшифровки к новой не подхватывается
@@ -442,6 +438,29 @@ def test_apply_with_unlike_voices_asks_the_page(tmp_path, monkeypatch):
     r._js = lambda fn, arg: asked.append((fn, arg))
     r._apply(tmp_path / "a.json")
     assert asked == [("askNamesakes", [{"name": "Анна", "score": 0.3}])] and statuses[-1][1] is False
+
+
+def test_failed_apply_brings_the_draft_back(tmp_path, monkeypatch):
+    host = app.Api.__new__(app.Api)
+    host._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
+    host._queue.set_options(threads=2)
+    host._worker = jobqueue.Worker(host._queue)
+    events = []
+    host._emit = events.append
+
+    def boom(*a, **k):
+        raise OSError("запись занята")
+    monkeypatch.setattr(app.apply_review, "apply", boom)
+    b = res(tmp_path)
+    r = review(host, b)
+    r._apply = app.Review._apply.__get__(r)
+    monkeypatch.setattr(app.threading, "Thread", lambda target, args: type("T", (), {"start": lambda self: target(*args)})())
+    edited = {"title": b.base, "speakers": [{"name": "Аня"}], "turns": [], "edits": 3}
+    assert r.save_review(app.json.dumps(edited, ensure_ascii=False))["ok"]
+    draft = app.json.loads(b.path(results.DRAFT).read_text(encoding="utf-8"))
+    assert draft["speakers"] == [{"name": "Аня"}] and draft["edits"] == 3 and draft["base"] == r.sig
+    assert events[-1]["failed"] is True and "не применились" in events[-1]["text"]
+    assert r.load()[1]["edits"] == 3  # открыли снова – правки на месте
 
 
 def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):

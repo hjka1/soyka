@@ -564,9 +564,9 @@ class Api:
         r = self._review_of(id)
         return r.draft(body) if r else ""
 
-    def review_save(self, id: str, kind: str, body: str) -> dict:
+    def review_save(self, id: str, body: str) -> dict:
         r = self._review_of(id)
-        return r.save_review(kind, body) if r else {"ok": False, "text": "Правки закрыты"}
+        return r.save_review(body) if r else {"ok": False, "text": "Правки закрыты"}
 
     def review_namesakes(self, id: str, answers: dict) -> dict:
         """Ответ «Кто это?» – и когда правки этой записи уже закрыты (вопрос пришёл после закрытия)."""
@@ -907,8 +907,8 @@ class Api:
 
 
 class Review:
-    """Вкладка «Правки» одной записи очереди: черновик, «Сохранить» пишет .review.json (или «– спикеры.txt»)
-    у результата и применяет правки. Результат ищется по записи каждый раз: запись могли переименовать."""
+    """Вкладка «Правки» одной записи очереди: черновик, «Применить» пишет .review.json у результата и
+    применяет правки. Результат ищется по записи каждый раз: запись могли переименовать."""
 
     def __init__(self, app: Api, id: str):
         self._app, self.id = app, id
@@ -960,22 +960,20 @@ class Review:
         except (OSError, ValueError) as e:
             return f"Черновик правок не сохранился: {e}"
 
-    def save_review(self, kind: str, body: str) -> dict:
-        """kind: "review" – правки (.review.json, затем применить), "speakers" – текст (.speakers.txt)."""
+    def save_review(self, body: str) -> dict:
+        """«Применить»: правки – в .review.json, затем пересобрать файлы и пополнить голоса (_apply)."""
         try:
             res = self.result()
-            if kind == "review" and self.sig and self._page_sig(res) != self.sig:
+            if self.sig and self._page_sig(res) != self.sig:
                 return {"ok": False, "text": "Запись распознана заново: закройте правки и откройте снова"}
-            target = res.path(REVIEW if kind == "review" else SPEAKERS)
+            target = res.path(REVIEW)
             results.prepared(target).write_text(body, encoding="utf-8")
         except (OSError, ValueError) as e:
             return {"ok": False, "text": f"Не сохранилось: {e}"}
-        if kind != "review":
-            return {"ok": True, "text": f"Сохранено в {target.name}"}
         res.path(DRAFT).unlink(missing_ok=True)  # правки в файле; новые после этого – новый черновик
         # не daemon: закрытие окна не должно оборвать запись голосов и калибровки на середине
         threading.Thread(target=self._apply, args=(target,)).start()
-        return {"ok": True, "text": "Сохранено, применяю правки…"}
+        return {"ok": True, "text": "Применяю правки…"}
 
     def namesakes(self, answers: dict) -> dict:
         """Ответ окна «кто это» на непохожие голоса: {имя: ""} – тот же человек (образец записать),
@@ -1019,7 +1017,8 @@ class Review:
                 threads = cpu_threads()
             unlike = apply_review.apply(js, threads, log=log, same=same, ask=True)
         except (Exception, SystemExit) as e:  # noqa: BLE001 – страница должна узнать о любой ошибке
-            self._status(f"Правки сохранены, но не применились: {e}", done=False)
+            self._restore_draft(js)
+            self._status(f"Правки сохранены, но не применились: {e}", done=False, failed=True)
             return
         finally:
             files.release()
@@ -1032,16 +1031,30 @@ class Review:
         self._app._emit({"type": "people"})
         self._app._emit({"type": "applied"})
 
+    def _restore_draft(self, js: Path) -> None:
+        """Не применились: черновик (его убрали при сохранении) – из .review.json, чтобы правки открылись
+        снова и после закрытия вкладки. Черновик уже есть (вкладка открыта и правят) – не трогать."""
+        try:
+            res = self.result()
+            if res.path(DRAFT).exists():
+                return
+            d = json.loads(js.read_text(encoding="utf-8"))
+            d["base"] = self._page_sig(res)
+            results.prepared(res.path(DRAFT)).write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        except (OSError, ValueError, AttributeError):
+            pass
+
     def _js(self, fn: str, arg) -> None:
         self._app._emit({"type": "review", "id": self.id, fn: arg})
 
-    def _status(self, text: str, done: bool | None = None) -> None:
+    def _status(self, text: str, done: bool | None = None, failed: bool = False) -> None:
         if done is not None:  # страница правок пересобрана из сохранённого: дальше правки – к ней
             try:
                 self.sig = self._page_sig(self.result())
             except (OSError, ValueError):
                 pass
-        self._app._emit({"type": "review", "id": self.id, "text": text, "done": done})
+        # failed – не применились: окно вернёт правкам черновик (его убрали при сохранении)
+        self._app._emit({"type": "review", "id": self.id, "text": text, "done": done, "failed": failed})
 
 
 def _words_sig(data: dict) -> str:

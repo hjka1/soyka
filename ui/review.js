@@ -78,7 +78,7 @@ window.SaysoReview = (() => {
       if (d && d.turns && d.speakers) {
         edits = d.edits || 0;
         data = clone(d); delete data.edits; delete data.when;
-        banner.innerHTML = `<div class="banner">Подхвачены несохранённые правки${d.when ? " от " + d.when : ""}. «Сбросить правки» вернёт исходную расшифровку.</div>`;
+        banner.innerHTML = `<div class="banner">Подхвачен черновик правок${d.when ? " от " + d.when : ""}. «Сбросить правки» вернёт исходную расшифровку.</div>`;
       } else { data = clone(base); banner.innerHTML = ""; }
       // интонацию больше не считают: её поля из расшифровок прежних версий – не тащить в правки
       data.turns = data.turns.map(({contour, contour_fix, slope, end_semi, semi, loud_z, pauses, ...tr}) => tr);
@@ -88,7 +88,7 @@ window.SaysoReview = (() => {
     function persist() {
       edits++;
       host.saveDraft({...data, edits, when: new Date().toLocaleString("ru")});
-      host.status(`правок: ${edits}, не сохранено`);
+      host.status(`правок: ${edits}`);
     }
 
     // ---------- изменения: каждое – шаг отмены
@@ -744,7 +744,7 @@ window.SaysoReview = (() => {
 
     load();
     renderAll();
-    if (edits) host.status(`правок: ${edits}, не сохранено`);
+    if (edits) host.status(`правок: ${edits}, черновик`);
 
     return {
       get edits() { return edits; },

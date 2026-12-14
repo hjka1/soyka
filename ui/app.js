@@ -1022,8 +1022,9 @@ const rvs = new Map();   // id записи -> {id, ed, el, tab, title, status, 
 let rv = null;   // показанная сейчас
 let rvDraftChain = Promise.resolve();
 function draftOp(id, body) {   // запись и удаление черновика – строго по очереди: удалённый не вернётся
-  rvDraftChain = rvDraftChain.then(() => api.review_draft(id, body)).then(err => { if (err) toast(err); }, () => {});
-  return rvDraftChain;
+  const op = rvDraftChain.then(() => api.review_draft(id, body)).then(err => { if (err) toast(err); return !err; }, () => false);
+  rvDraftChain = op;
+  return op;   // -> записалось ли
 }
 const rvDirty = r => !!r.ed && r.ed.edits > 0 && r.ed.edits !== r.savedEdits;
 async function openReview(it) {
@@ -1077,13 +1078,27 @@ function draftSoon(x, d) {   // правки идут подряд: файл –
 function flushDraft(x) {
   clearTimeout(x.draftTimer);
   const body = x.draftBody; x.draftBody = undefined;
-  return body === undefined ? rvDraftChain : draftOp(x.id, body);
+  if (body === undefined) return rvDraftChain;
+  const n = x.ed.edits;
+  return draftOp(x.id, body).then(ok => {   // видно, что правки не пропадут, хоть их ещё не применили
+    // только поверх счётчика правок: сообщение о применении (или его ошибке) не затирать
+    if (ok && body && rvs.get(x.id) === x && x.ed.edits === n && x.status.startsWith("правок"))
+      rvStatus(x, `правок: ${n} · черновик сохранён ${new Date().toLocaleTimeString("ru", {hour: "2-digit", minute: "2-digit"})}`);
+  });
 }
 async function saveReview(x = rv) {
-  if (!x) return false;
+  if (!x || x.saving) return false;
+  if (!rvDirty(x)) {   // применять нечего: второй раз те же голоса легли бы в профили ещё раз
+    rvStatus(x, x.ed.edits ? "Эти правки уже применены" : "Правок нет");
+    return true;
+  }
+  x.saving = true;
   const out = x.ed.payload(), n = x.ed.edits;
-  await flushDraft(x);
-  const r = await api.review_save(x.id, "review", JSON.stringify(out, null, 1));
+  let r;
+  try {
+    await flushDraft(x);
+    r = await api.review_save(x.id, JSON.stringify(out, null, 1));
+  } finally { x.saving = false; }
   if (!r.ok) { rvStatus(x, r.text); return false; }
   x.savedEdits = n;
   rvStatus(x, r.text);
@@ -1097,7 +1112,10 @@ async function reviewEvent(e) {
     if (!e.askNamesakes && e.done != null) toast(e.text);
     return;
   }
+  if (e.failed) x.savedEdits = -1;   // не применились: правки снова не применены, черновик – вернуть
   if (e.text) rvStatus(x, e.text);
+  // правили, пока применялось (или не применились): черновик – заново, к пересобранной странице
+  if (e.done != null && x.ed.edits && x.ed.edits !== x.savedEdits) x.ed.keepDraft();
   if (e.done && x.ed.edits === x.savedEdits) {   // правки применены, после сохранения не правили: расшифровка – заново
     const r = await api.review_open(x.id);
     if (r.error || rvs.get(x.id) !== x) return;
@@ -1114,8 +1132,7 @@ function closeReview(id) {   // -> true, если закрыли
       $("rvCloseDlg").hidden = true; rvCloseAnswer = null;
       if (how === "cancel") return resolve(false);
       if (how === "save" && !await saveReview(x)) return resolve(false);
-      if (how === "drop") { x.draftBody = undefined; clearTimeout(x.draftTimer); await draftOp(id, null); }
-      else await flushDraft(x);
+      await flushDraft(x);   // «оставить черновиком»: подхватится при следующем открытии
       if (rvs.get(id) !== x) return resolve(true);
       api.review_close(id);
       rvs.delete(id); x.ed.destroy(); x.el.remove(); x.tab.remove();
@@ -1133,10 +1150,15 @@ function closeReview(id) {   // -> true, если закрыли
   });
 }
 $("rvCloseSave").onclick = () => rvCloseAnswer && rvCloseAnswer("save");
-$("rvCloseDrop").onclick = () => rvCloseAnswer && rvCloseAnswer("drop");
+$("rvCloseKeep").onclick = () => rvCloseAnswer && rvCloseAnswer("keep");
 $("rvCloseCancel").onclick = () => rvCloseAnswer && rvCloseAnswer("cancel");
 $("rvSave").onclick = () => saveReview();
-$("rvSaveTxt").onclick = async () => { const x = rv; if (x) rvStatus(x, (await api.review_save(x.id, "speakers", x.ed.speakersTxt())).text); };
+document.addEventListener("keydown", e => {   // Ctrl+S во вкладке правок – «Применить»
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyS" || !rv || !$("t-review").classList.contains("on")) return;
+  e.preventDefault();
+  if (e.repeat || document.querySelector(".modal:not([hidden])")) return;   // открыт вопрос – не применять поверх
+  saveReview();
+});
 $("rvFind").onclick = () => { if (rv) rv.ed.find("replace"); };
 $("rvReset").onclick = () => { if (rv && confirm("Убрать все правки и вернуть расшифровку как была?")) rv.ed.reset(); };
 

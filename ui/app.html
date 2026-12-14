@@ -180,8 +180,7 @@
   <div class="rv-col">
     <div class="rv-bar">
       <h2 id="rvTitle"></h2>
-      <button class="primary" id="rvSave">Сохранить и применить</button>
-      <button id="rvSaveTxt">Сохранить текст</button>
+      <button class="primary" id="rvSave" title="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button>
       <button id="rvFind" title="Найти и заменить (Ctrl+F, Ctrl+H)">Найти…</button>
       <button id="rvReset">Сбросить правки</button>
       <span class="rv-status" id="rvStatus"></span>
@@ -193,8 +192,9 @@
 
 <div class="modal" id="rvCloseDlg" hidden>
   <div class="mbox">
-    <h2>Правки не сохранены</h2>
-    <div class="mbtns col"><button class="primary" id="rvCloseSave">Сохранить и применить</button><button id="rvCloseDrop">Не сохранять</button><button id="rvCloseCancel">Отмена</button></div>
+    <h2>Применить правки?</h2>
+    <div class="mute small">Черновик подхватится, когда снова откроете «Правки»</div>
+    <div class="mbtns col"><button class="primary" id="rvCloseSave">Применить</button><button id="rvCloseKeep">Оставить черновиком</button><button id="rvCloseCancel">Отмена</button></div>
   </div>
 </div>
 <div class="modal" id="nsDlg" hidden>
