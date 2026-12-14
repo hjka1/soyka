@@ -191,14 +191,15 @@ class Api:
             key = catalog.key_of(self._queue.opts)
         except SaysoError:  # неизвестная модель в настройках: окно покажет первую, ошибку скажет очередь
             key = ""
-        return {**self._worker.snapshot(), "model_key": key, "missing": self._missing()}
+        snap = self._worker.snapshot()
+        return {**snap, "model_key": key, "missing": self._missing(snap["needs_speakers"])}
 
-    def _missing(self) -> list[dict]:
-        """Что надо скачать для очереди: модели разметки – и если «Спикеры» включены у своей записи (диктофон)."""
-        with self._queue.lock:
-            own = any(i.speakers for i in self._queue.items)
-        opts = dataclasses.replace(self._queue.opts, speakers=self._queue.opts.speakers or own)
+    def _missing(self, with_speakers: bool | None = None) -> list[dict]:
+        """Что надо скачать для очереди: модели разметки – если спикеры нужны хоть одной ждущей записи."""
         try:
+            if with_speakers is None:
+                with_speakers = self._worker.needs_speakers()
+            opts = dataclasses.replace(self._queue.opts, speakers=with_speakers)
             return catalog.missing(opts, places.models())
         except (SaysoError, OSError):  # испорченные настройки, недоступный диск: скажет сам запуск
             return []
@@ -419,20 +420,13 @@ class Api:
         self._queue.move(id, int(index))
 
     def set_clusters(self, id: str, n: int) -> str:
-        if id == self._worker.running:
-            return "Запись уже распознаётся"
-        return self._queue.set_clusters(id, int(n))
+        return self._worker.change_people(id, lambda: self._queue.set_clusters(id, int(n)))
 
     def add_person(self, id: str, name: str) -> str:
-        if id == self._worker.running:
-            return "Запись уже распознаётся"
-        return self._queue.add_person(id, name)
+        return self._worker.change_people(id, lambda: self._queue.add_person(id, name))
 
     def remove_person(self, id: str, name: str) -> str:
-        if id == self._worker.running:
-            return "Запись уже распознаётся"
-        self._queue.remove_person(id, name)
-        return ""
+        return self._worker.change_people(id, lambda: self._queue.remove_person(id, name))
 
     def set_options(self, changes: dict) -> str:
         if self._worker.busy:
@@ -496,11 +490,10 @@ class Api:
 
     # ---------------------------------------------------------------- открыть
     def _result(self, id: str, kind: str) -> Path | None:
-        row = next((r for r in self.snapshot()["items"] if r["id"] == id), None)
-        if not row or not row.get("result"):  # result – метка модели готового результата
-            return None
-        p = results.Result.of(Path(row["path"]), row["result"]).path(kind)
-        return p if p.exists() else None
+        """Файл вида kind готового результата записи; None – не готова, её нет или такого файла нет."""
+        res = self._worker.result_of(id)
+        p = res.path(kind) if res else None
+        return p if p and p.exists() else None
 
     # ---------------------------------------------------------------- вкладка «Правки»
     def review_open(self, id: str) -> dict:

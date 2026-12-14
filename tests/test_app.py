@@ -547,8 +547,7 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
 def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatch):
     a, tmp = api
     b = res(tmp)
-    row = {"id": "x", "path": str(tmp / "a" / "a.m4a"), "result": TAG}
-    monkeypatch.setattr(a, "snapshot", lambda: {"items": [row]})
+    monkeypatch.setattr(a._worker, "result_of", lambda id: b if id == "x" else None)
     assert a.result_lines("x") == {"lines": []}
     results.prepared(b.path(results.TEXT)).write_text("[00:00:01] Привет: как дела\n", encoding="utf-8")
     assert a.result_lines("x")["lines"] == [{"start": 1, "who": "", "text": "Привет: как дела"}]  # без спикеров – весь текст

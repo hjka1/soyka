@@ -110,19 +110,10 @@ function fitStatus(list = $("qlist")) {   // плашки – в один ряд
   list.style.setProperty("--status-w", Math.max(200, ...natural(".badges", 4)) + "px");
   list.style.setProperty("--acts-w", Math.max(32, ...natural(".acts", 5)) + "px");   // кнопки – сколько их есть
 }
-function speakersOf(it) { return it.speakers === null || it.speakers === undefined ? snap.options.speakers : it.speakers; }
-function editable(it) { return speakersOf(it) && ["queued", "paused", "error"].includes(it.state); }
-
-// отмечены на записи, но в готовой расшифровке их нет (голос не узнан или не говорили)
-function lostOf(it) {
-  if (it.state !== "done" || !it.found || !it.found.length) return [];
-  const found = new Set(it.found.map(p => p.toLowerCase())), seen = new Set();
-  return [...(it.people || []), ...(it.expected || [])].filter(p => {   // expected – из панели диктофона
-    const k = p.toLowerCase();
-    if (found.has(k) || seen.has(k)) return false;
-    seen.add(k); return true;
-  });
-}
+// правила записи считает Python (jobqueue): uses_speakers, people_block – почему участников менять нельзя,
+// lost – отмечены, но в готовой расшифровке их нет
+function speakersOf(it) { return !!it.uses_speakers; }
+function editable(it) { return !it.people_block; }
 
 function itemEl(it) {
   const el = document.createElement("div");
@@ -134,7 +125,7 @@ function itemEl(it) {
   const fresh = it.clusters > 0 ? it.clusters - it.people.length : 0;
   // спикеры: у готовой – кто говорит в расшифровке, у остальных – кого положили на запись
   const who = it.state === "done" ? (it.found || []).map(p => `<span class="pchip found" title="Говорит в расшифровке">${esc(p)}</span>`).join("")
-      + lostOf(it).map(p => `<span class="pchip lost" title="Отмечен, но в записи его голос не нашёлся">${esc(p)} · не найден</span>`).join("")
+      + (it.lost || []).map(p => `<span class="pchip lost" title="Отмечен, но в записи его голос не нашёлся">${esc(p)} · не найден</span>`).join("")
     : roles ? it.people.map(p => can
       ? `<span class="pchip">${esc(p)}<button data-rm="${esc(p)}" title="Убрать">✕</button></span>`
       : `<span class="pchip fixed">${esc(p)}</span>`).join("")
@@ -431,10 +422,7 @@ $("clearDone").onclick = async () => { await api.clear_done(); refresh(); };
 // ---------------------------------------------------------------- люди: из стопки справа на запись
 // почему человека нельзя положить на запись ("" – можно); причина видна на записи, пока его держат над ней
 function denyPerson(it, name) {
-  if (!speakersOf(it)) return "Включите «Спикеры» у записи";
-  if (it.state === "running") return "Запись уже распознаётся";
-  if (it.state === "done") return "Запись готова – участников меняют в «Правках»";
-  if (!editable(it)) return "Участников меняют, пока запись ждёт в очереди";
+  if (it.people_block) return it.people_block;
   if (it.people.includes(name)) return `${name} уже в этой записи`;
   if (it.clusters > 0 && it.people.length >= it.clusters) return `Участников ${it.clusters} – сначала увеличьте число`;
   return "";
@@ -454,9 +442,7 @@ function personDrop(el, it) {
     e.preventDefault(); e.stopPropagation();
     const name = dragPerson;
     dragPerson = null;
-    if (!speakersOf(it)) toast("Включите «Спикеры»");
-    else if (it.state === "done") toast("Запись уже готова – участников меняют на странице правок");
-    else toast(await api.add_person(it.id, name));
+    toast(it.people_block || await api.add_person(it.id, name));
     refresh();
   });
 }
@@ -624,7 +610,7 @@ function renderRecJob() {
     const l = live[it.id], name = l && l.stages[l.index];
     html = name ? `${esc(name)}… ${Math.round(Math.min(l.frac, 1) * 100)}%` : "Распознаётся…";
   } else if (it && it.state === "done") {
-    const lost = lostOf(it);
+    const lost = it.lost || [];
     html = `<span class="badge b-done">Готово</span>`
       + (lost.length ? `<span class="pchip lost" title="Отмечены, но в записи их голос не нашёлся">Не найдены: ${esc(lost.join(", "))}</span>` : "")
       + (it.review ? `<button class="small" data-rj="page" title="Исправить имена, говорящих, слова">Правки</button>`

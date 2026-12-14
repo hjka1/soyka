@@ -72,6 +72,43 @@ class Item:
     def job(self) -> Job:
         return Job(Path(self.path), self.clusters, [], list(self.people), self.restart, self.speakers)
 
+    def uses_speakers(self, opts: Options) -> bool:
+        """Считать ли спикеров: своя настройка записи или общая очереди (как Runner.speakers)."""
+        return opts.speakers if self.speakers is None else self.speakers
+
+
+WAITING = ("queued", "paused", "error")  # запись ещё ждёт распознавания: участников можно менять
+
+
+def people_block(item: Item, state: str, opts: Options) -> str:
+    """Почему участников записи сейчас менять нельзя ("" – можно)."""
+    if state == "running":
+        return "Запись уже распознаётся"
+    if state == "done":
+        return "Запись готова – участников меняют в «Правках»"
+    if state not in WAITING:
+        return "Участников меняют, пока запись ждёт в очереди"
+    if not item.uses_speakers(opts):
+        return "Включите «Спикеры» у записи"
+    return ""
+
+
+def needs_speakers(states: list[tuple[Item, str]], opts: Options) -> bool:
+    """Нужны ли модели разметки голосов: спикеры нужны хоть одной ждущей записи (нет таких – по общей настройке)."""
+    waiting = [i for i, s in states if s in WAITING]
+    return any(i.uses_speakers(opts) for i in waiting) if waiting else opts.speakers
+
+
+def lost(item: Item, found: list[str]) -> list[str]:
+    """Отмечены на записи (и в панели диктофона), но в готовой расшифровке их нет: голос не узнан или не говорили."""
+    if not found:
+        return []
+    have, out = {p.lower() for p in found}, []
+    for p in [*item.people, *item.expected]:
+        if p.lower() not in have and p.lower() not in {x.lower() for x in out}:
+            out.append(p)
+    return out
+
 
 def media_files(paths: list[str | Path]) -> list[Path]:
     """Файлы записей из перетащенного: файлы как есть, папки – вглубь, не медиа – мимо."""
@@ -481,23 +518,63 @@ class Worker:
             return {"state": "paused", "pos": state["pos"], "total": total}
         return {"state": "queued", "note": why}
 
+    def item_state(self, id: str) -> tuple[Item, dict]:
+        """Запись и её состояние (status) – по одной, без опроса всей очереди. KeyError – записи нет."""
+        item = self.queue.get(id)
+        return item, self.status(item)
+
+    def people_block(self, id: str) -> str:
+        """Почему участников записи сейчас менять нельзя ("" – можно)."""
+        try:
+            item, st = self.item_state(id)
+        except KeyError:
+            return "Записи больше нет в очереди"
+        except SaysoError as e:  # испорчен settings.json
+            return str(e)
+        return people_block(item, st["state"], self.queue.opts)
+
+    def change_people(self, id: str, change: Callable[[], str | None]) -> str:
+        """Поменять участников записи, если можно, иначе – почему нельзя. Под замком: поток не возьмёт
+        запись в работу между проверкой и правкой (участники попадут в распознавание)."""
+        with self._lock:
+            return self.people_block(id) or change() or ""
+
+    def needs_speakers(self) -> bool:
+        """Нужны ли модели разметки голосов очереди (jobqueue.needs_speakers по состоянию записей)."""
+        runner = self.probe()
+        with self.queue.lock:
+            items = list(self.queue.items)
+        return needs_speakers([(i, self.status(i, runner)["state"]) for i in items], self.queue.opts)
+
+    def result_of(self, id: str) -> results.Result | None:
+        """Готовый результат записи при нынешних настройках; None – не готова, её нет или настройки испорчены."""
+        try:
+            item, st = self.item_state(id)
+            return self.probe().result(item.job()) if st["state"] == "done" else None
+        except (KeyError, SaysoError):
+            return None
+
     def snapshot(self) -> dict:
         """Всё для отрисовки окна: настройки, записи с состоянием и оценкой времени."""
         try:
             runner = self.probe()
         except SaysoError as e:  # испорчен settings.json: окно покажет причину, а не закроется
             return {"options": {k: getattr(self.queue.opts, k) for k in OPTION_KEYS}, "settings_error": str(e),
-                    "items": [{**dataclasses.asdict(i), "name": Path(i.path).name, "state": "unknown"}
-                              for i in list(self.queue.items)],
+                    "items": [{**dataclasses.asdict(i), "name": Path(i.path).name, "state": "unknown",
+                               "uses_speakers": i.uses_speakers(self.queue.opts), "people_block": str(e), "lost": []}
+                              for i in list(self.queue.items)], "needs_speakers": self.queue.opts.speakers,
                     "eta_total": 0, "running": self.running, "busy": self.busy, "paused": self.paused, "stop_after": self.stop_after}
         runs = estimate.load_runs()
         o = self.queue.opts
         with self.queue.lock:
             items = list(self.queue.items)
-        out, total = [], 0.0
+        out, states, total = [], [], 0.0
         for it in items:
             st = self.status(it, runner)
-            row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st, "recognized": recognized(Path(it.path))}
+            states.append((it, st["state"]))
+            row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st, "recognized": recognized(Path(it.path)),
+                   "uses_speakers": it.uses_speakers(o), "people_block": people_block(it, st["state"], o),
+                   "lost": lost(it, st.get("found") or []) if st["state"] == "done" else []}
             if st["state"] in ("queued", "paused") and it.duration:
                 done = st["pos"] / st["total"] if st["state"] == "paused" and st["total"] else 0.0
                 job = it.job()
@@ -507,6 +584,7 @@ class Worker:
                 total += e.sec
             out.append(row)
         return {"options": {k: getattr(o, k) for k in OPTION_KEYS}, "items": out, "eta_total": round(total),
+                "needs_speakers": needs_speakers(states, o),
                 "running": self.running, "busy": self.busy, "paused": self.paused, "stop_after": self.stop_after}
 
     # ---------------------------------------------------------------- поток
@@ -534,7 +612,7 @@ class Worker:
         if runner.model is None and self._next(runner) is not None:  # модель и модели ролей, со скачиванием
             self.emit({"type": "loading"})
             try:
-                runner.load()
+                runner.load(self.needs_speakers())  # модели разметки – как требует Начать (Api._missing)
             except (Exception, SystemExit) as e:
                 self.emit({"type": "fatal", "text": str(e) or type(e).__name__})
                 self.emit({"type": "idle"})

@@ -245,7 +245,7 @@ def test_model_loads_before_the_first_item_and_failure_stops(env, tmp_path):
 
     def make(opts):
         r = pipeline.Runner(opts, runs=None, models_dir=tmp_path)
-        r.load = lambda: (_ for _ in ()).throw(SaysoError("Видеокарта Intel недоступна"))
+        r.load = lambda with_speakers=None: (_ for _ in ()).throw(SaysoError("Видеокарта Intel недоступна"))
         return r
     w.make_runner = make
     w.start()
@@ -357,3 +357,38 @@ def test_item_of_an_old_queue_is_copied_into_its_folder_before_the_run(env, tmp_
     assert q.items[0].path == str(home) and (recs / "a.m4a").exists()
     assert (recs / "a" / "gigaam-v4-rnnt" / "a – текст.txt").exists() and not (recs / "gigaam-v4-rnnt").exists()
     assert states(w) == [("a.m4a", "done")]
+
+
+def test_item_rules_live_in_one_place():
+    opts = pipeline.Options(speakers=True)
+    it = jobqueue.Item("a.m4a", people=["Анна"], expected=["Борис", "анна"])
+    assert it.uses_speakers(opts) and not jobqueue.Item("b.m4a", speakers=False).uses_speakers(opts)
+    assert jobqueue.people_block(it, "queued", opts) == ""
+    assert "распознаётся" in jobqueue.people_block(it, "running", opts)
+    assert "«Правках»" in jobqueue.people_block(it, "done", opts)  # окно раньше пускало сюда – Python нет
+    assert "Спикеры" in jobqueue.people_block(jobqueue.Item("b.m4a", speakers=False), "queued", opts)
+    assert jobqueue.lost(it, ["АННА"]) == ["Борис"] and jobqueue.lost(it, []) == []
+
+
+def test_roles_models_needed_only_when_a_waiting_item_uses_speakers():
+    on, off = pipeline.Options(speakers=True), pipeline.Options(speakers=False)
+    a, b = jobqueue.Item("a.m4a", speakers=False), jobqueue.Item("b.m4a", speakers=True)
+    assert jobqueue.needs_speakers([], on) and not jobqueue.needs_speakers([], off)  # нечего ждать – по общей настройке
+    assert not jobqueue.needs_speakers([(a, "queued")], on)  # раньше требовал модели, хотя записи они не нужны
+    assert jobqueue.needs_speakers([(b, "paused")], off)
+    assert not jobqueue.needs_speakers([(a, "queued"), (b, "done")], on)  # готовой записи модели уже не нужны
+
+
+def test_people_rules_with_broken_settings_answer_instead_of_failing(env, monkeypatch):
+    q, w, events, hooks, recs = env
+    it = q.add([recs / "a.m4a"])[0]
+    assert "Спикеры" in w.change_people(it.id, lambda: "не должно вызываться")  # спикеры в очереди выключены
+    it.speakers = True
+    assert w.change_people(it.id, lambda: None) == ""
+
+    def broken():
+        raise SaysoError("settings.json испорчен")
+    monkeypatch.setattr(w, "probe", broken)
+    assert "испорчен" in w.people_block(it.id) and w.result_of(it.id) is None
+    row = w.snapshot()["items"][0]
+    assert row["people_block"] and row["lost"] == []  # окно не даст менять участников
