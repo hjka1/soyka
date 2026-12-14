@@ -392,3 +392,22 @@ def test_people_rules_with_broken_settings_answer_instead_of_failing(env, monkey
     assert "испорчен" in w.people_block(it.id) and w.result_of(it.id) is None
     row = w.snapshot()["items"][0]
     assert row["people_block"] and row["lost"] == []  # окно не даст менять участников
+
+
+def test_hold_keeps_the_queue_waiting_apart_from_the_users_pause(env):
+    q, w, events, hooks, recs = env
+    q.add([recs / "a.m4a"])
+    w.hold()  # текст на ходу шёл ещё до «Начать»
+    w.start()
+    w.wait(0.5)
+    assert w.busy and w.paused and states(w) == [("a.m4a", "running")]
+    w.resume()  # «Продолжить» пользователя держание не снимает
+    w.wait(0.3)
+    assert w.busy and w.paused and not w.snapshot()["user_paused"]  # кнопка окна – «Пауза», не «Продолжить»
+    w.pause()  # своя «Пауза» во время текста на ходу – остаётся после него
+    w.release()
+    w.wait(0.3)
+    assert w.busy and w.paused and w.snapshot()["user_paused"] and not w.held
+    w.resume()
+    w.wait(10)
+    assert states(w) == [("a.m4a", "done")]

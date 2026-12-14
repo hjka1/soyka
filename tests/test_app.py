@@ -9,6 +9,7 @@ sys.path.insert(0, str(ROOT))
 
 pytest.importorskip("webview")
 import app  # noqa: E402
+import dictaphone  # noqa: E402
 import jobqueue  # noqa: E402
 import results  # noqa: E402
 
@@ -32,12 +33,18 @@ def review(host, b: results.Result, id: str = "x") -> "app.Review":
     return app.Review(host, id)
 
 
+def recorder_of(a, me: str = "Миша") -> "app.Dictaphone":
+    """Диктофон окна a: события – в a._emit (задать до вызова), «Начать» – a.start."""
+    a._downloading, a._dl_lock = "", app.threading.Lock()
+    a._dict = app.Dictaphone(a._queue, a._worker, a._emit, lambda: me, a.start)
+    return a._dict
+
+
 @pytest.fixture
 def api(tmp_path, monkeypatch):
     a = app.Api.__new__(app.Api)
     a._window, a._info = None, None
     a._reviews = {}
-    a._live, a._live_paused_queue = None, False
     a._info_lock = app.threading.Lock()
     a._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
     a._worker = jobqueue.Worker(a._queue)
@@ -346,10 +353,8 @@ def test_me_first_run_skip_rename_with_voice_and_queue(api, monkeypatch):
 
 def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monkeypatch):
     a, tmp = api
-    a._downloading, a._dl_lock = "", app.threading.Lock()
-    a._live, a._live_paused_queue, a._live_on, a._voices = None, False, False, None
-    a._live_lock, a._live_close = app.threading.Lock(), app.threading.Lock()
     a._emit = lambda e: None
+    d = recorder_of(a)
     a._queue.set_options(speakers=False)
     a.add_paths([str(tmp / "a.m4a")])
     new = tmp / "rec" / "rec.m4a"  # диктофон пишет сразу в свою папку
@@ -362,7 +367,7 @@ def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monke
 
         def set_tap(self, fn):
             pass
-    a._rec = Rec()
+    d.rec = Rec()
     monkeypatch.setattr(app.places, "models", lambda: tmp)
     monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: key != "roles")
     r = a.rec_stop(True)
@@ -375,7 +380,7 @@ def test_dictaphone_recording_goes_first_with_own_speakers_and_starts(api, monke
     new2 = tmp / "rec2" / "rec2.m4a"
     new2.parent.mkdir()
     new2.write_bytes(b"z")
-    a._rec.stop = lambda: new2
+    d.rec.stop = lambda: new2
     r = a.rec_stop(False)
     assert r["message"] == "" and started and a._queue.items[0].speakers is False
 
@@ -463,11 +468,9 @@ def test_failed_apply_brings_the_draft_back(tmp_path, monkeypatch):
 
 def test_queue_started_or_resumed_during_live_text_waits_for_it(api, monkeypatch):
     a, tmp = api
-    a._downloading, a._dl_lock = "", app.threading.Lock()
-    a._live_paused_queue, a._live_on = False, True
-    a._live_lock, a._live_close = app.threading.Lock(), app.threading.Lock()
     events = []
     a._emit = events.append
+    d = recorder_of(a)
     monkeypatch.setattr(a, "_missing", lambda: [])
     busy = {"on": False}
     monkeypatch.setattr(jobqueue.Worker, "busy", property(lambda self: busy["on"]))
@@ -478,29 +481,48 @@ def test_queue_started_or_resumed_during_live_text_waits_for_it(api, monkeypatch
     monkeypatch.setattr(a._worker, "start", start)
 
     class Session:
+        def __init__(self, *args, **kw):
+            pass
+
+        def feed(self, *args):
+            pass
+
         def close(self):
             return None
 
     class Rec:
         recording = True
 
+        def state(self):
+            return {"missing": {}}
+
         def set_tap(self, fn):
             pass
-    a._rec, a._live = Rec(), Session()
-    assert a.start() == "" and a._worker.paused and a._live_paused_queue  # «Начать» во время текста на ходу
+    monkeypatch.setattr(dictaphone.live, "Live", Session)
+    d.rec, d.model, d.live_on = Rec(), object(), True
+    d.live_start()  # текст на ходу пошёл до «Начать»: очередь держится, ещё не начавшись
+    assert a.start() == "" and a._worker.paused and a._worker.held  # «Начать» во время текста на ходу
     assert events[-1] == {"type": "queue", "message": app.HOLD}
     assert app.HOLD in a.resume() and a._worker.paused  # «Продолжить» – ждёт
-    a._rec.recording = False  # «Стоп» записи: текст на ходу закончился – очередь пошла
-    a._live_stop()
-    assert not a._worker.paused and not a._live_paused_queue
+    d.rec.recording = False  # «Стоп» записи: текст на ходу закончился – очередь пошла
+    d.live_stop()
+    assert not a._worker.paused and not a._worker.held and events[-1] == {"type": "queue", "message": ""}
 
-    a._worker.pause()  # пауза своя, до текста на ходу: «Продолжить» во время него – тоже после него
-    a._rec.recording, a._live = True, Session()
-    assert a.resume() and a._worker.paused and a._live_paused_queue
-    a._live_on = False
-    a._live_stop()
+    a._worker.pause()  # пауза своя, до текста на ходу: «Продолжить» во время него – пойдёт после него
+    d.rec.recording = True
+    d.live_start()
+    assert events[-1] == {"type": "queue", "message": app.HOLD}
+    assert a.resume() and a._worker.paused
+    d.live_on = False
+    d.live_stop()
     assert not a._worker.paused
-    assert a.resume() == ""  # без текста на ходу – как раньше
+    a._worker.pause()  # а своя «Пауза» без «Продолжить» текст на ходу не снимает
+    d.live_on = True
+    d.live_start()
+    d.live_on = False
+    d.live_stop()
+    assert a._worker.paused and not a._worker.held
+    assert a.resume() == "" and not a._worker.paused  # без текста на ходу – как раньше
 
 
 def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
@@ -508,19 +530,14 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
     import numpy as np
 
     a, tmp = api
-    a._downloading, a._dl_lock = "", app.threading.Lock()
-    a._live, a._live_paused_queue, a._live_on = None, False, False
-    a._live_lock, a._live_close = app.threading.Lock(), app.threading.Lock()
     a._emit = lambda e: None
-    a._live_embed, a._live_model = None, None
-    monkeypatch.setattr(app.people, "load", lambda: {"Анна": np.array([[1.0, 0.0]])})
-    a._voices = None
-    monkeypatch.setattr(a, "_me", lambda: "Миша")
+    d = recorder_of(a, me="Миша")
+    monkeypatch.setattr(dictaphone.people, "load", lambda: {"Анна": np.array([[1.0, 0.0]])})
     r = a.live_add("Анна")
     assert [x["label"] for x in r["rows"]] == ["Анна"] and r["rows"][0]["known"]
     assert "нельзя" in a.live_add("Анна/К")["error"]
     assert "устройства Windows" in a.live_add("CON")["error"]  # стало бы файлом voices/CON.npy
-    v = a._voices
+    v = d.voices
     s = v.assign(np.array([0.0, 1.0]))
     v.assign(np.array([1.0, 0.0]))
     r = a.live_rename(s, "Гость")
@@ -534,13 +551,13 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
 
         def set_tap(self, fn):
             pass
-    a._rec = Rec()
+    d.rec = Rec()
     monkeypatch.setattr(app.places, "models", lambda: tmp)
     monkeypatch.setattr(app.catalog, "downloaded", lambda key, d: True)
     monkeypatch.setattr(a._worker, "start", lambda: True)
     a.rec_stop(True)
     it = a._queue.items[0]
-    assert it.people == [] and it.clusters == 2 and a._voices is None  # «Люди» не сужаются: имена – подсказками
+    assert it.people == [] and it.clusters == 2 and d.voices is None  # «Люди» не сужаются: имена – подсказками
     assert it.expected == ["Миша", "Анна", "Гость"]  # Анну добавили руками: кого ждать в расшифровке
 
 

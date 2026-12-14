@@ -381,7 +381,8 @@ class Worker:
         self.make_runner = make_runner or (lambda opts: Runner(opts))
         self.running: str | None = None  # id записи в работе
         self.stop_after = False
-        self._paused = False  # «Пауза» держится и на следующую запись
+        self._paused = False  # «Пауза» пользователя: держится и на следующую запись
+        self._held = False  # очередь держит диктофон (текст на ходу): своя пауза, «Продолжить» её не снимает
         self._lock = threading.Lock()  # running и отложенное имя: окно и поток меняют их одновременно
         # голоса (voices/) и калибровка: распознавание записи их читает, применение правок (окно правок)
         # пишет – не одновременно; правки ждут конца записи в работе
@@ -398,7 +399,11 @@ class Worker:
 
     @property
     def paused(self) -> bool:
-        return self._paused and self.busy
+        return (self._paused or self._held) and self.busy
+
+    @property
+    def held(self) -> bool:
+        return self._held
 
     # ---------------------------------------------------------------- кнопки
     def start(self) -> bool:
@@ -412,16 +417,31 @@ class Worker:
     def pause(self) -> None:
         if not self.busy:
             return
-        self._paused = True
-        if self._stop:
-            self._stop.pause()
-        self.emit({"type": "paused", "id": self.running})
+        self._set(paused=True)
 
     def resume(self) -> None:
-        self._paused = False
-        if self._stop:
-            self._stop.resume()
-        self.emit({"type": "resumed", "id": self.running})
+        """«Продолжить»: снимает «Паузу» пользователя; пока очередь держат (hold), она ждёт."""
+        self._set(paused=False)
+
+    def hold(self) -> None:
+        """Подержать очередь на паузе (текст на ходу), не трогая «Паузу» пользователя; и ещё до «Начать»."""
+        self._set(held=True)
+
+    def release(self) -> None:
+        self._set(held=False)
+
+    def _set(self, paused: bool | None = None, held: bool | None = None) -> None:
+        with self._lock:  # окно, текст на ходу и поток очереди – одновременно; _stop поток меняет под ним же
+            was = self.paused
+            if paused is not None:
+                self._paused = paused
+            if held is not None:
+                self._held = held
+            if self._stop:
+                self._stop.pause() if self._paused or self._held else self._stop.resume()
+            now, running = self.paused, self.running
+        if self.busy and now != was:
+            self.emit({"type": "paused" if now else "resumed", "id": running})
 
     def stop_now(self) -> None:
         """«Стоп»: текущая запись останавливается и сохраняет место, очередь дальше не идёт."""
@@ -563,7 +583,8 @@ class Worker:
                     "items": [{**dataclasses.asdict(i), "name": Path(i.path).name, "state": "unknown",
                                "uses_speakers": i.uses_speakers(self.queue.opts), "people_block": str(e), "lost": []}
                               for i in list(self.queue.items)], "needs_speakers": self.queue.opts.speakers,
-                    "eta_total": 0, "running": self.running, "busy": self.busy, "paused": self.paused, "stop_after": self.stop_after}
+                    "eta_total": 0, "running": self.running, "busy": self.busy, "paused": self.paused,
+                    "user_paused": self._paused and self.busy, "stop_after": self.stop_after}
         runs = estimate.load_runs()
         o = self.queue.opts
         with self.queue.lock:
@@ -585,7 +606,8 @@ class Worker:
             out.append(row)
         return {"options": {k: getattr(o, k) for k in OPTION_KEYS}, "items": out, "eta_total": round(total),
                 "needs_speakers": needs_speakers(states, o),
-                "running": self.running, "busy": self.busy, "paused": self.paused, "stop_after": self.stop_after}
+                "running": self.running, "busy": self.busy, "paused": self.paused,
+                "user_paused": self._paused and self.busy, "stop_after": self.stop_after}
 
     # ---------------------------------------------------------------- поток
     def _next(self, runner: Runner) -> Item | None:
@@ -622,10 +644,10 @@ class Worker:
             item = self._next(runner)
             if item is None:
                 break
-            self._stop = Stop()
-            if self._paused:
-                self._stop.pause()
             with self._lock:
+                self._stop = Stop()
+                if self._paused or self._held:
+                    self._stop.pause()
                 self.running = item.id
             self.emit({"type": "start", "id": item.id})
             event = {"type": "error", "id": item.id}

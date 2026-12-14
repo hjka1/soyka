@@ -459,7 +459,8 @@ function renderPool() {
 // ---------------------------------------------------------------- кнопки внизу
 function firstTodo() { return snap.items.find(x => TODO.has(x.state)); }
 $("start").onclick = async () => { toast(await api.start()); refresh(); };
-$("pause").onclick = async () => { snap.paused ? toast(await api.resume()) : await api.pause(); refresh(); };
+// «Пауза» – своя пользователя: и пока очередь держит текст на ходу, её можно поставить (останется после него)
+$("pause").onclick = async () => { snap.user_paused ? toast(await api.resume()) : await api.pause(); refresh(); };
 $("after").onclick = async () => { await api.stop_after(!snap.stop_after); refresh(); };
 $("stop").onclick = async () => { await api.resume(); await api.stop_now(); refresh(); };
 
@@ -468,7 +469,7 @@ function renderControls() {
   $("start").disabled = busy || !todo;
   $("start").textContent = todo && todo.state === "paused" ? "▶ Продолжить очередь" : "▶ Начать";
   $("pause").disabled = $("after").disabled = $("stop").disabled = !busy;
-  $("pause").textContent = snap.paused ? "▶ Продолжить" : "⏸ Пауза";
+  $("pause").textContent = snap.user_paused ? "▶ Продолжить" : "⏸ Пауза";
   $("after").classList.toggle("after-on", !!snap.stop_after);
   renderNow();
 }
