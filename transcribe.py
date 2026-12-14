@@ -79,7 +79,6 @@ def main() -> int:
     ap.add_argument("--lang", default="ru")
     ap.add_argument("--force", action="store_true", help="перерасшифровать, даже если .txt уже есть")
     ap.add_argument("--speakers", action="store_true", help="роли (кто говорил), файл «– спикеры.txt»")
-    ap.add_argument("--no-prosody", action="store_true", help=argparse.SUPPRESS)  # интонации больше нет: ключ ничего не делает
     ap.add_argument("--names", default="", help="имена по порядку первого появления: Анна,Борис,Вера")
     ap.add_argument("--clusters", type=int, default=-1, help="число людей, если известно (иначе определяется само)")
     ap.add_argument("--threshold", type=float, default=0.9, help="порог кластеризации голосов, выше = меньше людей")
