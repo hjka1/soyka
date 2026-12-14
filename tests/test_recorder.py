@@ -195,7 +195,7 @@ def test_part_tracks_are_not_recordings(tmp_path):
 
 @pytest.mark.skipif(sys.platform != "win32", reason="ffmpeg.exe – имя на Windows")
 def test_ffmpeg_is_found_next_to_the_program_first(tmp_path, monkeypatch):
-    monkeypatch.setattr(audio.places, "HOME", tmp_path)
+    monkeypatch.setattr(audio.places, "APP", tmp_path)
     monkeypatch.setattr(audio.shutil, "which", lambda name: None)
     assert audio.exe("ffmpeg") is None
     with pytest.raises(audio.AudioError, match="ffmpeg не найден"):

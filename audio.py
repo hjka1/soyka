@@ -28,7 +28,7 @@ class AudioError(SaysoError):
 def exe(name: str) -> str | None:
     """Путь к ffmpeg или ffprobe; None – нет ни рядом с программой, ни в PATH."""
     file = f"{name}.exe" if os.name == "nt" else name
-    for d in (places.HOME / "ffmpeg", places.HOME / "ffmpeg" / "bin", places.HOME):
+    for d in (places.APP / "ffmpeg", places.APP / "ffmpeg" / "bin", places.APP):  # рядом с программой, не с данными
         if (d / file).is_file():
             return str(d / file)
     return shutil.which(name)

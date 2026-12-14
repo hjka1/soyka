@@ -21,6 +21,25 @@ def home(tmp_path, monkeypatch):
     return tmp_path
 
 
+def test_data_folder_from_sources_portable_exe_and_installed_exe(tmp_path):
+    app = tmp_path / "Program Files" / "sayso"
+    app.mkdir(parents=True)
+    local = str(tmp_path / "Local")
+    assert places.data_home(False, app, local) == app  # из исходников – рядом с кодом
+    assert places.data_home(True, app, local) == tmp_path / "Local" / "sayso"  # sayso.exe – у пользователя
+    (app / "portable.txt").write_text("", encoding="utf-8")
+    assert places.data_home(True, app, local) == app  # переносная – рядом с sayso.exe
+    (app / "portable.txt").unlink()
+    (app / "settings.json").write_text("{}", encoding="utf-8")  # данные уже лежат рядом – там и остаются
+    assert places.data_home(True, app, local) == app
+
+
+def test_settings_create_the_data_folder(tmp_path, monkeypatch):
+    monkeypatch.setattr(places, "HOME", tmp_path / "Local" / "sayso")
+    places.save_settings(me="Миша")
+    assert places.me() == "Миша"
+
+
 def test_data_next_to_program_models_folder_from_settings(home, tmp_path_factory):
     assert places.models() == home / "models" and places.runs() == home / "calibration" / "runs.jsonl"
     assert places.voices() == home / "voices"

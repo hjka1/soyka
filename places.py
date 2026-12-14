@@ -1,29 +1,43 @@
 """Где лежат файлы программы и её данные.
 
-- Файлы программы (ui\\) – рядом с кодом, в .exe – внутри сборки, только чтение.
-- Данные – в папке программы (рядом с кодом или с sayso.exe), так программа переносится одной
-  папкой: models\\ (модели, скачиваются сами), voices\\ (профили голосов от apply_review),
-  calibration\\ (журнал прогонов, пороги, замеры). Папку моделей можно перенести:
-  settings.json в папке программы, {"models_dir": "D:/sayso-models"}; путь без диска считается
-  от папки программы. Эту настройку будет менять окно.
+- Файлы программы (ui\\) – рядом с кодом, в .exe – внутри сборки, только чтение. ffmpeg ищется рядом
+  с программой (APP: папка кода или sayso.exe).
+- Данные (HOME): settings.json, queue.json, models\\ (модели, скачиваются сами), voices\\ (голоса людей),
+  calibration\\ (журнал прогонов, замеры). Из исходников – папка кода. У sayso.exe – папка пользователя
+  %LOCALAPPDATA%\\sayso: так программа работает и из Program Files без прав администратора; рядом с
+  sayso.exe лежит settings.json или portable.txt – данные рядом с ним (переносная, одной папкой).
+  Папку моделей можно перенести: {"models_dir": "D:/sayso-models"} в settings.json (окно: Настройки);
+  путь без диска считается от папки данных.
 - Записи диктофона – в «Документы\\Записи sayso», папку тоже можно сменить: {"recordings_dir": ...}.
-- Очередь окна – queue.json в папке программы.
 - Имя пользователя («Я») – {"me": "Имя"}: им подписывается микрофон; "" – спросили, но пропустил.
 """
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
 
 from errors import SaysoError
 
-CODE = Path(__file__).resolve().parent  # в .exe (PyInstaller) – папка сборки
-HOME = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else CODE
 SETTINGS = "settings.json"
+PORTABLE = "portable.txt"  # рядом с sayso.exe: данные – рядом с ним
+
+
+def data_home(frozen: bool, app: Path, local: str | None) -> Path:
+    """Папка данных: из исходников – папка кода; sayso.exe – %LOCALAPPDATA%\\sayso, если не переносная."""
+    if not frozen or (app / SETTINGS).exists() or (app / PORTABLE).exists():
+        return app
+    return Path(local or Path.home() / "AppData" / "Local") / "sayso"
+
+
+CODE = Path(__file__).resolve().parent  # файлы программы; в .exe (PyInstaller) – папка сборки
+FROZEN = bool(getattr(sys, "frozen", False))
+APP = Path(sys.executable).resolve().parent if FROZEN else CODE  # где лежит sayso.exe (или код)
+HOME = data_home(FROZEN, APP, os.environ.get("LOCALAPPDATA"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # ffmpeg и др. из окна – без чёрного окна консоли
-PATHS = ("models_dir", "recordings_dir")  # настройки-папки: строка; путь без диска – от папки программы
+PATHS = ("models_dir", "recordings_dir")  # настройки-папки: строка; путь без диска – от папки данных
 STRINGS = (*PATHS, "default_model", "me")  # default_model – метка модели: gigaam-v4-rnnt, whisper-medium
 
 
@@ -50,11 +64,12 @@ def save_settings(**changes) -> None:
         old = {}
     data = {**old, **changes}
     data = {k: v for k, v in data.items() if v is not None}
+    HOME.mkdir(parents=True, exist_ok=True)
     (HOME / SETTINGS).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _folder(key: str, default: str | Path) -> Path:
-    """Путь с диском (D:/sayso-models) – как есть, без диска – от папки программы, ~ – папка пользователя."""
+    """Путь с диском (D:/sayso-models) – как есть, без диска – от папки данных, ~ – папка пользователя."""
     p = Path(settings().get(key) or default).expanduser()
     return p if p.is_absolute() else HOME / str(p).lstrip("\\/")
 
