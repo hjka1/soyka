@@ -388,22 +388,23 @@ def test_unlike_voice_under_known_name_is_asked_not_saved(tmp_path, monkeypatch)
     media.write_bytes(b"x")
     data = {"speakers": [{"name": "Анна"}, {"name": "Борис"}, {"name": "Спикер 3"}],
             "turns": [{"spk": k, "words": [{"s": 0.0, "e": 5.0}]} for k in range(3)]}
-    old = {"Анна": np.array([[1.0, 0.0]]), "Борис": np.array([[0.0, 1.0]])}
-    voice = {0: np.array([0.0, 1.0]), 1: np.array([0.0, 1.0]), 2: np.array([1.0, 0.0])}  # «Анна» звучит как Борис
-    saved = []
+    d = tmp_path / "voices"
+    d.mkdir()
+    monkeypatch.setattr(app.places, "voices", lambda: d)
+    np.save(d / "Анна.npy", np.array([[1.0, 0.0]]))
+    np.save(d / "Борис.npy", np.array([[0.0, 1.0]]))
+    voice = {0: np.array([0.0, 1.0]), 1: np.array([0.3, 0.954])}  # «Анна» звучит как Борис
+    n = lambda name: len(np.atleast_2d(np.load(d / f"{name}.npy")))  # noqa: E731 – образцов голоса
     monkeypatch.setattr(app.apply_review.audio, "read", lambda p: (np.zeros(10), 16000))
     monkeypatch.setattr(sp, "extractor", lambda threads: None)
-    monkeypatch.setattr(sp, "load_profiles", lambda: old)
     calls = iter([0, 1, 0, 1, 0, 1])
     monkeypatch.setattr(sp, "span_embedding", lambda ext, x, sr, v: voice[next(calls)])
-    monkeypatch.setattr(sp, "save_profile", lambda name, e: saved.append(name) or 1)
     unlike = app.apply_review.update_voices(data, media, 2, log=lambda s: None, ask=True)
-    assert [u["name"] for u in unlike] == ["Анна"] and saved == []  # ничего не записано, пока не ответят
+    assert [u["name"] for u in unlike] == ["Анна"] and (n("Анна"), n("Борис")) == (1, 1)  # ничего, пока не ответят
     app.apply_review.update_voices(data, media, 2, log=lambda s: None)
-    assert saved == ["Борис"]  # без вопроса – как раньше: непохожий пропущен
-    saved.clear()
+    assert (n("Анна"), n("Борис")) == (1, 2)  # без вопроса: непохожий пропущен
     app.apply_review.update_voices(data, media, 2, log=lambda s: None, same=frozenset({"Анна"}), ask=True)
-    assert saved == ["Анна", "Борис"]  # оператор сказал «тот же человек»
+    assert (n("Анна"), n("Борис")) == (2, 2)  # «тот же человек» – записан; повтор у Бориса – нет
 
 
 def test_namesakes_answer_renames_other_person_and_reapplies(tmp_path):
@@ -512,12 +513,13 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
     a._live_lock, a._live_close = app.threading.Lock(), app.threading.Lock()
     a._emit = lambda e: None
     a._live_embed, a._live_model = None, None
-    monkeypatch.setattr(app.speakers, "load_profiles", lambda: {"Анна": np.array([[1.0, 0.0]])})
+    monkeypatch.setattr(app.people, "load", lambda: {"Анна": np.array([[1.0, 0.0]])})
     a._voices = None
     monkeypatch.setattr(a, "_me", lambda: "Миша")
     r = a.live_add("Анна")
     assert [x["label"] for x in r["rows"]] == ["Анна"] and r["rows"][0]["known"]
     assert "нельзя" in a.live_add("Анна/К")["error"]
+    assert "устройства Windows" in a.live_add("CON")["error"]  # стало бы файлом voices/CON.npy
     v = a._voices
     s = v.assign(np.array([0.0, 1.0]))
     v.assign(np.array([1.0, 0.0]))

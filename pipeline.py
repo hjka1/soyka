@@ -27,6 +27,7 @@ from typing import Callable
 import asr
 import audio
 import live
+import people
 import places
 import results
 from errors import SaysoError
@@ -514,9 +515,9 @@ class Runner:
                          progress=prog, stem=res.base, models_dir=self.models_dir, people=job.people,
                          split=split, hints=hints)
         if split and r.get("me_emb") is not None and _me(named_only=True):  # потом узнавать и по голосу
-            prog.note(f"  Голос {split[2]} с микрофона: {speakers.learn_voice(split[2], r['me_emb'])}")
+            prog.note(f"  Голос {split[2]} с микрофона: {people.learn(split[2], r['me_emb'])[1]}")
         for name, emb in (r.get("learn") or {}).items():  # назван на ходу: узнавать и в следующих записях
-            prog.note(f"  Голос {name} (назван на ходу): {speakers.learn_voice(name, emb)}")
+            prog.note(f"  Голос {name} (назван на ходу): {people.learn(name, emb)[1]}")
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")

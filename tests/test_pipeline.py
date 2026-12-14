@@ -411,7 +411,7 @@ def test_two_source_recording_gives_tracks_to_roles_and_feeds_users_voice(setup,
         got.update(k)
         return {"txt": "роли\n", "md": "", "html": "", "data": {}, "n": 2, "named": {}, "me_emb": np.ones(4)}
     monkeypatch.setattr(speakers, "run", roles)
-    monkeypatch.setattr(speakers, "save_profile", lambda name, emb: saved.append(name))
+    monkeypatch.setattr(pipeline.people, "learn", lambda name, emb: saved.append(name) or ("new", "новый голос"))
     make(speakers=True).run(job)
     assert pulled == [("audio.wav", 0), ("mic.wav", 1), ("sys.wav", 2)]
     assert [p.name for p in got["split"][:2]] == ["mic.wav", "sys.wav"] and got["split"][2] == "Миша"
@@ -531,7 +531,7 @@ def test_names_from_live_reach_roles_and_named_voices_are_learned(setup, monkeyp
     got, learned = {}, []
     monkeypatch.setattr(speakers, "run", lambda wav, w, *a, **k: got.update(k) or {
         "txt": "", "md": "", "html": "", "data": {}, "n": 2, "named": {}, "learn": {"Анна": np.ones(3)}})
-    monkeypatch.setattr(speakers, "learn_voice", lambda name, e: learned.append(name) or "ок")
+    monkeypatch.setattr(pipeline.people, "learn", lambda name, e: learned.append(name) or ("added", "ок"))
     make(speakers=True).run(job)
     assert got["hints"] == [(0.2, 4.0, "Анна", True)] and learned == ["Анна"]
     job.restart = True  # «Заново»: без подсказок с хода

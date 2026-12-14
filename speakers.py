@@ -6,8 +6,8 @@
 Слова получают спикера по наибольшему перекрытию во времени.
 
 Правки человека: вкладка «Правки» в окне (ui/review.js) и apply_review.py.
-Голоса, подтверждённые оператором, лежат в voices/<Имя>.npy и подписывают людей в следующих
-прогонах (папки – places.py). Модели ролей скачиваются в models/diar при первой нужде.
+Голоса, подтверждённые человеком, лежат в voices/<Имя>.npy (people.py) и подписывают людей в следующих
+прогонах. Модели ролей скачиваются в models/diar при первой нужде.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
+import people as voices_db  # people – и параметр run(): участники записи
 import places
 import status
 
@@ -110,76 +111,6 @@ def span_embedding(ext, samples: np.ndarray, sr: int, spans: list[tuple[float, f
         if acc > EMB_MAX_SEC:
             break
     return embed(ext, sr, chunks) if acc >= 1.0 else None
-
-
-def load_profiles() -> dict[str, np.ndarray]:
-    """Имя -> матрица (n, d) эмбеддингов, подтверждённых оператором."""
-    out = {}
-    voices = places.voices()
-    if voices.is_dir():
-        for p in sorted(voices.glob("*.npy")):
-            out[p.stem] = np.atleast_2d(np.load(p))
-    return out
-
-
-def list_profiles() -> list[tuple[str, int]]:
-    """(имя, образцов голоса) сохранённых людей по алфавиту – для окна (стопка «Люди», настройки)."""
-    voices = places.voices()
-    if not voices.is_dir():
-        return []
-    out = []
-    for p in sorted(voices.glob("*.npy"), key=lambda p: p.stem.lower()):
-        try:
-            out.append((p.stem, len(np.atleast_2d(np.load(p)))))
-        except Exception:  # noqa: BLE001 – пустой или обрезанный .npy (EOFError и др.) не мешает остальным
-            continue
-    return out
-
-
-def delete_profile(name: str) -> bool:
-    """Удалить голос человека (окно спрашивает подтверждение). False – такого не было."""
-    p = places.voices() / f"{name}.npy"
-    if p.parent != places.voices() or not p.exists():  # имя с «..» или «/» – не из этой папки
-        return False
-    p.unlink()
-    return True
-
-
-def rename_profile(old: str, new: str) -> None:
-    """Голос человека – под новым именем (сменили имя «Я»). Голоса не было – ничего не делать;
-    под новым именем уже другой голос – FileExistsError (не смешивать двух людей)."""
-    d = places.voices()
-    src, dst = d / f"{old}.npy", d / f"{new}.npy"
-    if src.parent != d or dst.parent != d or not src.exists():
-        return
-    if dst.exists() and old.lower() != new.lower():  # на Windows «анна» и «Анна» – один файл
-        raise FileExistsError(new)
-    src.rename(dst)
-
-
-SAME_PERSON = 0.55  # ниже этого новый голос под старым именем считаем ошибкой и не сохраняем
-REPEAT = 0.98  # выше – тот же образец ещё раз (запись распознали заново): не копить одинаковые
-
-
-def learn_voice(name: str, emb: np.ndarray) -> str:
-    """Пополнить профиль голоса образцом, если он похож на прежние и не повтор. -> что сделано."""
-    old = load_profiles().get(name)
-    if old is not None:
-        score = float((old @ emb).max())
-        if score < SAME_PERSON:
-            return f"не похож на сохранённый (сходство {score:.2f}), не записан"
-        if score > REPEAT:
-            return "такой образец уже есть"
-    return f"образцов {save_profile(name, emb)}"
-
-
-def save_profile(name: str, emb: np.ndarray, keep: int = 8) -> int:
-    places.voices().mkdir(parents=True, exist_ok=True)
-    p = places.voices() / f"{name}.npy"
-    old = np.atleast_2d(np.load(p)) if p.exists() else np.zeros((0, emb.shape[0]), dtype=np.float32)
-    new = np.vstack([old, emb[None, :]])[-keep:]
-    np.save(p, new)
-    return len(new)
 
 
 def match_profiles(refs: dict[int, np.ndarray], profiles: dict[str, np.ndarray], min_sim: float) -> dict[int, str]:
@@ -530,7 +461,7 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
     n = len({s["spk"] for s in segs})
     named = {}
     people = [p.strip() for p in (people or []) if p.strip()]
-    saved = load_profiles()
+    saved = voices_db.load()
     marked = {p.lower() for p in people}  # имена файлов голосов на Windows – без учёта регистра
     if not names and clusters == 1 and len(people) == 1 and not split:
         if people[0].lower() not in {k.lower() for k in saved}:  # голоса нет – сверить не с чем; есть –

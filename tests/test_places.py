@@ -11,6 +11,7 @@ sys.path.insert(0, str(ROOT))
 from errors import SaysoError  # noqa: E402
 
 import places  # noqa: E402
+import people  # noqa: E402
 import speakers  # noqa: E402
 
 
@@ -104,9 +105,10 @@ def test_recordings_folder_from_settings_and_voice_list(home, monkeypatch):
     np.save(home / "voices" / "Борис.npy", np.ones((3, 4), dtype=np.float32))
     np.save(home / "voices" / "анна.npy", np.ones(4, dtype=np.float32))
     (home / "voices" / "Битый.npy").write_bytes(b"oops")
-    assert speakers.list_profiles() == [("анна", 1), ("Борис", 3)]
-    assert speakers.delete_profile("Борис") and not speakers.delete_profile("Борис")
-    assert not speakers.delete_profile("../settings") and (home / "settings.json").exists()
+    assert people.listing() == [("анна", 1), ("Борис", 3)]
+    assert people.delete("Борис") and not people.delete("Борис")
+    assert not people.delete("../settings") and (home / "settings.json").exists()
+    assert people.name_error("CON") and people.name_error("А/Б") and not people.name_error("Анна К.")
 
 
 def test_default_model_setting(home):

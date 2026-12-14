@@ -80,13 +80,16 @@ def test_silent_speakers_are_not_a_two_source_recording():
 
 
 def test_users_voice_learns_only_similar_and_not_repeats(tmp_path, monkeypatch):
-    monkeypatch.setattr(speakers.places, "voices", lambda: tmp_path)
+    import people
+    monkeypatch.setattr(people.places, "voices", lambda: tmp_path)
     a = np.array([1.0, 0, 0, 0], dtype=np.float32)
-    assert speakers.learn_voice("Миша", a) == "образцов 1"
-    assert speakers.learn_voice("Миша", a) == "такой образец уже есть"
+    far = np.array([0, 0, 1.0, 0], dtype=np.float32)
+    assert people.learn("Миша", a)[0] == "new"
+    assert people.learn("Миша", a)[0] == "repeat"
     near = np.array([0.9, 0.43, 0, 0], dtype=np.float32)
-    assert speakers.learn_voice("Миша", near) == "образцов 2"
-    assert "не похож" in speakers.learn_voice("Миша", np.array([0, 0, 1.0, 0], dtype=np.float32))
+    assert people.learn("Миша", near) == ("added", "добавлен образец (сходство 0.90), образцов 2")
+    assert people.learn("Миша", far)[0] == "unlike" and people.load()["Миша"].shape[0] == 2
+    assert people.learn("Миша", far, trust=True)[0] == "added"  # человек сказал «тот же»
 
 
 def test_short_recording_without_voice_segments_is_one_speaker(tmp_path, monkeypatch):
@@ -94,7 +97,7 @@ def test_short_recording_without_voice_segments_is_one_speaker(tmp_path, monkeyp
     wav = tmp_path / "a.wav"
     sf.write(wav, noise(0.1, 7), SR)
     monkeypatch.setattr(speakers, "diarize", lambda *a, **k: [])  # 7 с: разметка ничего не нашла
-    monkeypatch.setattr(speakers, "load_profiles", lambda: {})
+    monkeypatch.setattr(speakers.voices_db, "load", lambda: {})
     words = [W(0.5, 1.0, "раз"), W(2.0, 2.5, "два")]
     r = speakers.run(wav, words, [], "a", threads=1, clusters=-1)
     assert r["n"] == 1 and "раз два" in r["txt"]

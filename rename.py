@@ -23,7 +23,6 @@ from __future__ import annotations
 import glob
 import json
 import os
-import re
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -32,9 +31,7 @@ import errors
 import results
 from pipeline import MEDIA_EXT
 
-BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')
-RESERVED = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?",
-                      re.IGNORECASE)  # имена устройств Windows
+BAD_CHARS, RESERVED = results.BAD_CHARS, results.RESERVED
 MAX_PATH = 259  # без поддержки длинных путей Windows не даёт больше
 
 

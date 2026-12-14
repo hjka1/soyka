@@ -38,6 +38,9 @@ DRAFT = ".draft.json"  # несохранённые правки вкладки 
 # длинные раньше коротких: «.speakers.txt» тоже кончается на «.txt»
 KINDS = (SPEAKERS, PROSODY, PAGE, REVIEW, AUTO, PARTIAL, DRAFT, TEXT, SRT)
 WHISPER_TAG = re.compile(r"whisper-[\w-]+")
+BAD_CHARS = re.compile(r'[\\/:*?"<>|\x00-\x1f]')  # нельзя в именах файлов Windows
+RESERVED = re.compile(r"(CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|COM[0-9¹²³]|LPT[0-9¹²³])(\..*)?",
+                      re.IGNORECASE)  # имена устройств Windows
 
 SERVICE_DIR = "служебные"
 # результаты, которые читает человек: «<запись> – текст.txt»; остальное – в служебные

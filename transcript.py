@@ -79,3 +79,57 @@ def rename_speaker(p: Path, old: str, new: str) -> None:
     review = p.name.endswith(results.REVIEW)
     p.write_text(json.dumps(data, ensure_ascii=False, indent=1 if review else None), encoding="utf-8")
     os.utime(p, ns=(st.st_atime_ns, st.st_mtime_ns))
+
+
+def write_speakers(res: results.Result, data: dict) -> int:
+    """«– спикеры.txt» результата по расшифровке data; файлы старых версий – прочь. -> реплик."""
+    import speakers
+
+    turns, names = speakers.import_turns(data)
+    results.prepared(res.path(results.SPEAKERS)).write_text(speakers.render(turns, names, data["title"]),
+                                                           encoding="utf-8")
+    results.drop_legacy(res)
+    return len(turns)
+
+
+def with_person(name: str, recordings: list[Path], home: Path | None = None) -> list[results.Result]:
+    """Готовые расшифровки, где говорит name: у записей recordings (их папки моделей) и в папке записей
+    home со вложенными. Папки записей вне home смотрятся только на уровень моделей: там может быть что угодно."""
+    files: dict[str, list[Path]] = {kind: [] for kind in (results.REVIEW, results.AUTO)}
+    for kind, found in files.items():
+        if home is not None:
+            try:
+                found += home.rglob(f"*{kind}")
+            except OSError:
+                pass
+        for d in recordings:
+            if home is not None and d.is_relative_to(home):
+                continue
+            try:
+                found += d.glob(f"*/{results.SERVICE_DIR}/*{kind}")
+            except OSError:
+                pass
+    out: dict[str, results.Result] = {}
+    for kind, found in files.items():
+        for p in found:
+            parsed = results.parse(p)
+            if not parsed:
+                continue
+            res = parsed[0]
+            rid = f"{str(res.folder).casefold()}|{res.stem.casefold()}|{res.tag}"
+            if rid in out:
+                continue
+            data = read(p)
+            if data and any(str(s.get("name", "")).strip() == name for s in data.get("speakers", [])):
+                out[rid] = res
+    return sorted(out.values(), key=lambda r: (str(r.folder), r.stem, r.tag))
+
+
+def rename_person(res: results.Result, old: str, new: str) -> None:
+    """Человек old -> new во всех версиях расшифровки (и в черновике правок), «– спикеры.txt» пересобирается."""
+    for kind in (results.AUTO, results.REVIEW, results.DRAFT):
+        if res.path(kind).exists():
+            rename_speaker(res.path(kind), old, new)
+    data = current(res)
+    if data:
+        write_speakers(res, data)

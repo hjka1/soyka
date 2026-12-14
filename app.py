@@ -3,7 +3,7 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
     sayso.bat                                  (или venv\Scripts\pythonw.exe app.py)
 
 Окно – страница ui/app.html и этот мост к ней. Вся работа – в jobqueue.py (очередь и поток
-распознавания), rename.py, places.py, speakers.py: здесь только вызовы из страницы и события в неё.
+распознавания), rename.py, places.py, people.py, transcript.py: здесь только вызовы из страницы и события в неё.
 
 - Страница зовёт методы Api (window.pywebview.api.*); каждый вызов идёт в своём потоке pywebview.
 - События очереди (начало, этап, доля, конец, ошибка) уходят в страницу через sayso.event(...).
@@ -21,6 +21,7 @@ r"""Окно Sayso (pywebview): очередь записей, общие нас
 """
 from __future__ import annotations
 
+import contextlib
 import dataclasses
 import json
 import os
@@ -39,36 +40,23 @@ import asr
 import catalog
 import live
 import live_voices
+import people
 import places
 import player
 import recorder
 import rename
 import results
-import speakers
 import status
 import transcript
 from errors import SaysoError
 from jobqueue import OPTION_KEYS, Queue, Worker
 from results import AUTO, DRAFT, REVIEW, SPEAKERS, TEXT
 
-def person_name_error(name: str) -> str:
-    """Ошибка в имени человека из «Людей» или "". Имя – файл голоса voices/<имя>.npy: точка в конце ему не мешает
-    («Анна К.»), а запрещённые знаки и имена устройств Windows – мешают."""
-    if not name.strip():
-        return "Имя не может быть пустым"
-    if rename.BAD_CHARS.search(name):
-        return 'В имени нельзя \\ / : * ? " < > |'
-    if rename.RESERVED.fullmatch(name):
-        return f"«{name}» – имя устройства Windows, так назвать нельзя"
-    if len(name) > 200:
-        return "Слишком длинное имя"
-    return ""
-
-
 RESULT_LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)\] (.*)")  # строка готового текста: [00:01:23] Имя: текст
 
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
 HOLD = "Очередь на паузе, пока идёт текст на ходу"
+VOICES_BUSY = "Имя меняется, когда очередь стоит и правки применены"
 SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
 
 
@@ -217,11 +205,7 @@ class Api:
 
     def people(self) -> list[dict]:
         """Сохранённые люди; «Я» – первым, даже пока его голоса нет."""
-        me, rows = self._me(), speakers.list_profiles()
-        out = [{"name": n, "n": k, "me": False} for n, k in rows if n.lower() != me.lower()]
-        if me:
-            out.insert(0, {"name": me, "n": next((k for n, k in rows if n.lower() == me.lower()), 0), "me": True})
-        return out
+        return people.rows(self._me())
 
     # ---------------------------------------------------------------- «Я»
     def _me(self) -> str:
@@ -249,67 +233,49 @@ class Api:
                 return {"error": "Имя не может быть пустым"}
             places.save_settings(me="")
             return {"people": self.people()}
-        err = person_name_error(name)
+        err = people.name_error(name)
         if err:
             return {"error": err}
-        mine = old and (places.voices() / f"{old}.npy").exists()
-        theirs = (places.voices() / f"{name}.npy").exists() and name.lower() != old.lower()
+        mine = old and people.has(old)
+        theirs = people.has(name) and name.lower() != old.lower()
         if theirs and not mine and not sure:
             return {"confirm": f"Голос «{name}» уже сохранён. Это ваш голос?"}
         if old and old != name:
-            files = self._worker.files  # голоса читает распознавание и пишут правки
-            if not files.acquire(blocking=False):
-                return {"error": "Имя меняется, когда очередь стоит и правки применены"}
-            try:
-                speakers.rename_profile(old, name)
-            except FileExistsError:
-                return {"error": f"Голос «{name}» уже сохранён: удалите его в «Людях» или выберите другое имя"}
-            except OSError as e:
-                return {"error": f"Не переименовалось: {e}"}
-            finally:
-                files.release()
+            with self._voices_free() as free:
+                if not free:
+                    return {"error": VOICES_BUSY}
+                try:
+                    people.rename(old, name)
+                except FileExistsError:
+                    return {"error": f"Голос «{name}» уже сохранён: удалите его в «Людях» или выберите другое имя"}
+                except OSError as e:
+                    return {"error": f"Не переименовалось: {e}"}
             self._queue.rename_person(old, name)
         places.save_settings(me=name)
         self._emit({"type": "people"})
         return {"people": self.people()}
 
+    @contextlib.contextmanager
+    def _voices_free(self):
+        """Голоса не заняты: их читает распознавание и пишут правки. -> свободны ли (тогда заняты нами)."""
+        files = self._worker.files
+        if not files.acquire(blocking=False):
+            yield False
+            return
+        try:
+            yield True
+        finally:
+            files.release()
+
     def _transcripts_with(self, name: str) -> list[results.Result]:
         """Готовые расшифровки, где говорит name: в папке записей (со вложенными) и у записей очереди."""
+        with self._queue.lock:
+            dirs = sorted({Path(i.path).parent for i in self._queue.items})  # папки записей
         try:
             home = places.recordings()
         except SaysoError:
             home = None
-        with self._queue.lock:
-            dirs = {Path(i.path).parent for i in self._queue.items}  # папки записей
-        found: dict[str, results.Result] = {}
-        for kind in (REVIEW, AUTO):
-            pattern = f"*{kind}"
-            files: list[Path] = []
-            for d in dirs:
-                try:
-                    files += d.glob(f"*/{results.SERVICE_DIR}/{pattern}")
-                except OSError:
-                    pass
-            if home:
-                try:
-                    files += home.rglob(pattern)
-                except OSError:
-                    pass
-            for p in files:
-                parsed = results.parse(p)
-                if not parsed:
-                    continue
-                res = parsed[0]
-                rid = f"{str(res.folder).casefold()}|{res.stem.casefold()}|{res.tag}"
-                if rid in found:
-                    continue
-                try:
-                    data = json.loads(p.read_text(encoding="utf-8"))
-                    if any(s.get("name", "").strip() == name for s in data.get("speakers", [])):
-                        found[rid] = res
-                except (OSError, ValueError, AttributeError):
-                    continue
-        return sorted(found.values(), key=lambda r: (str(r.folder), r.stem, r.tag))
+        return transcript.with_person(name, dirs, home)
 
     def person_usage(self, name: str) -> dict:
         """Для окна «Переименовать»: в скольких готовых расшифровках есть этот человек."""
@@ -324,15 +290,14 @@ class Api:
         is_me = bool(me) and old.lower() == me.lower()
         if not new:
             return {"error": "Имя не может быть пустым"}
-        err = person_name_error(new)
+        err = people.name_error(new)
         if err:
             return {"error": err}
         if new == old:
             return {"people": self.people()}
-        d = places.voices()
-        mine = (d / f"{old}.npy").exists()
+        mine = people.has(old)
         taken = new.lower() != old.lower() and (
-            (d / f"{new}.npy").exists() or any(p["name"].lower() == new.lower() for p in self.people()))
+            people.has(new) or any(p["name"].lower() == new.lower() for p in self.people()))
         if taken:
             if not (is_me and not mine):
                 return {"error": f"«{new}» уже есть в «Людях»: выберите другое имя"}
@@ -347,29 +312,22 @@ class Api:
                 continue
             if str(open_.path(AUTO)).casefold() in found:
                 return {"error": f"Закройте правки «{open_.stem}»: в них старое имя"}
-        lock = self._worker.files  # голоса читает распознавание и пишут правки
-        if not lock.acquire(blocking=False):
-            return {"error": "Имя меняется, когда очередь стоит и правки применены"}
         failed = 0
-        try:
-            if not taken:
-                speakers.rename_profile(old, new)
+        with self._voices_free() as free:
+            if not free:
+                return {"error": VOICES_BUSY}
+            try:
+                if not taken:
+                    people.rename(old, new)
+            except FileExistsError:
+                return {"error": f"«{new}» уже есть в «Людях»: выберите другое имя"}
+            except OSError as e:
+                return {"error": f"Не переименовалось: {e}"}
             for b in bases:
                 try:
-                    for kind in (AUTO, REVIEW, DRAFT):  # и несохранённые правки – с новым именем
-                        if b.path(kind).exists():
-                            transcript.rename_speaker(b.path(kind), old, new)
-                    data = transcript.current(b)
-                    if data:
-                        apply_review.rebuild(data, b, log=lambda *a: None)
+                    transcript.rename_person(b, old, new)
                 except (OSError, ValueError, KeyError):
                     failed += 1
-        except FileExistsError:
-            return {"error": f"«{new}» уже есть в «Людях»: выберите другое имя"}
-        except OSError as e:
-            return {"error": f"Не переименовалось: {e}"}
-        finally:
-            lock.release()
         self._queue.rename_person(old, new)
         if is_me:
             places.save_settings(me=new)
@@ -798,7 +756,7 @@ class Api:
     def _voices_get(self) -> live_voices.Voices:
         if self._voices is None:
             try:
-                profiles = speakers.load_profiles()
+                profiles = people.load()
             except (OSError, ValueError, SaysoError):
                 profiles = {}
             self._voices = live_voices.Voices(profiles, self._me(), self._queue.opts.voice_sim)
@@ -819,16 +777,18 @@ class Api:
         name = (name or "").strip()
         if not name:
             return self.live_people()
-        if rename.BAD_CHARS.search(name):
-            return {**self.live_people(), "error": r'В имени нельзя \ / : * ? " < > |'}
+        err = people.name_error(name)
+        if err:
+            return {**self.live_people(), "error": err}
         self._voices_get().add(name)
         self._live_voices_event()
         return self.live_people()
 
     def live_rename(self, vid: int, name: str) -> dict:
         name = (name or "").strip()
-        if rename.BAD_CHARS.search(name):
-            return {**self.live_people(), "error": r'В имени нельзя \ / : * ? " < > |'}
+        err = people.name_error(name) if name else ""
+        if err:
+            return {**self.live_people(), "error": err}
         self._voices_get().rename(int(vid), name)
         self._live_voices_event()
         return self.live_people()
@@ -912,7 +872,7 @@ class Api:
 
     def delete_voice(self, name: str) -> list[dict]:
         """Удалить голос. «Я» при этом остаётся – пропадают только образцы его голоса."""
-        if speakers.delete_profile(name) and name != self._me():
+        if people.delete(name) and name != self._me():
             self._queue.forget_person(name)
         return self.people()
 
@@ -1001,8 +961,9 @@ class Review:
                 continue
             if new == old:
                 return {"ok": False, "text": f"Укажите имя, отличное от «{old}»"}
-            if rename.BAD_CHARS.search(new):  # имя станет файлом голоса voices/<имя>.npy
-                return {"ok": False, "text": r'В имени нельзя \ / : * ? " < > |'}
+            err = people.name_error(new)
+            if err:
+                return {"ok": False, "text": err}
         try:
             for old, new in answers.items():
                 if (new or "").strip():
