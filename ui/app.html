@@ -182,9 +182,12 @@
       <h2 id="rvTitle"></h2>
       <button class="primary" id="rvSave" title="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button>
       <button id="rvFind" title="Найти и заменить (Ctrl+F, Ctrl+H)">Найти…</button>
+      <button id="rvFlag" title="К следующей реплике с ⚑">⚑ далее</button>
       <button id="rvReset">Сбросить правки</button>
+      <span class="hint" tabindex="0" data-tip="tip-review" aria-label="Справка">?</span>
       <span class="rv-status" id="rvStatus"></span>
     </div>
+    <div class="tip-src" id="tip-review" hidden></div>
     <div class="rv-scroll" id="rvEditors"></div>
     <div id="rvPlayerSlot"></div>
   </div>

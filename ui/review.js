@@ -501,6 +501,25 @@ window.SaysoReview = (() => {
       if (i >= 0) mark(i);
     });
 
+    // ---------- «⚑ далее»: следующая помеченная реплика после выделенной (иначе – после прошлой
+    // помеченной или первой видимой). Выделено несколько – выделение не трогать, только показать
+    let lastFlag = -1;
+    function nextFlag() {
+      const n = data.turns.length, flagged = data.turns.filter(tr => tr.note).length;
+      if (!flagged) return host.status("Помеченных реплик нет");
+      const top = picked.size !== 1 && lastFlag < 0 && root.offsetParent ? topRow(viewTop(scroller())) : null;
+      const from = picked.size === 1 ? [...picked][0] : lastFlag >= 0 && lastFlag < n ? lastFlag : top ? +top.dataset.i - 1 : -1;
+      for (let k = 1; k <= n; k++) {
+        const i = (from + k + n) % n;
+        if (!data.turns[i].note) continue;
+        lastFlag = i;
+        if (picked.size <= 1) { picked = new Set([i]); anchor = i; showPicked(); }
+        box.children[i].scrollIntoView({block: "center"});
+        const at = data.turns.slice(0, i + 1).filter(tr => tr.note).length;
+        return host.status(`⚑ ${at} из ${flagged}`);
+      }
+    }
+
     // ---------- найти и заменить (Ctrl+F / Ctrl+H): окно как в Word, текст за ним правится
     let find = null;   // {el, q, r, wd, cs, msg, list: [{i, a, b}], cur, at: {i, a}, soon}
     const findShown = () => !!(find && !find.el.hidden);
@@ -764,8 +783,21 @@ window.SaysoReview = (() => {
         renderAll();
       },
       find: tab => findOpen(tab),   // окно «Найти и заменить»: "find" | "replace"
+      nextFlag,   // к следующей реплике с ⚑
       destroy() { dragEnd(null, true); findClose(); padObs.disconnect(); document.removeEventListener("keydown", onKey); root.innerHTML = ""; },
     };
   }
-  return {create, align};
+  // шпаргалка «?» над правками – одна на окно программы и страницу для браузера
+  const HELP = [
+    "<b>Время</b> у реплики – прослушать её, <kbd>Пробел</kbd> – пауза",
+    "<b>Имя</b> человека – в карточке сверху (настоящее – чтобы потом узнавать его по голосу), говорящий у реплики – в списке рядом со временем",
+    "<b>Текст</b> правится как обычный: <kbd>Enter</kbd> разрезает реплику у курсора, <kbd>Backspace</kbd> в начале сливает с предыдущей, <kbd>Delete</kbd> в конце – со следующей",
+    "<kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd> – отменить / вернуть",
+    "<b>Галочка</b> слева выделяет реплики (<kbd>Shift</kbd> – подряд), цифра <kbd>1</kbd>–<kbd>9</kbd> или кнопка в полосе «Выделено» – говорящий у выделенных",
+    "<b>Карточку человека</b> перетащить на другую или <b>⇄</b> – все его реплики другому; на реплику – она (или выделенные) к этому человеку",
+    "<kbd>Ctrl+F</kbd> / <kbd>Ctrl+H</kbd> – найти и заменить",
+    "<b>⚑</b> у реплики – пометить «проверить», «⚑ далее» – к следующей помеченной",
+  ].map(s => `<p>${s}</p>`).join("");
+
+  return {create, align, HELP};
 })();

@@ -1008,6 +1008,7 @@ function showTip(h) {
   const top = Math.max(8, r.bottom + 6 + ht > innerHeight - 8 ? r.top - 6 - ht : r.bottom + 6);
   tipBox.style.left = left + "px"; tipBox.style.top = top + "px";
 }
+$("tip-review").innerHTML = SaysoReview.HELP;   // шпаргалка правок – от общего редактора
 document.querySelectorAll(".hint").forEach(h => {
   h.setAttribute("aria-describedby", h.dataset.tip);   // текст справки – и для экранного диктора
   h.onmouseenter = h.onfocus = () => showTip(h);
@@ -1052,7 +1053,7 @@ function mountReview(x, r) {
     saveDraft: d => draftSoon(x, d),
     play: (a, b) => playRange(x.id, a, b),
     onTime: cb => { x.onTime = cb; },
-    status: t => rvStatus(x, t),
+    status: t => { x.applyMsg = false; rvStatus(x, t); },
   });
   x.tab.classList.toggle("dirty", rvDirty(x));
 }
@@ -1082,7 +1083,7 @@ function flushDraft(x) {
   const n = x.ed.edits;
   return draftOp(x.id, body).then(ok => {   // видно, что правки не пропадут, хоть их ещё не применили
     // только поверх счётчика правок: сообщение о применении (или его ошибке) не затирать
-    if (ok && body && rvs.get(x.id) === x && x.ed.edits === n && x.status.startsWith("правок"))
+    if (ok && body && rvs.get(x.id) === x && x.ed.edits === n && !x.applyMsg)
       rvStatus(x, `правок: ${n} · черновик сохранён ${new Date().toLocaleTimeString("ru", {hour: "2-digit", minute: "2-digit"})}`);
   });
 }
@@ -1099,6 +1100,7 @@ async function saveReview(x = rv) {
     await flushDraft(x);
     r = await api.review_save(x.id, JSON.stringify(out, null, 1));
   } finally { x.saving = false; }
+  x.applyMsg = true;   // сообщения о применении не затирать временем черновика
   if (!r.ok) { rvStatus(x, r.text); return false; }
   x.savedEdits = n;
   rvStatus(x, r.text);
@@ -1113,7 +1115,7 @@ async function reviewEvent(e) {
     return;
   }
   if (e.failed) x.savedEdits = -1;   // не применились: правки снова не применены, черновик – вернуть
-  if (e.text) rvStatus(x, e.text);
+  if (e.text) { x.applyMsg = true; rvStatus(x, e.text); }
   // правили, пока применялось (или не применились): черновик – заново, к пересобранной странице
   if (e.done != null && x.ed.edits && x.ed.edits !== x.savedEdits) x.ed.keepDraft();
   if (e.done && x.ed.edits === x.savedEdits) {   // правки применены, после сохранения не правили: расшифровка – заново
@@ -1160,6 +1162,7 @@ document.addEventListener("keydown", e => {   // Ctrl+S во вкладке пр
   saveReview();
 });
 $("rvFind").onclick = () => { if (rv) rv.ed.find("replace"); };
+$("rvFlag").onclick = () => { if (rv) rv.ed.nextFlag(); };
 $("rvReset").onclick = () => { if (rv && confirm("Убрать все правки и вернуть расшифровку как была?")) rv.ed.reset(); };
 
 // голос под именем не похож на сохранённый: тот же человек или другой с тем же именем

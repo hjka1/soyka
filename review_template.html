@@ -10,7 +10,11 @@
 body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,Segoe UI,Roboto,sans-serif}
 header{position:sticky;top:0;z-index:5;background:var(--panel);border-bottom:1px solid var(--line);padding:10px 16px}
 h1{font-size:17px;margin:0 0 6px;font-weight:600}
-.hint{color:var(--mute);font-size:13px}
+.help{position:relative;display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;border:1px solid var(--mute);color:var(--mute);font-size:11px;font-weight:600;cursor:help;outline:none}
+.help:hover,.help:focus{color:var(--fg);border-color:var(--fg)}
+.help .pop{display:none;position:fixed;z-index:20;width:min(360px,calc(100vw - 16px));padding:8px 12px;background:#23272f;border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px #0008;color:var(--fg);font-size:12.5px;font-weight:400;line-height:1.45;cursor:default}
+.help:hover .pop,.help:focus .pop{display:block}
+.help .pop p{margin:4px 0}
 .bar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
 button{background:#262a32;color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:5px 10px;cursor:pointer;font:inherit;font-size:13px}
 button:hover{border-color:var(--acc)}
@@ -26,15 +30,15 @@ kbd{background:#0f1115;border:1px solid var(--line);border-radius:3px;padding:0 
 <!-- страница для браузера; в программе те же правки – вкладкой (ui/review.js – общий редактор) -->
 <header>
   <h1 id="title"></h1>
-  <div class="hint">Клик по времени: прослушать реплику. <kbd>Пробел</kbd> пауза. Имя человека правится в карточке сверху, говорящий у реплики: в списке.
-    Текст реплики правится как обычный текст. <kbd>Enter</kbd> разрезает реплику у курсора, <kbd>Backspace</kbd> в начале сливает с предыдущей, <kbd>Ctrl+Z</kbd> отменяет. Галочка слева выделяет реплики (<kbd>Shift</kbd> – подряд); говорящего выделенным – кнопкой в полосе сверху или цифрой <kbd>1</kbd>–<kbd>9</kbd>. ⇄ на карточке человека или перетащить карточку на другую – все его реплики другому; карточку на реплику – реплика (или выделенные) к этому человеку. <kbd>Ctrl+F</kbd> / <kbd>Ctrl+H</kbd> – найти и заменить.</div>
   <div class="bar">
     <button class="primary" id="save">Сохранить .review.json</button>
     <button id="savetxt">Скачать .speakers.txt</button>
     <button id="pick">Выбрать запись</button>
     <input type="file" id="filepick" accept="audio/*,video/*">
     <button id="find" title="Найти и заменить (Ctrl+F, Ctrl+H)">Найти…</button>
+    <button id="flag" title="К следующей реплике с ⚑">⚑ далее</button>
     <button id="reset">Сбросить правки</button>
+    <span class="help" tabindex="0" aria-label="Справка" aria-describedby="help">?<span class="pop" id="help"></span></span>
     <span class="status" id="status"></span>
   </div>
   <audio id="au" preload="metadata"></audio>
@@ -88,6 +92,14 @@ document.getElementById("save").onclick = async () => {
 };
 document.getElementById("savetxt").onclick = () => saveFile(ed.stem() + ".speakers.txt", ed.speakersTxt(), "text/plain");
 document.getElementById("find").onclick = () => ed.find("replace");
+document.getElementById("flag").onclick = () => ed.nextFlag();
+document.getElementById("help").innerHTML = SaysoReview.HELP;
+const helpBtn = document.querySelector(".help");
+helpBtn.onmouseenter = helpBtn.onfocus = () => {   // шпаргалка – в пределах окна
+  const r = helpBtn.getBoundingClientRect(), pop = document.getElementById("help"), w = Math.min(360, innerWidth - 16);
+  pop.style.left = Math.max(8, Math.min(r.left - 10, innerWidth - w - 8)) + "px";
+  pop.style.top = r.bottom + 6 + "px";
+};
 document.getElementById("reset").onclick = () => { if (confirm("Убрать все правки и вернуть исходную расшифровку?")) ed.reset(); };
 document.getElementById("pick").onclick = () => document.getElementById("filepick").click();
 document.getElementById("filepick").onchange = e => { const f = e.target.files[0]; if (f) { au.src = URL.createObjectURL(f); setStatus("Запись: " + f.name); } };
