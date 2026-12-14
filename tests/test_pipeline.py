@@ -10,7 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 import pipeline  # noqa: E402
-import rename_whisper_results as rename  # noqa: E402
 import results  # noqa: E402
 from asr.base import Chunk, Segment, Transcript, Word  # noqa: E402
 
@@ -289,32 +288,6 @@ def test_text_time_excludes_audio_extraction(setup, monkeypatch):
     monkeypatch.setattr(speakers, "run", roles)
     out = make(speakers=True).run(job)
     assert out.text_sec == 7.0 and seen["text_sec"] == 7  # one number in .auto.json and runs.jsonl
-
-
-# ---------------------------------------------------------------- old Whisper names
-def test_rename_old_whisper_results(tmp_path, capsys, monkeypatch):
-    (tmp_path / "встреча.m4a").write_bytes(b"")
-    (tmp_path / "встреча.txt").write_text("[00:00:00] Раз.\n", encoding="utf-8")
-    (tmp_path / "встреча.progress.txt").write_text("Готово\n", encoding="utf-8")
-    (tmp_path / "встреча.auto.json").write_text(json.dumps({"params": {"asr": "whisper", "model": "small"}}),
-                                               encoding="utf-8")
-    data = {"title": "встреча", "media": "встреча.m4a", "turns": [{"note": "</script>"}]}
-    blob = json.dumps(data, ensure_ascii=False).replace("</", "<\\/")
-    (tmp_path / "встреча.review.html").write_text(f"<script>\n{rename.EMBED}{blob};\n</script>\n", encoding="utf-8")
-    (tmp_path / "заметки.txt").write_text("не результат", encoding="utf-8")  # no recording named so
-
-    monkeypatch.setattr(sys, "argv", ["x", str(tmp_path)])
-    rename.main()
-    assert (tmp_path / "встреча.txt").exists() and "--apply" in capsys.readouterr().out  # dry run changes nothing
-    monkeypatch.setattr(sys, "argv", ["x", str(tmp_path), "--apply"])
-    rename.main()
-    names = sorted(p.name for p in tmp_path.iterdir())
-    assert names == ["встреча.m4a", "встреча.progress.txt", "встреча.whisper-small.auto.json",
-                     "встреча.whisper-small.review.html", "встреча.whisper-small.txt", "заметки.txt"]
-    auto = json.loads((tmp_path / "встреча.whisper-small.auto.json").read_text(encoding="utf-8"))
-    assert auto["stem"] == "встреча.whisper-small"
-    page = (tmp_path / "встреча.whisper-small.review.html").read_text(encoding="utf-8")
-    assert '"stem": "встреча.whisper-small"' in page and "<\\/script>" in page
 
 
 def test_after_stop_in_roles_only_roles_are_done_next_time(setup, monkeypatch):
