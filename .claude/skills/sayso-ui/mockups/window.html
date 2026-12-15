@@ -369,7 +369,7 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 .side-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;padding:20px 16px;overflow:auto}
 .side-in h2,.head h1{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
 .side-foot{flex:none;display:flex;align-items:center;height:56px;padding:0 8px;border-top:1px solid var(--border)}
-.side-foot .s-btn{width:100%;justify-content:flex-start;padding:0 8px;color:var(--text2)}
+.side-foot #openSet{justify-content:flex-start;padding:0 8px;color:var(--text2)}
 .side-foot .s-btn:hover,.side-foot .s-btn[aria-expanded="true"]{color:var(--text1)}
 .opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px}
 .opt b{font-weight:500}
@@ -661,6 +661,40 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
 .same .s-input[hidden]{display:none}
 .three{flex-wrap:wrap}
 @media (max-width:1180px){.turns .s-turn{grid-template-columns:48px 112px minmax(0,1fr) auto;gap:8px}.find{right:300px}}
+/* ---------- порядок записей: ручка слева, строка едет за мышью, остальные расступаются */
+#queue{position:relative}
+.grip{display:grid;place-items:center;width:20px;height:28px;margin:0 -2px;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text4);cursor:grab;touch-action:none;transition:color var(--t-fast)}
+.grip:hover,.s-row.lift .grip{color:var(--text1)}
+.s-row.lift{position:relative;z-index:3;background:var(--popover);box-shadow:var(--shadow3);border-radius:var(--radius-component);border-bottom-color:transparent}
+/* число участников: такая же плашка, но нажимается */
+.about .num{gap:5px;color:var(--text2)}
+.about .num .s-ic{flex:none;width:12px;height:12px}
+button.num{cursor:pointer;font-family:inherit}
+button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:var(--text1)}
+.about button.num,.about .s-person button{width:auto;margin:0;border:1px solid var(--border);border-radius:var(--radius-pill)}
+
+/* ---------- сколько распознано за всё время: рядом с «Настройками», видно на всех экранах */
+.side-foot{gap:4px}
+.side-foot #openSet{flex:1;width:auto;min-width:0}
+.side-foot .total{flex:none;width:auto;gap:8px;font-size:var(--body-sm);font-weight:500;font-variant-numeric:tabular-nums}
+.total .s-ic{color:var(--text3);transition:color var(--t-move)}
+.total.busy .s-ic{color:var(--accent)}
+.total.beat .i-audio-lines path{animation:s-lines .7s ease-in-out}
+[data-motion="less"] .total.beat .i-audio-lines path{animation:none}
+.sum{width:320px;margin:0;padding:20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);color:var(--text1);box-shadow:var(--shadow3);inset:auto;overflow:visible;opacity:0;transform:translateY(8px) scale(.92);transform-origin:calc(100% - 64px) 100%;transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),display var(--t-fast) allow-discrete,overlay var(--t-fast) allow-discrete}
+.sum:popover-open{opacity:1;transform:none}
+@starting-style{.sum:popover-open{opacity:0;transform:translateY(8px) scale(.92)}}
+.sum .s-clock{display:flex;align-items:baseline;height:48px}
+.sum .s-clock .u{color:var(--text2);font-size:20px;line-height:1.2;letter-spacing:0} /* «ч» и «мин» мельче цифр */
+.sum .say2{height:20px;color:var(--text3);font-size:var(--body-sm);line-height:20px}
+/* дни звуковой волной: столбик – день, высота – сколько распознано */
+.tide{display:flex;align-items:center;height:88px;margin:16px -2px 0;border-radius:var(--radius-element);outline-offset:4px;cursor:crosshair}
+.tide i{flex:1;display:grid;place-items:center;height:100%}
+.tide i::before{content:"";width:3px;height:max(3px,var(--h));border-radius:2px;background:var(--text4);transition:background-color var(--t-fast),height var(--t-move) var(--spring)}
+.tide i:last-child::before{background:var(--accent)}
+.tide.hot i::before{opacity:.45}
+.tide.hot i.hot::before{background:var(--accent);opacity:1}
+.ends{display:flex;justify-content:space-between;margin-top:4px;color:var(--text3);font-size:var(--caption);line-height:16px}
 </style>
 </head>
 <body class="s-app">
@@ -724,10 +758,7 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
       <div class="s-field"><span class="s-lab">Модель</span><button class="s-select" id="qModel" data-options="GigaAM v4 RNN-T|GigaAM v4 CTC|Whisper medium"><span>GigaAM v4 RNN-T</span><svg class="s-ic i-chevron-down" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></div>
       <div class="s-field"><span class="s-lab">Устройство</span><button class="s-select" data-options="Процессор|Intel Iris Xe"><span>Процессор</span><svg class="s-ic i-chevron-down" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg></button></div>
       <div class="s-field"><span class="s-lab">Язык записи</span><button class="s-select" data-single><span>Определится сам</span></button></div>
-      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" aria-label="Спикеры" checked><span class="s-help">Делит текст по говорящим.</span></div>
-      <hr>
-      <h2>Люди</h2>
-      <div class="chips" data-people></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="qRoles" aria-label="Спикеры" checked><span class="s-help">Делит текст по говорящим.</span></div>
     </div>
     <div class="side-in s-scroll" data-for="1" role="group" aria-label="Запись" hidden>
       <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="live" aria-label="Текст на ходу"><span class="s-help">Показывает слова во время записи.</span></div>
@@ -742,7 +773,7 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
       <div class="voices" id="voices"></div>
       <div class="s-input" style="flex:none"><svg class="s-ic i-user-plus" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><line x1="19" x2="19" y1="8" y2="14" /><line x1="22" x2="16" y1="11" y2="11" /></svg><input id="voiceAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
     </div>
-    <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false"><svg class="s-ic i-settings" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>Настройки</button></div>
+    <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false"><svg class="s-ic i-settings" viewBox="0 0 24 24" aria-hidden="true"><path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915" /><circle cx="12" cy="12" r="3" /></svg>Настройки</button><button class="s-btn ghost total" id="total" popovertarget="sum" data-tip="Распознано за всё время" aria-label="Распознано за всё время" aria-expanded="false"><svg class="s-ic i-audio-lines" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 10v3" /><path d="M6 6v11" /><path d="M10 3v18" /><path d="M14 8v7" /><path d="M18 5v13" /><path d="M22 10v3" /></svg><span id="totalNow"></span></button></div>
   </aside>
 </div>
 
@@ -766,6 +797,10 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
   <p><b>Флажок</b> у реплики – пометить «проверить», флажок наверху – к следующей помеченной</p>
 </div>
 
+<div class="sum s-app" id="sum" popover role="dialog" aria-label="Распознано за всё время">
+  <div class="s-clock" id="sumNow"></div><div class="say2" id="sumSay" role="status">распознано за всё время</div>
+  <div class="tide" id="tide" tabindex="0" aria-label="По дням, стрелки влево и вправо"></div><div class="ends"><span id="sumFrom"></span><span>сегодня</span></div>
+</div>
 <dialog class="s-dialog s-app set" id="set" aria-labelledby="setT">
   <nav class="nav" aria-label="Разделы настроек">
     <h1 id="setT">Настройки</h1>
@@ -1132,9 +1167,9 @@ const people = [{ name: "Анна Котова", n: 14, me: true }, { name: "И�
 
 // ---- записи. by – чем запись уже распознана: [модель, когда, подробность]
 const recs = [
-  { name: "Созвон с подрядчиком по монтажу, этап 2.m4a", dur: 3725, who: ["Спикер 1", "Спикер 2", "Спикер 3"], run: 42, by: [] },
+  { name: "Созвон с подрядчиком по монтажу, этап 2.m4a", dur: 3725, who: [], n: 3, run: 42, by: [] },
   { name: "Интервью с кандидатом.m4a", dur: 2710, who: [], by: [] },
-  { name: "Лекция про акустику помещений.mp3", dur: 5540, who: ["Спикер 1"], by: [["Whisper medium", "13 декабря, 10:05", ""]] },
+  { name: "Лекция про акустику помещений.mp3", dur: 5540, who: ["Спикер 1"], n: 1, by: [["Whisper medium", "13 декабря, 10:05", ""]] },
   { name: "Планёрка, понедельник.m4a", dur: 2284, who: ["Анна Котова", "Игорь Лесин", "Спикер 3"], open: true, by: [["GigaAM v4 RNN-T", "сегодня, 12:40", "правки применены"], ["Whisper medium", "вчера, 18:20", ""], ["GigaAM v4 CTC", "12 декабря, 9:15", ""]] },
   { name: "Заметки по дороге.m4a", dur: 372, who: ["Анна Котова"], by: [["GigaAM v4 RNN-T", "11 декабря, 20:02", ""]] },
 ];
@@ -1144,16 +1179,19 @@ const stem = n => { const k = n.lastIndexOf("."); return k > 0 ? [n.slice(0, k),
 const fan = (i, r, n, sel) => `<button class="fan" data-more="${i}" data-n="${Math.min(n, 2)}" aria-expanded="${!!r.open}" data-tip="Есть и в ${esc(r.by.map(b => b[0]).filter(m => m !== sel).join(", "))}" aria-label="Другие расшифровки"><i></i><i></i><i>${I("chevron-down")}</i></button>`;
 // у кого есть имя – цвет свой, без имени – серая точка
 const chip = (n, lost) => { const k = people.findIndex(p => p.name === n); return `<span class="s-person" style="--v:var(${k < 0 ? "--text4" : "--v" + k % 8})"><i></i><span>${esc(n)}${lost ? " · не найден" : ""}</span></span>`; };
+// готовая – кто говорит в расшифровке; ждущая – сколько участников (меняется здесь же)
+const crowd = (r, done) => (done || r.st === "missing" ? "" : r.run ? (r.n ? `<span class="s-person num" data-tip="Участников">${I("users")}${r.n}</span>` : "") : !$("#qRoles").checked ? "" : `<button class="s-person num" data-num="${recs.indexOf(r)}" data-tip="Участников" aria-haspopup="listbox" aria-expanded="false" aria-label="Участников: ${r.n || "авто"}">${I("users")}${r.n || "Авто"}</button>`)
+  + (done ? r.who.map(n => chip(n, (r.lost || []).includes(n))).join("") : "");
 function fitPeople() {   // плашки в один ряд; кто не поместился – под «+N», имена в подсказке
   $$(".about").forEach(a => {
     if (!a.clientWidth) return;
-    const all = [...a.querySelectorAll(".s-person:not(.rest)")], old = a.querySelector(".rest"), over = () => a.scrollWidth > a.clientWidth;
+    const all = [...a.querySelectorAll(".s-person:not(.rest,.num)")], old = a.querySelector(".rest"), over = () => a.scrollWidth > a.clientWidth;
     if (old) old.remove();
     all.forEach(c => { c.hidden = false; c.style.flexShrink = 0; });
     if (!over()) return;
     const m = document.createElement("span"), gone = []; m.className = "s-person rest"; m.tabIndex = 0;
     while (all.length > 1 && over()) { const c = all.pop(); c.hidden = true; gone.unshift(c.textContent); m.textContent = "+" + gone.length; m.dataset.tip = gone.join(", "); a.append(m); }
-    all[0].style.flexShrink = 1;
+    if (all[0]) all[0].style.flexShrink = 1;
   });
 }
 function row(r, i) {
@@ -1162,7 +1200,7 @@ function row(r, i) {
   const by = !r.run && mine && r.by.length > 1 ? `<div class="by"><span>${esc(sel)}</span></div>` : "";
   const vers = r.by.length ? `<ul class="vers">${r.by.map(([m, when, note], k) => `<li style="--i:${k}"><b>${esc(m)}${m === sel ? '<span class="s-tag">выбрана</span>' : ""}</b><span class="s-meta">${when}</span><span class="s-row-end"><button class="s-btn ghost sm" data-open="${esc(m)}">Открыть</button><button class="s-btn ghost icon sm" data-ver="${i}|${esc(m)}" data-tip="Ещё" aria-label="Ещё, ${esc(m)}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
   const inside = r.st === "error" ? `<div class="s-meta err">${esc(r.why)}</div>` : r.st === "paused" ? `<div class="s-bar warn"><i style="transform:scaleX(${r.part / 100})"></i></div>` : r.run ? `<div class="s-bar live"><i style="transform:scaleX(${r.run / 100})"></i></div>` : vers;
-  return `<div class="s-row${r.run || r.open || r.part || r.why ? " open" : ""}" data-rec="${i}"${r.gone ? " hidden" : ""}><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm row-play${i === cur ? " on" : ""}" data-hear="${i}"${r.st === "missing" ? " disabled" : ""} data-tip="Слушать" aria-label="Слушать ${esc(r.name)}">${I(i === cur && playing ? "pause" : "play", i === cur ? "solid" : "")}</button><div style="min-width:0"><div class="title">${r.edit ? `<div class="s-input"><input value="${esc(stem(r.name)[0])}" aria-label="Имя записи" maxlength="200" spellcheck="false"><span>${esc(stem(r.name)[1])}</span></div>` : `<div class="s-name"><span>${esc(r.name.slice(0, -9))}</span><span>${esc(r.name.slice(-9))}</span></div><button class="pen" data-pen="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(r.name)}">${I("pencil")}</button>`}</div><div class="about">${r.dur ? `<span class="s-meta">${long(r.dur)}</span>` : ""}${r.who.map(n => chip(n, (r.lost || []).includes(n))).join("")}</div></div><div style="min-width:0">${st}${by}</div><div>${rest ? fan(i, r, rest, sel) : ""}</div><div class="s-row-end">${mine && !r.run ? `<button class="s-btn sm" data-open="${esc(sel)}">Открыть</button>` : ""}<button class="s-btn ghost icon sm" data-menu="${i}" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button></div></div>${inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : ""}</div>`;
+  return `<div class="s-row${r.run || r.open || r.part || r.why ? " open" : ""}" data-rec="${i}"${r.gone ? " hidden" : ""}><div class="s-row-main">${r.run ? "<span></span>" : `<button class="grip" aria-label="Порядок: ${esc(r.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>`}<button class="s-btn ghost icon sm row-play${i === cur ? " on" : ""}" data-hear="${i}"${r.st === "missing" ? " disabled" : ""} data-tip="Слушать" aria-label="Слушать ${esc(r.name)}">${I(i === cur && playing ? "pause" : "play", i === cur ? "solid" : "")}</button><div style="min-width:0"><div class="title">${r.edit ? `<div class="s-input"><input value="${esc(stem(r.name)[0])}" aria-label="Имя записи" maxlength="200" spellcheck="false"><span>${esc(stem(r.name)[1])}</span></div>` : `<div class="s-name"><span>${esc(r.name.slice(0, -9))}</span><span>${esc(r.name.slice(-9))}</span></div><button class="pen" data-pen="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(r.name)}">${I("pencil")}</button>`}</div><div class="about">${r.dur ? `<span class="s-meta">${long(r.dur)}</span>` : ""}${crowd(r, r.by.some(b => b[0] === sel) && !r.run)}</div></div><div style="min-width:0">${st}${by}</div><div>${rest ? fan(i, r, rest, sel) : ""}</div><div class="s-row-end">${mine && !r.run ? `<button class="s-btn sm" data-open="${esc(sel)}">Открыть</button>` : ""}<button class="s-btn ghost icon sm" data-menu="${i}" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button></div></div>${inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : ""}</div>`;
 }
 const empty = () => { const no = recs.every(r => r.gone); $("#queue").hidden = no; $("#none").hidden = !no; };
 function drawQueue() { $("#queue").innerHTML = recs.map(row).join(""); empty(); fitPeople(); }
@@ -1222,7 +1260,6 @@ async function showDrag() {
   addFiles([{ name: `Встреча с заказчиком${s}.m4a`, dur: 2940 }, { name: `Обзвон поставщиков${s}.mp3`, dur: 1260 }, { name: "Смета.xlsx" }], x, y); b.disabled = false;
 }
 drawQueue(); new ResizeObserver(fitPeople).observe($("#list"));
-$("[data-people]").innerHTML = people.map((p, i) => `<span class="s-person" style="--v:var(--v${i})"><i></i>${esc(p.name)}</span>`).join("");
 
 // ---- плеер: звука в макете нет, время идёт по-настоящему
 const clockOf = n => { n = Math.floor(n); const h = n / 3600 | 0, m = (n / 60 | 0) % 60, ss = String(n % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`; };
@@ -1406,7 +1443,7 @@ let uid = 0;
 const build = src => { let t = .6; return src.map(([v, s]) => { const words = s.replace(/^!/, "").split(" ").map(w => ({ w: w.replace(/^\*/, ""), u: w[0] === "*" })), a = t, b = a + words.reduce((n, x) => n + .14 + x.w.length * .058, 0); t = b + .5; return { id: ++uid, v, a, b, words, flag: s[0] === "!" }; }); };
 recs[3].turns = build(MEET); recs[4].turns = build(NOTES); recs[2].turns = build(MEET.filter(x => x[0] === 1).map(x => [0, x[1]]));
 [2, 3, 4].forEach(i => { recs[i].dur = Math.ceil(recs[i].turns.at(-1).b + 1); }); drawQueue();
-const NAMES = { 2: ["Спикер 1"], 3: ["Анна Котова", "Игорь Лесин", "Спикер 3"], 4: ["Анна Котова"] };
+recs[2].names = ["Спикер 1"]; recs[3].names = ["Анна Котова", "Игорь Лесин", "Спикер 3"]; recs[4].names = ["Анна Котова"];
 
 const eds = [], drafts = [], rev = $("#rev"), box = $("#turns"), rows = new Map(), cards = new Map();
 let ed = null, picked = new Set(), anchor = 0, heardId = 0, stopAt = null, lastFlag = 0, was = { tab: 0, player: false };
@@ -1434,7 +1471,7 @@ function openEdit(rec, model) {
   if (!e) {
     const k = drafts.findIndex(x => x.rec === rec && x.model === model);
     if (k >= 0) { e = drafts.splice(k, 1)[0]; e.note = e.saved; }
-    else { const names = NAMES[recs.indexOf(rec)] || ["Спикер 1"], base = (rec.turns || build(NOTES)).map(t => ({ ...t })); e = { rec, model, base, turns: base.slice(), names, spk: names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, say: "", top: 0 }; e.applied = sig(e); }
+    else { const names = rec.names || ["Спикер 1"], base = (rec.turns || build(NOTES)).map(t => ({ ...t })); e = { rec, model, base, turns: base.slice(), names, spk: names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, say: "", top: 0 }; e.applied = sig(e); }
     eds.push(e);
   }
   drawTabs(); showEdit(e);
@@ -1667,7 +1704,7 @@ function whoIs(name) {
 }
 $("#rvSave").onclick = apply; $("#rvFlag").onclick = nextFlag; $("#rvUndo").onclick = () => step(ed.undo, ed.redo); $("#rvRedo").onclick = () => step(ed.redo, ed.undo); $("#rvFind").onclick = () => findOpen("find");
 $("#rvDraft button").onclick = () => { ed.note = ""; $("#rvDraft").hidden = true; };
-$("#rvMore").onclick = e => saysoUI.pop(e.currentTarget, [{ icon: "file-text", text: "Текст" }, { icon: "folder-open", text: "Папка" }, "-", { icon: "rotate-ccw", text: "Сбросить правки", danger: true }], { pick: async t => { if (!t.startsWith("Сбросить") || !await saysoUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить")) return; Object.assign(ed, { turns: ed.base.slice(), spk: ed.names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, note: "" }); $("#rvDraft").hidden = true; picked.clear(); sync(); say(""); drawTabs(); } });
+$("#rvMore").onclick = e => saysoUI.pop(e.currentTarget, [{ icon: "folder-open", text: "Открыть папку" }, "-", { icon: "rotate-ccw", text: "Сбросить правки", danger: true }], { pick: async t => { if (!t.startsWith("Сбросить") || !await saysoUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить")) return; Object.assign(ed, { turns: ed.base.slice(), spk: ed.names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, note: "" }); $("#rvDraft").hidden = true; picked.clear(); sync(); say(""); drawTabs(); } });
 $("#help").addEventListener("beforetoggle", e => { if (e.newState === "open") { const r = $("#rvHelp").getBoundingClientRect(); e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 440) + "px"; } });
 $("#tabs").addEventListener("click", e => { const t = e.target.closest(".etab"); if (t) e.target.closest(".s-tab-x") ? closeEdit(t._ed) : showEdit(t._ed); });
 $("#tabs").addEventListener("auxclick", e => { const t = e.target.closest(".etab"); if (t && e.button === 1) closeEdit(t._ed); });
@@ -1710,13 +1747,90 @@ document.addEventListener("keydown", e => {
   }
 });
 
+// ---- «Спикеры»: плашки с числом участников у ждущих записей появляются и уходят вместе с переключателем
+$("#qRoles").onchange = async e => {
+  const on = e.target.checked, go = k => $$("#queue button.num").map((b, i) => saysoUI.move(b, { opacity: k ? [0, 1] : [1, 0], transform: k ? ["scale(.8)", "none"] : ["none", "scale(.8)"] }, { duration: k ? 350 : 150, delay: i * 30, easing: saysoUI.ease(k ? "spring" : "ease-out"), fill: "both" }));
+  if (!on) await Promise.all(go(false).map(a => a.finished.catch(() => {}))); if (e.target.checked !== on) return; drawQueue(); if (on) go(true);
+};
+
+// ---- порядок записей: тянуть за ручку или стрелками на ней. Выше той, что в работе, не встать
+let lift = null;
+function relay(change) {   // переставить в списке, а строки плавно доводит до новых мест
+  const was = new Map($$("#queue .s-row").map(e => [recs[+e.dataset.rec], e.getBoundingClientRect().top])), on = recs[cur];
+  change(); cur = on ? recs.indexOf(on) : -1; drawQueue();
+  $$("#queue .s-row").forEach(e => { const d = was.get(recs[+e.dataset.rec]) - e.getBoundingClientRect().top; if (d) saysoUI.move(e, { transform: [`translateY(${d}px)`, "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); });
+}
+const beside = (row, d) => { let e = row; do e = d < 0 ? e.previousElementSibling : e.nextElementSibling; while (e && e.hidden); return e && !recs[+e.dataset.rec].run ? e : null; };
+$("#queue").addEventListener("pointerdown", e => {
+  const g = e.target.closest(".grip"); if (!g || e.button) return; e.preventDefault(); g.focus({ preventScroll: true });
+  const row = g.closest(".s-row"); lift = { row, dy: e.clientY - row.getBoundingClientRect().top, y: e.clientY }; row.classList.add("lift"); document.body.classList.add("holding"); carry();
+});
+function carry() {
+  const { row, dy, y } = lift, top = () => $("#queue").getBoundingClientRect().top, mid = () => y - dy - top() + row.offsetHeight / 2;
+  for (const d of [-1, 1]) {
+    for (let n = beside(row, d); n && (d < 0 ? mid() < n.offsetTop + n.offsetHeight / 2 : mid() > n.offsetTop + n.offsetHeight / 2); n = beside(row, d)) {
+      const a = n.getBoundingClientRect().top; d < 0 ? n.before(row) : n.after(row); n.getAnimations().forEach(x => x.cancel());
+      saysoUI.move(n, { transform: [`translateY(${a - n.getBoundingClientRect().top}px)`, "none"] }, { duration: 350, easing: saysoUI.ease("spring") });
+    }
+  }
+  row.style.transform = `translateY(${y - dy - top() - row.offsetTop}px)`;
+}
+addEventListener("pointermove", e => {
+  if (!lift) return; if (!(e.buttons & 1)) return drop(); lift.y = e.clientY;
+  const l = $("#list"), r = l.getBoundingClientRect(); if (e.clientY < r.top + 32) l.scrollTop -= 10; else if (e.clientY > r.bottom - 32) l.scrollTop += 10; carry();
+});
+function drop() {
+  if (!lift) return; const rec = recs[+lift.row.dataset.rec]; lift = null; document.body.classList.remove("holding");
+  relay(() => recs.splice(0, recs.length, ...$$("#queue .s-row").map(e => recs[+e.dataset.rec]))); $(`[data-rec="${recs.indexOf(rec)}"] .grip`).focus({ preventScroll: true });
+}
+addEventListener("pointerup", drop); addEventListener("pointercancel", drop); addEventListener("blur", drop);
+$("#queue").addEventListener("keydown", e => {
+  if (!e.target.matches(".grip") || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return; e.preventDefault();
+  const row = e.target.closest(".s-row"), n = beside(row, e.key === "ArrowUp" ? -1 : 1); if (!n) return; const i = +row.dataset.rec, k = +n.dataset.rec, rec = recs[i];
+  relay(() => { recs.splice(i, 1); recs.splice(k, 0, rec); }); const el = $(`[data-rec="${k}"]`); el.querySelector(".grip").focus({ preventScroll: true }); el.scrollIntoView({ block: "nearest" });
+});
+
+// ---- сколько распознано за всё время. Пока запись в работе, минуты прибавляются на глазах
+const span = m => `${m / 60 | 0} ч ${String(m % 60).padStart(2, "0")} мин`, total = $("#total"), sum = $("#sum"), tide = $("#tide");
+const day = m => m < 60 ? `${m} мин` : span(m), big = t => { const b = $("#sumNow"); saysoUI.roll(b, t); [...b.children].forEach((s, i) => s.classList.toggle("u", !/\d/.test(t[i]))); };
+const days = Array.from({ length: 56 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 55 + i); const off = [0, 6].includes(d.getDay()), x = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; return { d, m: i === 55 ? 74 : off ? (x > .75 ? 12 + x * 20 | 0 : 0) : (x < .12 ? 0 : 20 + x * x * 190 | 0) }; });
+let all = 128 * 60 + 57, hot = -1;
+const dayName = i => i === 55 ? "сегодня" : days[i].d.toLocaleDateString("ru", { day: "numeric", month: "long" });
+tide.innerHTML = days.map(() => "<i></i>").join(""); $("#sumFrom").textContent = dayName(0);
+const tideH = () => { const top = Math.max(...days.map(x => x.m)); [...tide.children].forEach((e, i) => e.style.setProperty("--h", days[i].m / top * 100 + "%")); };
+function showDay(i) {   // день под мышью: большое число перелистывается на него и обратно
+  if (i === hot) return; hot = i; tide.classList.toggle("hot", i >= 0); [...tide.children].forEach((e, k) => e.classList.toggle("hot", k === i));
+  big(span(i < 0 ? all : days[i].m)); $("#sumSay").textContent = i < 0 ? "распознано за всё время" : dayName(i);
+}
+tide.addEventListener("pointermove", e => { const r = tide.getBoundingClientRect(); showDay(Math.max(0, Math.min(55, (e.clientX - r.left) / r.width * 56 | 0))); });
+tide.addEventListener("pointerleave", () => showDay(-1)); tide.addEventListener("blur", () => showDay(-1));
+tide.addEventListener("keydown", e => { const n = { ArrowLeft: hot < 0 ? 55 : hot - 1, ArrowRight: hot + 1, Home: 0, End: 55 }[e.key]; if (n !== undefined) { e.preventDefault(); showDay(Math.max(0, Math.min(55, n))); } });
+sum.addEventListener("beforetoggle", e => {
+  if (e.newState !== "open") return; const r = total.getBoundingClientRect(); sum.style.left = Math.max(8, r.right - 320) + "px"; sum.style.bottom = innerHeight - r.top + 8 + "px"; hot = -1; tide.classList.remove("hot"); tideH();
+  // число набегает до итога, волна проходит слева направо
+  const now = $("#sumNow"), to = span(all), zero = k => { const m = all * k | 0; return `${String(m / 60 | 0).padStart(String(all / 60 | 0).length, "0")} ч ${String(m % 60).padStart(2, "0")} мин`; };
+  now.className = "s-clock"; now.innerHTML = ""; delete now.dataset.v; big(root.dataset.motion === "less" ? to : zero(0));
+  [.45, .75, .92, 1].forEach((k, i) => setTimeout(() => { if (sum.matches(":popover-open") && hot < 0) big(k === 1 ? span(all) : zero(k)); }, 90 + i * 110));
+  if (root.dataset.motion !== "less") [...tide.children].forEach((b, i) => saysoUI.move(b, { transform: ["scaleY(.04)", "none"], opacity: [.2, 1] }, { duration: 600, delay: 60 + i * 9, easing: saysoUI.ease("spring-pop") }));
+});
+sum.addEventListener("toggle", e => total.setAttribute("aria-expanded", String(e.newState === "open")));
+function beat() {
+  const busy = recs.some(r => r.run && !r.gone); total.classList.toggle("busy", busy); if (!busy) return;
+  all++; days[55].m++; const full = all % 60 === 0; saysoUI.roll($("#totalNow"), span(all)); total.classList.remove("beat"); total.offsetWidth; total.classList.add("beat");
+  if (sum.matches(":popover-open")) { tideH(); if (hot < 0) big(span(all)); else if (hot === 55) big(day(days[55].m)); }
+  // ровный час: цифры волной подпрыгивают
+  if (full && root.dataset.motion !== "less") [$("#totalNow"), sum.matches(":popover-open") && hot < 0 && $("#sumNow")].forEach(b => b && [...b.children].forEach((c, i) => c.animate({ transform: ["none", "translateY(-30%)", "none"], color: ["inherit", "var(--accent)", "inherit"] }, { duration: 620, delay: 250 + i * 45, easing: "ease-in-out" })));
+}
+saysoUI.roll($("#totalNow"), span(all)); total.classList.toggle("busy", recs.some(r => r.run)); setInterval(beat, 5000);
+
 // ---- общее
 $("#showDrag").onclick = showDrag;
 $("#showEmpty").onclick = () => { closePl(); recs.length = 0; drawQueue(); };
 document.addEventListener("click", e => {
   let b; if ((b = e.target.closest("[data-options]"))) saysoUI.pop(b, b.dataset.options.split("|").map(text => ({ text })), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; if (b.id === "qModel") drawQueue(); } });
   else if ((b = e.target.closest("[data-open]"))) openEdit(recs[b.closest("[data-rec]").dataset.rec], b.dataset.open);
-  else if ((b = e.target.closest("[data-ver]"))) { const [i, m] = b.dataset.ver.split("|"), r = recs[i]; saysoUI.pop(b, [{ icon: "file-text", text: "Текстовый файл" }, { icon: "folder-open", text: "Открыть папку" }, "-", { icon: "trash-2", text: "Удалить расшифровку", danger: true }], { pick: async v => { if (v.startsWith("Удалить") && await saysoUI.ask(`Удалить расшифровку ${m}?`, "Запись и расшифровки других моделей останутся.", "Удалить")) { r.by = r.by.filter(x => x[0] !== m); if (r.by.length < 2) r.open = false; drawQueue(); } } }); }
+  else if ((b = e.target.closest("[data-ver]"))) { const [i, m] = b.dataset.ver.split("|"), r = recs[i]; saysoUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, "-", { icon: "trash-2", text: "Удалить расшифровку", danger: true }], { pick: async v => { if (v.startsWith("Удалить") && await saysoUI.ask(`Удалить расшифровку ${m}?`, "Запись и расшифровки других моделей останутся.", "Удалить")) { r.by = r.by.filter(x => x[0] !== m); if (r.by.length < 2) r.open = false; drawQueue(); } } }); }
+  else if ((b = e.target.closest("[data-num]"))) { const i = +b.dataset.num, r = recs[i]; saysoUI.pop(b, [{ text: "Авто" }, ...Array.from({ length: 10 }, (_, k) => ({ text: String(k + 1) }))], { role: "listbox", value: String(r.n || "Авто"), pick: v => { r.n = +v || 0; drawRow(i).querySelector(".num").focus(); } }); }
   else if ((b = e.target.closest("[data-more]"))) { const r = recs[b.dataset.more]; r.open = !r.open; b.closest(".s-row").classList.toggle("open", r.open); b.setAttribute("aria-expanded", String(r.open)); }
   else if ((b = e.target.closest("[data-hear]"))) hearRec(+b.dataset.hear);
   else if ((b = e.target.closest("[data-pen]"))) rename(+b.dataset.pen);
