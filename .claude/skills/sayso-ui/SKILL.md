@@ -76,3 +76,4 @@ allowed-tools: [Read, Write, Edit, Glob, Grep]
 | `references/tokens.md` | переменные и их назначение |
 | `references/components.md` | разметка и правила элементов |
 | `references/platform-mapping.md` | как подключить к `ui/` и переключать тему |
+| `mockups/window.src.html` | макет окна: записи, диктофон, окно настроек; собирается тем же скриптом в `window.html` |

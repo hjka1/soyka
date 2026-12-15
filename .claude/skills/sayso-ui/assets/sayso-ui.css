@@ -15,8 +15,10 @@
   --spring:linear(0,0.082,0.248,0.426,0.582,0.708,0.802,0.87,0.918,0.95,0.971,0.984,0.992,0.997,1);
   --spring-pop:linear(0,0.051,0.17,0.32,0.475,0.618,0.74,0.839,0.913,0.967,1.002,1.024,1.035,1.038,1.036,1.032,1.026,1.02,1.015,1.01,1);
   --spring-soft:linear(0,0.046,0.148,0.269,0.39,0.501,0.598,0.679,0.746,0.801,0.844,0.879,0.906,0.928,0.944,0.957,0.967,0.975,1);
-  --t-press:100ms;--t-fast:150ms;--t-leave:180ms;--t-move:350ms;--t-pop:400ms;--t-soft:500ms;--t-icon:300ms;--t-theme:600ms;
+  --t-press:100ms;--t-glide:120ms;--t-mark:220ms;--t-fast:150ms;--t-leave:180ms;--t-move:350ms;--t-pop:400ms;--t-soft:500ms;--t-icon:300ms;--t-theme:600ms;
 }
+/* второй шрифт на выбор, системный: в Windows 11 – Variable, в Windows 10 – обычный Segoe UI */
+:root[data-font="segoe"]{--font-sans:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 :root,[data-theme="light"]{
   color-scheme:light;
   --background:#ffffff;--bg:var(--background);--surface1:#f7f8fa;--surface2:#eff1f4;--surface3:#e1e5e9;--popover:#ffffff;
@@ -121,6 +123,9 @@
 .s-btn.ghost:hover,.s-btn.ghost.is-hover,.s-btn.ghost[aria-expanded="true"]{background:var(--hover)}
 .s-btn.danger{background:var(--danger);border-color:transparent;color:var(--danger-ink)}
 .s-btn.danger:hover,.s-btn.danger.is-hover{background:var(--danger-hover)}
+/* удалить в строке списка: красное слово без заливки, красная заливка остаётся вопросу */
+.s-btn.remove{color:var(--error)}
+.s-btn.remove:hover,.s-btn.remove.is-hover{background:var(--error-bg);border-color:color-mix(in srgb,var(--error) 40%,transparent)}
 .s-btn.sm{height:var(--control-sm);padding:0 10px;border-radius:var(--radius-element);font-size:var(--body-sm)}
 .s-btn.lg{height:var(--control-lg);padding:0 16px;border-radius:var(--radius-component)}
 .s-btn.icon{width:var(--control);padding:0;color:var(--text2)}
@@ -150,11 +155,15 @@
 .s-pop{position:fixed;z-index:60;min-width:160px;max-height:min(320px,60vh);overflow:auto;padding:4px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);color:var(--text1);box-shadow:var(--shadow2);
   transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop)}
 @starting-style{.s-pop{opacity:0;transform:scale(.9)}}
+.s-pop[popover],.s-tip[popover],.s-toasts[popover]{margin:0;right:auto}
+.s-pop[popover],.s-tip[popover]{bottom:auto}
+.s-tip[popover]{top:auto;left:auto;border:0}
+.s-toasts[popover]{top:auto;padding:0;border:0;overflow:visible}
 .s-pop.out{opacity:0;transform:scale(.95);transition:opacity 100ms var(--ease-out),transform 100ms var(--ease-out);pointer-events:none}
 .s-pop:not(.static)>:is(.s-opt,.s-sep){transition:opacity var(--t-fast) var(--ease-out),transform var(--t-move) var(--spring);transition-delay:calc(var(--i,0)*18ms)}
 @starting-style{.s-pop:not(.static)>:is(.s-opt,.s-sep){opacity:0;transform:translateY(-6px)}}
 /* подсветка едет за указателем */
-.s-glide{position:absolute;z-index:0;left:4px;right:4px;top:0;height:28px;border-radius:var(--radius-item);background:var(--hover);opacity:0;pointer-events:none;transition:transform var(--t-move) var(--spring),height var(--t-move) var(--spring),background-color var(--t-fast),opacity var(--t-fast)}
+.s-glide{position:absolute;z-index:0;left:4px;right:4px;top:0;height:28px;border-radius:var(--radius-item);background:var(--hover);opacity:0;pointer-events:none;transition:transform var(--t-glide) var(--ease-out),height var(--t-glide) var(--ease-out),background-color var(--t-glide),opacity var(--t-glide)}
 .s-glide.danger{background:var(--error-bg)}
 .s-pop .s-glide~.s-opt{position:relative;z-index:1;background:none}
 .s-pop.static{position:static;max-height:none;width:220px}
@@ -197,11 +206,11 @@
 .s-tabs button,.s-seg button{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--text2);font-weight:500;white-space:nowrap;cursor:pointer;transition:color var(--t-fast)}
 .s-tabs button{height:44px;padding:0 10px}
 .s-tabs button:hover,.s-seg button:hover,.s-tabs [aria-selected="true"],.s-seg [aria-pressed="true"]{color:var(--text1)}
-.s-mark{position:absolute;left:0;bottom:0;width:100px;height:2px;border-radius:1px;background:var(--accent);transform-origin:0 50%;transition:transform var(--t-move) var(--spring)}
-.s-tabs .s-glide{left:0;right:auto;top:8px;height:28px;border-radius:var(--radius-element);transition:transform var(--t-move) var(--spring),width var(--t-move) var(--spring),opacity var(--t-fast)}
+.s-mark{position:absolute;left:0;bottom:0;width:100px;height:2px;border-radius:1px;background:var(--accent);transform-origin:0 50%;transition:transform var(--t-mark) var(--spring)}
+.s-tabs .s-glide{left:0;right:auto;top:8px;height:28px;border-radius:var(--radius-element);transition:transform var(--t-glide) var(--ease-out),width var(--t-glide) var(--ease-out),opacity var(--t-glide)}
 .s-seg{padding:2px;border-radius:var(--radius-control);background:var(--surface2)}
 .s-seg button{height:var(--control-sm);padding:0 10px;border-radius:var(--radius-element);font-size:var(--body-sm)}
-.s-seg .s-mark{top:2px;bottom:auto;width:auto;height:var(--control-sm);border-radius:var(--radius-element);background:var(--background);box-shadow:var(--shadow1),0 0 0 1px var(--border);transition:transform var(--t-move) var(--spring),width var(--t-move) var(--spring)}
+.s-seg .s-mark{top:2px;bottom:auto;width:auto;height:var(--control-sm);border-radius:var(--radius-element);background:var(--background);box-shadow:var(--shadow1),0 0 0 1px var(--border);transition:transform var(--t-mark) var(--spring),width var(--t-mark) var(--spring)}
 [data-theme="dark"] .s-seg .s-mark{background:var(--surface3)}
 
 /* ---------- состояние, люди, ход */
@@ -218,9 +227,9 @@
 .s-bar.live i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,rgb(255 255 255 / .65),transparent);transform:translateX(-100%);animation:s-shine 2s var(--ease-wave) infinite}
 @keyframes s-shine{to{transform:translateX(100%)}}
 .s-bar.warn i{background:var(--warning)}
-.s-level{display:flex;gap:2px;height:16px;align-items:center}
-.s-level i{width:3px;height:100%;border-radius:2px;background:var(--surface3);transition:background-color 120ms}
-.s-level i.on{background:var(--success)}.s-level i.hot{background:var(--warning)}
+/* уровень звука: деления – маска, заливка под ней едет плавно, saysoUI.level(). Ширина: делений × 5 − 2 */
+.s-level{position:relative;display:block;width:128px;height:16px;background:var(--surface3);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='16'%3E%3Crect width='3' height='16' rx='1.5'/%3E%3C/svg%3E") 0 0/5px 16px repeat-x}
+.s-level i{position:absolute;inset:0;background:linear-gradient(90deg,var(--success) 80%,var(--warning) 80%);clip-path:inset(0 100% 0 0)}
 /* цифры перелистываются: saysoUI.roll() */
 .s-roll{display:inline-flex;font-variant-numeric:tabular-nums;white-space:pre}
 .s-roll>span{position:relative;overflow-x:visible;overflow-y:clip}
@@ -269,6 +278,7 @@
 .s-rec{position:relative;isolation:isolate;display:grid;place-items:center;width:72px;height:72px;padding:0;border:0;border-radius:50%;background:var(--danger);color:var(--danger-ink);cursor:pointer;transition:background-color var(--t-fast),transform var(--t-pop) var(--spring-pop)}
 .s-rec:hover{background:var(--danger-hover)}
 @media (hover:hover) and (pointer:fine){.s-rec:hover{transform:scale(1.05)}}
+.s-rec:disabled{opacity:.4;cursor:default;pointer-events:none}
 .s-rec:active{transform:scale(.92);transition-duration:var(--t-fast),var(--t-press)}
 /* круг «записать» превращается в квадрат «остановить» */
 .s-rec i{width:28px;height:28px;border-radius:14px;background:currentColor;transition:border-radius var(--t-move) var(--spring),transform var(--t-pop) var(--spring-pop)}
@@ -302,7 +312,7 @@ dialog.s-dialog[open]{opacity:1;transform:perspective(500px) rotateX(0) scale(1)
 .s-dialog h3{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
 .s-dialog p{margin:6px 0 0;color:var(--text2);text-wrap:pretty}
 .s-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-.s-tip{position:fixed;z-index:90;max-width:260px;padding:5px 8px;border-radius:var(--radius-element);background:var(--text1);color:var(--background);font:500 var(--caption)/16px var(--font-sans);pointer-events:none;transition:opacity 120ms,transform var(--t-pop) var(--spring-pop),left var(--t-move) var(--spring)}
+.s-tip{position:fixed;z-index:90;max-width:260px;padding:5px 8px;border-radius:var(--radius-element);background:var(--text1);color:var(--background);font:500 var(--caption)/16px var(--font-sans);pointer-events:none;transition:opacity 120ms,transform var(--t-pop) var(--spring-pop),left var(--t-glide) var(--ease-out)}
 @starting-style{.s-tip{opacity:0;transform:scale(.8)}}
 .s-tip.out{opacity:0;transform:scale(.9);transition-duration:100ms}
 .s-tip.static{position:static;display:inline-block}
@@ -317,8 +327,19 @@ dialog.s-dialog[open]{opacity:1;transform:perspective(500px) rotateX(0) scale(1)
 .s-set{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;min-height:48px;padding:8px 0;border-bottom:1px solid var(--border)}
 .s-set:last-child{border-bottom:0}
 
-@media (prefers-reduced-motion:reduce){
-  .s-app *,.s-app *::before,.s-app *::after,.s-pop,.s-toast,.s-dialog{transition-duration:1ms!important;animation-duration:1ms!important}
-  .s-app .s-spin{animation-duration:1.6s!important}
-  .s-app .s-bar.live i::after,.s-app .s-rec::before{animation:none!important}
-}
+/* «Меньше движения»: настройка программы или выключенные эффекты Windows, data-motion ставит saysoUI.less().
+   Не обрыв, а короткий мягкий переход: цвет, проявление и малый ход на месте остаются, 150 мс без отскока;
+   пружины, рост, размытие, перелёты, езда иконок и бесконечный блеск уходят */
+:root[data-motion="less"]{--spring:var(--ease-out);--spring-pop:var(--ease-out);--spring-soft:var(--ease-out);--t-mark:150ms;--t-move:150ms;--t-pop:150ms;--t-soft:150ms;--t-icon:150ms;--t-leave:150ms}
+[data-motion="less"] .s-app *{--h:0!important}
+[data-motion="less"] .s-app .s-ic:not(.s-spin),[data-motion="less"] .s-app .s-ic:not(.s-spin) *{animation:none!important}
+[data-motion="less"] .s-app .s-spin{animation-duration:1.6s}
+[data-motion="less"] .s-app :is(button,input,label):is(:hover,:active),[data-motion="less"] .s-app .s-empty>.s-ic,[data-motion="less"] .s-range::-webkit-slider-thumb{transform:none!important}
+[data-motion="less"] :is(.s-pop,.s-pop>*,.s-toast,.s-tip,.s-dialog):not(.s-glide){transform:none!important;filter:none!important;transition-delay:0s!important}
+[data-motion="less"] .s-tip{transition-property:opacity}
+[data-motion="less"] .s-more{transition:none}
+[data-motion="less"] .s-bar i{transition-duration:.5s}
+[data-motion="less"] .s-bar.live i::after,[data-motion="less"] .s-rec::before{animation:none!important}
+[data-motion="less"] .s-rec[aria-pressed="true"]{box-shadow:0 0 0 5px color-mix(in srgb,var(--danger) 28%,transparent)}
+[data-motion="less"] .s-switch:active::after{width:14px}
+[data-motion="less"] .s-switch:checked:active::after{transform:translateX(14px)}

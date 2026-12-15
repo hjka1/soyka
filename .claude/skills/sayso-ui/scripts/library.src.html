@@ -114,7 +114,7 @@ body{margin:0}
 <div class="duo"><div class="canvas"><div class="recbox">
   <div class="s-clock s-roll" data-clock>0:01:15</div>
   <button class="s-rec" aria-pressed="false" aria-label="Запись" data-rec data-tip="Записать"><i></i></button>
-  <div class="src"><input type="checkbox" class="s-switch" role="switch" checked aria-label="Микрофон"><span class="s-line">[[mic]]Микрофон</span><span class="s-level" data-level="14"></span><input type="checkbox" class="s-switch" role="switch" checked aria-label="Звук компьютера"><span class="s-line">[[volume-2]]Звук компьютера</span><span class="s-level" data-level="9"></span></div>
+  <div class="src"><button class="s-btn icon" data-swap="mic|mic-off" data-tip="Выключить или включить" aria-label="Микрофон">[[mic]]</button><span>Микрофон</span><span class="s-level" data-level="14"></span><button class="s-btn icon" data-swap="volume-2|volume-x" data-tip="Выключить или включить" aria-label="Звук компьютера">[[volume-2]]</button><span>Звук компьютера</span><span class="s-level" data-level="9"></span></div>
 </div></div></div>
 
 <h2 id="motion">Движение</h2>
@@ -265,8 +265,8 @@ body{margin:0}
 // ---- только для страницы-образца
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 $$("[data-voices]").forEach(b => b.innerHTML = ["Анна Котова", "Игорь", "Марина", "Павел", "Спикер 5", "Спикер 6", "Спикер 7", "Спикер 8"].map((n, i) => `<span class="s-who" style="--v:var(--v${i})"><i></i>${n}</span>`).join(""));
-$$("[data-level]").forEach(l => { for (let i = 0; i < 26; i++) { const x = document.createElement("i"); if (i < l.dataset.level) { x.classList.add("on"); if (i > 20) x.classList.add("hot"); } l.append(x); } });
 $$(".duo").forEach(d => { const a = d.firstElementChild, b = a.cloneNode(true); a.dataset.theme = "light"; b.dataset.theme = "dark"; a.classList.add("s-app"); b.classList.add("s-app"); d.append(b); });
+$$("[data-level]").forEach(l => saysoUI.level(l, l.dataset.level / 26));
 $$("[data-clock],[data-pos],[data-roll-demo],[data-pct]").forEach(x => saysoUI.roll(x, x.textContent));
 $$(".turns .s-say").forEach(p => p.innerHTML = p.textContent.split(" ").map(w => `<span>${w}</span>`).join(" "));
 $$(".turns").forEach(t => t._word = t.children[1].querySelectorAll("span:not(.s-now)")[4]);
@@ -333,9 +333,9 @@ function play(b) {
 }
 function record(b) {
   const c = b.closest(".canvas"), on = b.getAttribute("aria-pressed") !== "true", clock = c.querySelector("[data-clock]"); b.setAttribute("aria-pressed", String(on)); b.dataset.tip = on ? "Остановить" : "Записать";
-  clearInterval(b._t); clearInterval(b._l); if (!on) return;
+  clearInterval(b._t); clearInterval(b._l); if (!on) { $$(".s-level", c).forEach(l => saysoUI.level(l, 0)); return; }
   b._t = setInterval(() => { const [h, m, s] = clock.dataset.v.split(":").map(Number), n = h * 3600 + m * 60 + s + 1; saysoUI.roll(clock, `${n / 3600 | 0}:${String((n / 60 | 0) % 60).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`); }, 1000);
-  b._l = setInterval(() => $$(".s-level", c).forEach(l => { const v = 6 + Math.random() * 15; [...l.children].forEach((x, i) => { x.className = i < v ? (i > 20 ? "on hot" : "on") : ""; }); }), 130);
+  b._l = setInterval(() => $$(".s-level", c).forEach(l => saysoUI.level(l, .25 + Math.random() * .6)), 100);
 }
 // «Медленно»: все движения страницы в пять раз медленнее
 let speed = 1; const slow = () => { if (speed === 1) return; document.getAnimations().forEach(a => { if (a.playbackRate !== speed) a.playbackRate = speed; }); requestAnimationFrame(slow); };

@@ -7,19 +7,28 @@ const saysoUI = (() => {
   // тема своя только внутри вложенного [data-theme]; иначе наследуется от страницы и меняется вместе с ней
   const tone = from => { const h = from && from.closest("[data-theme]"); return h && h !== document.documentElement ? h.dataset.theme : ""; };
   const paint = (e, from) => { if (tone(from)) e.dataset.theme = tone(from); };
+  // открытое окно закрывает всю страницу: список, подсказку и сообщение класть в него и поднимать поверх
+  const raise = (e, host) => { (host || document.body).append(e); if (host) { e.popover = "manual"; e.showPopover(); } else e.removeAttribute("popover"); };
   const fade = (e, ms) => { e.classList.add("out"); setTimeout(() => e.remove(), ms); };
 
-  // ---- движение: Web Animations с пружинами из CSS; при выключенных эффектах Windows всё мгновенно
-  const calm = matchMedia("(prefers-reduced-motion: reduce)");
-  const ease = n => getComputedStyle(document.documentElement).getPropertyValue("--" + n).trim();
-  const move = (e, frames, o) => e.animate(frames, { fill: "backwards", ...o, ...(calm.matches ? { duration: 1, delay: 0 } : {}) });
+  // ---- движение: Web Animations с пружинами из CSS
+  // «меньше движения» – по настройке программы или по выключенным эффектам Windows: остаются короткие проявления
+  const media = matchMedia("(prefers-reduced-motion: reduce)"), page = document.documentElement, calm = { get matches() { return page.dataset.motion === "less"; } };
+  let wish = false;
+  const less = (v = wish) => { wish = v; page.dataset.motion = wish || media.matches ? "less" : "full"; };
+  media.addEventListener("change", () => less()); less();
+  const ease = n => getComputedStyle(page).getPropertyValue("--" + n).trim();
+  const move = (e, frames, o) => {
+    if (calm.matches) { const op = frames.opacity; frames = op ? { opacity: op } : frames; o = { ...o, delay: 0, easing: "ease-out", duration: op ? Math.min(o.duration, 150) : 1 }; }
+    return e.animate(frames, { fill: "backwards", ...o });
+  };
 
   // смена темы: новая открывается кругом от места нажатия, с клавиатуры – от середины кнопки
   // прежний круг останавливать до новой волны обязательно: иначе Chromium 158 зависает намертво
   let wave = null;
   const cutWave = async () => { const w = wave; if (!w) return; wave = null; if (w.circle) w.circle.cancel(); w.t.skipTransition(); await w.t.finished.catch(() => {}); };
   async function theme(change, ev) {
-    if (calm.matches || !document.startViewTransition) return change();
+    if (!document.startViewTransition) return change();
     await cutWave();
     const b = ev && ev.target && ev.target.closest && ev.target.closest("button") || null, r = b && b.getBoundingClientRect();
     const [x, y] = ev && ev.detail ? [ev.clientX, ev.clientY] : r ? [r.left + r.width / 2, r.top + r.height / 2] : [innerWidth / 2, 0];
@@ -34,7 +43,8 @@ const saysoUI = (() => {
     try {
       await t.ready; if (wave !== w) return;
       const R = Math.hypot(Math.max(x, innerWidth - x), Math.max(y, innerHeight - y));
-      w.circle = root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] }, { duration: 600, easing: ease("ease-wave"), pseudoElement: "::view-transition-new(root)" });
+      const top = { pseudoElement: "::view-transition-new(root)" };
+      w.circle = calm.matches ? root.animate({ opacity: [0, 1] }, { duration: 200, easing: "ease-out", ...top }) : root.animate({ clipPath: [`circle(0 at ${x}px ${y}px)`, `circle(${R}px at ${x}px ${y}px)`] }, { duration: 600, easing: ease("ease-wave"), ...top });
       clear(); await t.finished;
     } catch {} // нажали ещё раз: прежняя волна обрывается, тема уже стоит
     finally { clear(); removeEventListener("click", cut, true); if (wave === w) wave = null; }
@@ -42,7 +52,7 @@ const saysoUI = (() => {
 
   // волна на главной и опасной кнопке от места нажатия
   document.addEventListener("pointerdown", e => {
-    const b = e.target.closest && e.target.closest(".s-btn.primary,.s-btn.danger"); if (!b || b.disabled || e.button) return;
+    const b = e.target.closest && e.target.closest(".s-btn.primary,.s-btn.danger"); if (!b || b.disabled || e.button || calm.matches) return;
     const r = b.getBoundingClientRect(), i = el("i", "s-rip"), x = e.clientX - r.left, y = e.clientY - r.top;
     i.style.left = x - b.clientLeft + "px"; i.style.top = y - b.clientTop + "px"; b.append(i);
     const k = Math.hypot(Math.max(x, r.width - x), Math.max(y, r.height - y)) / 10;
@@ -150,6 +160,22 @@ const saysoUI = (() => {
     }
   }
 
+  // уровень звука, v от 0 до 1: значения приходят рывками, раз в 100 мс; полоса быстро поднимается и мягко оседает
+  const levels = new Map(); let levT = 0, levAt = 0;
+  function level(box, v) {
+    if (!box.firstElementChild) box.append(el("i", "")); const s = levels.get(box) || { v: 0 }; s.to = Math.max(0, Math.min(1, v)); levels.set(box, s);
+    if (!levT) { levAt = performance.now(); levT = requestAnimationFrame(levTick); }
+  }
+  function levTick(t) {
+    const dt = Math.max(0, Math.min(100, t - levAt)); levAt = t; let busy = false;
+    for (const [box, s] of levels) {
+      if (!box.isConnected) { levels.delete(box); continue; }
+      s.v += (s.to - s.v) * (1 - Math.exp(-dt / (s.to > s.v ? 90 : 280))); if (Math.abs(s.to - s.v) < .002) s.v = s.to; else busy = true;
+      box.firstElementChild.style.clipPath = `inset(0 ${(100 - s.v * 100).toFixed(2)}% 0 0)`;
+    }
+    levT = busy ? requestAnimationFrame(levTick) : 0;
+  }
+
   // подсветка за указателем. С клавиатуры переставляется сразу, без езды
   function glide(box, on, still) {
     let g = box.querySelector(":scope>.s-glide"); if (!g) { g = el("i", "s-glide"); box.prepend(g); still = true; }
@@ -180,7 +206,7 @@ const saysoUI = (() => {
       box.append(b);
     }
     [...box.children].forEach((x, i) => x.style.setProperty("--i", Math.min(i, 8)));
-    document.body.append(box);
+    raise(box, anchor.closest("dialog[open]"));
     const r = anchor.getBoundingClientRect(), up = r.bottom + 4 + box.offsetHeight > innerHeight - 8 && r.top > innerHeight / 2;
     if (role === "listbox") box.style.minWidth = r.width + "px";
     box.style.left = Math.max(8, Math.min(role === "listbox" ? r.left : r.right - box.offsetWidth, innerWidth - box.offsetWidth - 8)) + "px";
@@ -224,10 +250,10 @@ const saysoUI = (() => {
   function tipOff() { clearTimeout(tipT); clearTimeout(tipGone); tipEnd(); }
   function tipOn(a) {
     clearTimeout(tipT); clearTimeout(tipGone);
-    if (tip && (tip.dataset.theme || "") !== tone(a)) tipEnd();
+    if (tip && ((tip.dataset.theme || "") !== tone(a) || tip.closest("dialog") !== a.closest("dialog"))) tipEnd();
     tipT = setTimeout(() => {
       if (!a.isConnected) return;
-      if (!tip) { tip = el("div", "s-tip"); paint(tip, a); tip.setAttribute("role", "tooltip"); document.body.append(tip); }
+      if (!tip) { tip = el("div", "s-tip"); paint(tip, a); tip.setAttribute("role", "tooltip"); raise(tip, a.closest("dialog[open]")); }
       tip.textContent = a.dataset.tip;
       const r = a.getBoundingClientRect(), up = r.top > 40;
       tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8)) + "px";
@@ -243,7 +269,8 @@ const saysoUI = (() => {
   // ---- сообщение: с «Вернуть» живёт 6 секунд, ошибка – пока не закроют; под указателем не гаснет
   let stack = null;
   function toast(text, { undo, error, from } = {}) {
-    if (!stack) { stack = el("div", "s-toasts s-app"); stack.style.background = "none"; document.body.append(stack); }
+    if (!stack) { stack = el("div", "s-toasts s-app"); stack.style.background = "none"; }
+    const host = [...document.querySelectorAll("dialog[open]")].at(-1) || null; if (!stack.isConnected || stack.closest("dialog") !== host) raise(stack, host);
     const t = el("div", "s-toast" + (error ? " err" : ""), (error ? icon("circle-x") : "") + `<span>${esc(text)}</span>`);
     paint(t, from); t.setAttribute("role", error ? "alert" : "status");
     let h = 0; const off = () => { clearTimeout(h); if (t.isConnected && !t.classList.contains("out")) { t.classList.add("out"); setTimeout(() => flip(stack, () => t.remove()), 180); } };
@@ -253,6 +280,9 @@ const saysoUI = (() => {
     t.onmouseenter = () => clearTimeout(h); t.onmouseleave = arm;
     flip(stack, () => { stack.append(t); while (stack.children.length > 3) stack.firstChild.remove(); }); arm();
   }
+
+  // окно закрылось, а сообщение в нём ещё не погасло: остаётся на странице
+  document.addEventListener("close", e => { if (stack && e.target.contains(stack)) raise(stack); }, true);
 
   // ---- вопрос: фокус на «Отмена», опасное действие красное
   function ask(title, text, yes, { danger = true, from } = {}) {
@@ -264,5 +294,5 @@ const saysoUI = (() => {
       d.showModal();
     });
   }
-  return { icon, pop, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
+  return { icon, move, ease, less, level, pop, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
 })();

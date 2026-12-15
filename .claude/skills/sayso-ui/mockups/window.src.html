@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>sayso – макет окна</title>
+<style>
+/*CSS*/
+html,body{height:100%}
+body{margin:0;display:flex;flex-direction:column;overflow:hidden}
+[hidden]{display:none!important}
+
+/* ---------- полоска макета: в программе её не будет, ?clean прячет */
+.mock{flex:none;display:flex;align-items:center;gap:12px;height:40px;padding:0 16px;border-bottom:1px dashed var(--border-visible);background:var(--surface2);font-size:var(--caption);color:var(--text2)}
+.mock .s-btn{height:24px;font-size:var(--caption)}
+
+/* ---------- окно: шапка, экран, боковая колонка. Колонка и кнопка в её углу одни на оба экрана */
+.win{flex:1;min-height:0;display:grid;grid-template:44px minmax(0,1fr)/minmax(0,1fr) 288px;grid-template-areas:"top top" "main side"}
+.top{grid-area:top;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--border)}
+.logo{font-size:var(--subheading);font-weight:600;letter-spacing:-.01em}
+.main{grid-area:main;min-width:0}
+.pane{display:flex;flex-direction:column;height:100%}
+.side{grid-area:side;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--surface1)}
+.side-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;padding:20px 16px;overflow:auto}
+.side-in h2,.head h1{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
+.side-foot{flex:none;display:flex;align-items:center;height:56px;padding:0 8px;border-top:1px solid var(--border)}
+.side-foot .s-btn{width:100%;justify-content:flex-start;padding:0 8px;color:var(--text2)}
+.side-foot .s-btn:hover,.side-foot .s-btn[aria-expanded="true"]{color:var(--text1)}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px;cursor:pointer}
+.opt b{font-weight:500}
+.opt .s-help{grid-column:1/-1}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.side hr{width:100%;height:1px;margin:0;border:0;background:var(--border)}
+
+/* ---------- записи */
+.head{flex:none;display:flex;align-items:center;gap:12px;height:64px;padding:0 24px}
+.head h1{flex:1}
+.list{flex:1;min-height:0;padding:0 14px 16px 24px;overflow:auto;scrollbar-gutter:stable} /* место под полосу прокрутки есть всегда: строки не сдвигаются */
+/* состояние в две строки: под ним модель, чью расшифровку откроет кнопка */
+.main .s-row-main{grid-template-columns:16px 28px minmax(0,1fr) 168px 28px 112px}
+.main .s-row-end .s-btn:only-child{margin-left:auto}
+.by{display:flex;align-items:center;gap:6px;height:18px;font-size:var(--caption);color:var(--text3);white-space:nowrap}
+.by>span{overflow:hidden;text-overflow:ellipsis}
+/* стопка: под стрелкой видны края других расшифровок (одной или нескольких); открыли – листы разъехались в список */
+.fan{--h:0;position:relative;isolation:isolate;width:28px;height:28px;padding:0;border:0;background:none;color:var(--text2);cursor:pointer}
+.fan:hover{--h:1;color:var(--text1)}
+.fan i{position:absolute;left:0;right:0;top:0;height:22px;border:1px solid var(--border-visible);border-radius:var(--radius-element);background:var(--popover);transition:transform var(--t-pop) var(--spring-pop),opacity var(--t-fast),background-color var(--t-fast)}
+.fan i:nth-child(1){transform:translateY(6px) scaleX(.66);opacity:.55}
+.fan i:nth-child(2){transform:translateY(3px) scaleX(.83);opacity:.8}
+.fan i:nth-child(3){display:grid;place-items:center}
+.fan[data-n="1"] i:nth-child(1){display:none}
+.fan:hover i:nth-child(1){transform:translateY(9px) scaleX(.7)}
+.fan:hover i:nth-child(2){transform:translateY(4.5px) scaleX(.85)}
+.fan:hover i:nth-child(3){background:color-mix(in srgb,var(--popover),var(--text1) 6%)}
+.fan[aria-expanded="true"] i:nth-child(-n+2){transform:translateY(0) scaleX(.9);opacity:0}
+.fan[aria-expanded="true"] i:nth-child(3){transform:translateY(3px)}
+.fan .s-ic{width:14px;height:14px;transition:transform var(--t-pop) var(--spring-pop)}
+.fan[aria-expanded="true"] .s-ic{transform:rotate(180deg)}
+.vers li{transition:opacity 100ms var(--ease-out),transform 100ms var(--ease-out)}
+.s-row:not(.open) .vers li{opacity:0;transform:translateY(-14px)}
+.s-row.open .vers li{transition:opacity var(--t-fast) calc(60ms + var(--i)*45ms) var(--ease-out),transform var(--t-pop) calc(60ms + var(--i)*45ms) var(--spring-pop)}
+[data-motion="less"] .vers li{transform:none!important;transition-delay:0s!important}
+/* имя и карандаш; поле имени встаёт на место строки, высота карточки не меняется */
+.title{display:flex;align-items:center;gap:4px;height:20px}
+.title .s-name{flex:0 1 auto}
+.pen{flex:none;display:grid;place-items:center;width:24px;height:24px;margin:-2px 0;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text3);cursor:pointer}
+.pen:hover{--h:1;background:var(--hover);color:var(--text1)}
+.pen .s-ic{width:14px;height:14px}
+.title .s-input{height:28px;margin:-4px 0 -4px -9px;padding:0 8px;border-radius:var(--radius-element);font-weight:500}
+.title .s-input span{color:var(--text3)}
+.vers{margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--background);list-style:none}
+.vers li{display:grid;grid-template-columns:minmax(0,1fr) auto 112px;align-items:center;gap:12px;min-height:44px;padding:0 4px 0 12px;font-size:var(--body-sm)}
+.vers li+li{border-top:1px solid var(--border)}
+.vers b{display:flex;align-items:center;gap:8px;font-weight:500}
+.vers .s-btn.sm{border-radius:var(--radius-item)}
+.row-play.on{color:var(--accent)!important}
+
+/* ---------- перетаскивание файлов: подсвечивается весь экран «Записи» */
+.pane{position:relative}
+.drop{position:absolute;z-index:6;inset:8px;display:grid;place-content:center;justify-items:center;gap:4px;border:2px dashed var(--accent);border-radius:var(--radius-container);background:color-mix(in srgb,var(--accent-subtle) 90%,transparent);backdrop-filter:blur(6px);text-align:center;pointer-events:none;opacity:0;visibility:hidden;transform:scale(.98);transition:opacity var(--t-fast) var(--ease-out),transform var(--t-move) var(--spring),visibility var(--t-fast)}
+.drop.on{opacity:1;visibility:visible;transform:none}
+.drop b{font-size:var(--heading);line-height:26px;font-weight:600}
+.drop p{margin:0;color:var(--text2)}
+/* листы раскрываются веером: столько, сколько файлов, но не больше трёх */
+.deal{position:relative;width:64px;height:72px;margin-bottom:16px}
+.sheet-f{display:grid;place-items:center;width:52px;height:64px;border:1px solid var(--border-visible);border-radius:var(--radius-control);background:var(--popover);color:var(--accent);box-shadow:var(--shadow2)}
+.sheet-f .s-ic{width:24px;height:24px}
+.deal .sheet-f{position:absolute;left:6px;top:4px;transform-origin:50% 120%;transition:transform var(--t-pop) var(--spring-pop)}
+.drop.on[data-n="2"] .sheet-f:nth-child(1){transform:rotate(-9deg)}.drop.on[data-n="2"] .sheet-f:nth-child(2){transform:rotate(9deg)}
+.drop.on[data-n="3"] .sheet-f:nth-child(1){transform:rotate(-16deg)}.drop.on[data-n="3"] .sheet-f:nth-child(3){transform:rotate(16deg)}
+.fly{position:fixed;z-index:70;left:0;top:0;pointer-events:none}
+.list .s-empty{height:100%}
+.hand-m{position:fixed;z-index:75;left:0;top:0;pointer-events:none}
+.hand-m .n{position:absolute;right:-8px;top:-8px;min-width:20px;height:20px;padding:0 5px;border-radius:10px;background:var(--accent);color:var(--accent-ink);font-size:var(--caption);line-height:20px;font-weight:600;text-align:center}
+
+/* ---------- плеер: появляется над нижней полосой, когда запись слушают */
+.player{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:20px;height:72px;padding:0 24px;border-top:1px solid var(--border);background:var(--surface1)}
+.player>div{display:flex;align-items:center;gap:4px}
+.player .mid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px}
+.player .mid b{grid-column:1/-1;overflow:hidden;font-size:var(--body-sm);line-height:18px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.player .time{min-width:48px;color:var(--text3);font-size:var(--caption);font-variant-numeric:tabular-nums}
+.player .time:last-child{text-align:right}
+.player .vol{width:72px;margin-right:8px}
+.player .rate{width:52px;padding:0;font-variant-numeric:tabular-nums}
+.player .skip{width:40px;padding:0;font-variant-numeric:tabular-nums}
+.rate-top{display:flex;align-items:center;gap:8px;padding:4px 8px 8px}
+.rate-top output{width:40px;text-align:right;font-size:var(--body-sm);font-weight:500;font-variant-numeric:tabular-nums}
+.foot{position:relative;z-index:1;background:var(--background);flex:none;display:flex;align-items:center;gap:8px;height:56px;padding:0 24px;border-top:1px solid var(--border)}
+.foot .s-meta{margin-left:auto}
+
+/* ---------- диктофон: одна раскладка. Высота полосы записи и рамки текста ни от чего не зависит */
+.dict{gap:16px;padding:24px}
+.deck{flex:none;display:grid;grid-template-columns:72px minmax(0,1fr) 296px;align-items:center;gap:20px;height:112px;padding:0 20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--surface1)}
+.deck-say{display:flex;align-items:center;gap:6px;height:20px;color:var(--text3);font-size:var(--body-sm);white-space:nowrap;overflow:hidden}
+.link{padding:0;border:0;background:none;color:var(--accent);font-weight:500;cursor:pointer}
+.link:hover{color:var(--accent-hover)}
+.srcs{display:flex;flex-direction:column;gap:8px}
+.src{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:12px;height:32px;font-size:var(--body-sm);font-weight:500}
+.src>span:nth-child(2){transition:color var(--t-fast)}
+.src .s-btn[aria-pressed="true"]{color:var(--text1)}
+.src .s-btn[aria-pressed="false"]{background:transparent;color:var(--text3);box-shadow:none}
+.src:has([aria-pressed="false"])>span:nth-child(2){color:var(--text3)}
+.src .s-level{width:98px;transition:opacity var(--t-fast)}
+.src:has([aria-pressed="false"]) .s-level{opacity:.4}
+.paper{position:relative;flex:1;min-height:0;display:grid;border:1px solid var(--border);border-radius:var(--radius-container);overflow:hidden}
+.paper>*{grid-area:1/1;min-height:0;transition:opacity var(--t-move) var(--ease-out),visibility var(--t-move)}
+.paper>.off{opacity:0;visibility:hidden}
+.paper .s-empty{min-height:0;border:0}
+.paper .s-empty p{width:400px;max-width:100%;min-height:40px;margin:0}
+.words{padding:12px 8px;overflow:auto}
+.say{display:grid;grid-template-columns:56px 128px minmax(0,1fr);gap:12px;padding:8px 12px}
+.say time{color:var(--text3);font-size:var(--body-sm);line-height:24px;font-variant-numeric:tabular-nums}
+.say .s-who{cursor:default;align-self:start}
+
+/* ---------- окно настроек: устройство по шаблону Astryx settings-dialog (Meta, MIT), вид sayso-ui */
+dialog.set{width:min(1040px,100vw - 64px);max-width:none;height:min(720px,100vh - 48px);max-height:none;padding:0;overflow:hidden;transform:scale(.8)}
+dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transform:none;transition-duration:var(--t-fast),var(--t-move),var(--t-fast);transition-timing-function:var(--ease-out),var(--spring),var(--ease-out)}
+@starting-style{dialog.set[open]{transform:scale(.8)}}
+.nav{display:flex;flex-direction:column;min-height:0;padding:16px 12px;border-right:1px solid var(--border)}
+.nav h1{margin:0 8px 12px;font-size:var(--subheading);line-height:24px;font-weight:600}
+.nav-in{position:relative;flex:1;min-height:0;overflow:auto}
+.nav-lab{margin:16px 8px 4px;font-size:var(--caption);line-height:16px;font-weight:500;color:var(--text3)}
+.nav-lab:first-of-type{margin-top:0}
+.nav button{position:relative;z-index:1;display:flex;align-items:center;gap:8px;width:100%;min-height:var(--control);padding:0 8px;border:0;border-radius:var(--radius-element);background:none;color:var(--text2);font-weight:500;text-align:left;cursor:pointer;transition:color var(--t-fast)}
+.nav button:hover,.nav button[aria-selected="true"]{color:var(--text1)}
+.nav button:focus-visible{outline-offset:-2px}
+.nav-mark{position:absolute;left:0;right:0;top:0;height:var(--control);border-radius:var(--radius-element);background:var(--surface2);transition:transform var(--t-mark) var(--spring)}
+[data-theme="dark"] .nav-mark{background:var(--surface3)}
+.sheet{position:relative;min-width:0;min-height:0}
+.sheet>.s-btn{position:absolute;z-index:2;top:16px;right:16px}
+.part{display:flex;flex-direction:column;height:100%;min-height:0}
+.part>header{flex:none;padding:20px 64px 16px 24px;border-bottom:1px solid transparent;transition:border-color var(--t-fast)}
+.part.rolled>header{border-color:var(--border)}
+.part h2{margin:0;font-size:var(--heading);line-height:26px;font-weight:600}
+.part header p{margin:2px 0 0;color:var(--text3);font-size:var(--body-sm);line-height:18px}
+.part-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:24px;padding:4px 24px 24px;overflow:auto;scrollbar-gutter:stable}
+.card>h3{margin:0 0 8px;font-size:var(--body-sm);line-height:16px;font-weight:600;color:var(--text2)}
+.card>h3 span{margin-left:8px;font-weight:400;color:var(--text3)}
+.card>ul{margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--surface1);list-style:none}
+.card li{padding:12px 16px}
+.card li+li{border-top:1px solid var(--border)}
+.card li:first-child{border-radius:9px 9px 0 0}.card li:last-child{border-radius:0 0 9px 9px}.card li:only-child{border-radius:9px}
+.it{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:0 12px;min-height:36px}
+.it.bare{grid-template-columns:minmax(0,1fr) auto}
+.it.solo{min-height:20px}.it.solo>.s-ic{align-self:center;margin:0} /* одно название без подписи */
+.it>.s-ic{align-self:start;margin-top:2px;color:var(--text3)}
+.it b{display:block;font-weight:500}
+.it .s-help{max-width:440px;font-size:var(--body-sm);line-height:18px;text-wrap:pretty}
+.it .path{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ctl{display:flex;align-items:center;justify-content:flex-end;gap:8px}
+.ctl>.s-select{width:208px}
+.ctl>.s-range{width:152px}
+.ctl output{width:48px;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+/* темы картинками */
+.looks{display:grid;grid-template-columns:repeat(3,minmax(0,152px));gap:8px;margin:12px 0 4px 28px;padding:0;border:0}
+.look{position:relative;display:flex;flex-direction:column;gap:6px;padding:6px 6px 8px;border:1px solid var(--border-visible);border-radius:var(--radius-control);background:var(--background);cursor:pointer;transition:border-color var(--t-fast),box-shadow var(--t-fast),transform var(--t-pop) var(--spring-pop)}
+.look:hover{border-color:var(--text4)}
+.look:active{transform:scale(.97);transition-duration:var(--t-fast),var(--t-fast),var(--t-press)}
+.look:has(:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
+.look:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+.look input{position:absolute;opacity:0;pointer-events:none}
+.look>span:last-child{display:flex;align-items:center;justify-content:center;gap:6px;font-size:var(--body-sm);line-height:18px;font-weight:500}
+.look>span:last-child .s-ic{color:var(--text3)}
+.mini{display:flex;height:80px;border-radius:var(--radius-mark);overflow:hidden}
+.mini>i{flex:1;display:grid;grid-template:12px 1fr/1fr 30%;min-width:0;background:var(--background);box-shadow:inset 0 0 0 1px var(--border)}
+.mini u{display:block;text-decoration:none}
+.mini .a{grid-column:1/-1;border-bottom:1px solid var(--border)}
+.mini .b{display:flex;flex-direction:column;gap:5px;padding:8px}
+.mini .b u{height:4px;border-radius:2px;background:var(--surface3)}
+.mini .b u:first-child{width:70%}.mini .b u:nth-child(2){width:90%}
+.mini .b u:last-child{width:40%;background:var(--accent)}
+.mini .c{background:var(--surface1);border-left:1px solid var(--border)}
+/* модели */
+.mod{display:grid;grid-template-columns:minmax(0,1fr) 148px 72px 104px;align-items:center;gap:0 12px;min-height:36px}
+.mod b{font-weight:500}
+.mod .s-help{font-size:var(--body-sm);line-height:18px}
+.mod [data-st]{display:flex;align-items:center}
+.mod .load{flex:1}
+.mod .size{text-align:right;color:var(--text3);font-size:var(--body-sm);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mod .act .s-btn{width:100%}
+.load{display:flex;align-items:center;gap:8px;font-size:var(--body-sm);font-weight:500;color:var(--accent)}
+.load .s-bar{flex:1}
+.load .s-roll{width:40px;justify-content:flex-end}
+/* люди */
+.man{display:grid;grid-template-columns:8px minmax(0,1fr) 140px auto;align-items:center;gap:12px;min-height:32px}
+.man>i{width:8px;height:8px;border-radius:50%;background:var(--v)}
+.man .who{display:flex;align-items:center;gap:8px;min-width:0;height:32px;font-weight:500}
+.man .who .s-input{width:280px;max-width:100%;font-weight:400}
+</style>
+</head>
+<body class="s-app">
+<!--SPRITE-->
+<div class="mock" id="mock"><span><b>Макет.</b> Можно перетащить сюда и настоящие файлы: они никуда не отправятся.</span><button class="s-btn sm" id="showDrag">Показать перетаскивание</button><button class="s-btn sm" id="showEmpty">Пустая очередь</button>
+</div>
+
+<div class="win">
+  <header class="top"><span class="logo">sayso</span>
+    <div class="s-tabs" role="tablist" id="tabs"><i class="s-mark"></i><button role="tab" aria-selected="true">[[list-music]]Записи</button><button role="tab" aria-selected="false">[[mic]]Диктофон</button></div>
+  </header>
+
+  <main class="main s-panes" id="main">
+    <section class="pane" aria-label="Записи">
+      <div class="head"><h1>Записи</h1><button class="s-btn" data-pick>[[plus]]Добавить файлы</button></div>
+      <div class="list s-scroll" id="list"><div class="s-list" id="queue"></div>
+        <div class="s-empty" id="none" hidden>[[file-audio]]<b>Перетащите сюда записи или папку</b><p>m4a, mp3, wav, mp4 и другие. Исходные файлы останутся на месте.</p><button class="s-btn primary" data-pick>[[plus]]Выбрать файлы</button></div></div>
+      <div class="drop" id="drop" aria-hidden="true" data-n="1"><div class="deal"></div><b></b><p>Встанут в конец очереди. Исходные файлы останутся на месте.</p></div>
+      <input type="file" id="files" multiple hidden>
+      <div class="player" id="player" aria-label="Прослушивание" hidden>
+        <div><button class="s-btn icon" id="plPlay" data-tip="Слушать, пробел" aria-label="Слушать">[[play:solid]]</button><button class="s-btn ghost sm skip" data-skip="-10" data-tip="Назад на 10 с">−10</button><button class="s-btn ghost sm skip" data-skip="10" data-tip="Вперёд на 10 с">+10</button></div>
+        <div class="mid"><b id="plName"></b><span class="time" id="plPos"></span><input type="range" class="s-range" id="plSeek" min="0" step="1" aria-label="Место в записи"><span class="time" id="plDur"></span></div>
+        <div><button class="s-btn ghost icon sm" id="plMute" data-tip="Выключить звук" aria-label="Выключить звук">[[volume-2]]</button><input type="range" class="s-range vol" id="plVol" min="0" max="100" value="80" aria-label="Громкость"><button class="s-btn ghost sm rate" id="plRate" data-tip="Скорость" aria-haspopup="listbox" aria-expanded="false">1×</button><button class="s-btn ghost icon sm" id="plClose" data-tip="Закрыть" aria-label="Закрыть плеер">[[x]]</button></div>
+      </div>
+      <div class="foot"><button class="s-btn">[[pause]]Пауза</button><button class="s-btn">[[skip-forward]]Остановить после текущей</button><button class="s-btn">[[square]]Стоп</button><span class="s-meta">Осталось около 16 мин</span></div>
+    </section>
+
+    <section class="pane dict" aria-label="Диктофон" hidden>
+      <div class="deck">
+        <button class="s-rec" id="rec" aria-pressed="false" aria-label="Запись" data-tip="Записать"><i></i></button>
+        <div><div class="s-clock" id="clock">0:00:00</div><div class="deck-say" id="deckSay" role="status">Готов к записи</div></div>
+        <div class="srcs">
+          <div class="src"><button class="s-btn icon" data-src="mic|mic-off" aria-pressed="true" aria-label="Микрофон" data-tip="Выключить микрофон">[[mic]]</button><span>Микрофон</span><span class="s-level"></span></div>
+          <div class="src"><button class="s-btn icon" data-src="volume-2|volume-x" aria-pressed="true" aria-label="Звук компьютера" data-tip="Выключить звук компьютера">[[volume-2]]</button><span>Звук компьютера</span><span class="s-level"></span></div>
+        </div>
+      </div>
+      <div class="paper" id="paper">
+        <div class="s-empty" data-s="off">[[file-text]]<b>Текст появится после записи</b><p>Запись сама встанет в очередь.</p></div>
+        <div class="s-empty off" data-s="wait">[[captions]]<b>Текст появится, когда заговорят</b><p>После записи его заменит готовая расшифровка.</p></div>
+        <div class="words s-scroll off" data-s="text" id="words" tabindex="0" aria-label="Текст на ходу"></div>
+      </div>
+    </section>
+  </main>
+
+  <aside class="side">
+    <div class="side-in s-scroll" data-for="0">
+      <h2>Для всей очереди</h2>
+      <div class="s-field"><span class="s-lab">Модель</span><button class="s-select" id="qModel" data-options="GigaAM v4 RNN-T|GigaAM v4 CTC|Whisper medium"><span>GigaAM v4 RNN-T</span>[[chevron-down]]</button></div>
+      <div class="s-field"><span class="s-lab">Устройство</span><button class="s-select" data-options="Процессор|Intel Iris Xe"><span>Процессор</span>[[chevron-down]]</button></div>
+      <div class="s-field"><span class="s-lab">Язык записи</span><button class="s-select" data-single><span>Определится сам</span></button></div>
+      <label class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" checked><span class="s-help">Делит текст по говорящим.</span></label>
+      <hr>
+      <h2>Люди</h2>
+      <div class="chips" data-people></div>
+    </div>
+    <div class="side-in s-scroll" data-for="1" hidden>
+      <h2>Для этой записи</h2>
+      <label class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="live"><span class="s-help">Показывает слова во время записи.</span></label>
+      <label class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" checked><span class="s-help">Делит готовый текст по говорящим.</span></label>
+      <hr>
+      <h2>Участники</h2>
+      <div class="s-input" style="flex:none">[[user-plus]]<input id="folkAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
+      <div class="chips" id="folk"></div>
+    </div>
+    <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false">[[settings]]Настройки</button></div>
+  </aside>
+</div>
+
+<dialog class="s-dialog s-app set" id="set" aria-labelledby="setT">
+  <nav class="nav" aria-label="Разделы настроек">
+    <h1 id="setT">Настройки</h1>
+    <div class="nav-in s-scroll" id="navList" role="tablist" aria-orientation="vertical"><i class="nav-mark"></i>
+      <div class="nav-lab">Распознавание</div>
+      <button role="tab" data-go="models">[[box]]Модели</button>
+      <button role="tab" data-go="people">[[users]]Люди</button>
+      <button role="tab" data-go="more">[[sliders-horizontal]]Дополнительно</button>
+      <div class="nav-lab">Программа</div>
+      <button role="tab" data-go="look">[[palette]]Внешний вид и язык</button>
+      <button role="tab" data-go="dirs">[[folder-open]]Папки</button>
+    </div>
+  </nav>
+  <div class="sheet"><button class="s-btn ghost icon" id="closeSet" data-tip="Закрыть, Esc" aria-label="Закрыть">[[x]]</button>
+
+    <section class="part" data-part="look" role="tabpanel"><header><h2>Внешний вид и язык</h2><p>Тема, шрифт и язык программы.</p></header><div class="part-in s-scroll">
+      <div class="card"><ul>
+        <li><div class="it solo">[[palette]]<div><b>Тема</b></div></div>
+          <fieldset class="looks" aria-label="Тема">
+            <label class="look"><input type="radio" name="look" value="light"><span class="mini" aria-hidden="true"><i data-theme="light"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span>[[sun]]Светлая</span></label>
+            <label class="look"><input type="radio" name="look" value="dark"><span class="mini" aria-hidden="true"><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span>[[moon]]Тёмная</span></label>
+            <label class="look"><input type="radio" name="look" value="auto" checked><span class="mini" aria-hidden="true"><i data-theme="light"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span>[[monitor]]Как в Windows</span></label>
+          </fieldset></li>
+        <li><div class="it">[[type]]<div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="inter" style="font-family:Inter">Inter</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
+        <li><label class="it">[[hand]]<div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm"></div></label></li>
+      </ul></div>
+      <div class="card"><ul>
+        <li><div class="it">[[languages]]<div><b>Язык программы</b><div class="s-help">Меню, кнопки и подсказки.</div></div><div class="ctl"><button class="s-select" data-single aria-label="Язык программы"><span>Русский</span></button></div></div></li>
+      </ul></div>
+    </div></section>
+
+    <section class="part" data-part="dirs" role="tabpanel" hidden><header><h2>Папки</h2><p>Где хранятся записи и модели.</p></header><div class="part-in s-scroll">
+      <div class="card"><ul>
+        <li><div class="it">[[mic]]<div><b>Записи диктофона</b><div class="s-help path" data-tip="C:\Users\Анна\Documents\Записи sayso">C:\Users\Анна\Documents\Записи sayso</div></div><div class="ctl"><button class="s-btn sm">Изменить…</button><button class="s-btn ghost icon sm" data-tip="Открыть папку" aria-label="Открыть папку записей">[[folder-open]]</button></div></div></li>
+        <li><div class="it">[[hard-drive]]<div><b>Модели</b><div class="s-help path" data-tip="D:\Программы\sayso\models">D:\Программы\sayso\models</div></div><div class="ctl"><button class="s-btn sm">Изменить…</button><button class="s-btn ghost icon sm" data-tip="Открыть папку" aria-label="Открыть папку моделей">[[folder-open]]</button></div></div></li>
+      </ul></div>
+    </div></section>
+
+    <section class="part" data-part="models" role="tabpanel" hidden><header><h2>Модели</h2><p>Скачанные модели работают без интернета.</p></header><div class="part-in s-scroll" id="models">
+      <div class="card"><ul><li><div class="it bare"><div><b>Модель по умолчанию</b><div class="s-help">Подставляется при запуске программы.</div></div><div class="ctl"><button class="s-select" aria-label="Модель по умолчанию" data-options="GigaAM v4 RNN-T|GigaAM v4 CTC|GigaAM Multilingual-v2|Whisper small|Whisper medium|Whisper large-v3-turbo|Whisper large-v3"><span>GigaAM v4 RNN-T</span>[[chevron-down]]</button></div></div></li></ul></div>
+    </div></section>
+
+    <section class="part" data-part="people" role="tabpanel" hidden><header><h2>Люди</h2><p>Голоса, которые программа узнаёт в записях.</p></header><div class="part-in s-scroll">
+      <div class="card"><ul id="folks"></ul></div>
+    </div></section>
+
+    <section class="part" data-part="more" role="tabpanel" hidden><header><h2>Дополнительно</h2><p>Скорость и различение голосов.</p></header><div class="part-in s-scroll">
+      <div class="card"><h3>Скорость</h3><ul>
+        <li><div class="it">[[cpu]]<div><b>Потоков процессора</b><div class="s-help">Обычно быстрее всего «Авто».</div></div><div class="ctl"><button class="s-select" aria-label="Потоков процессора" data-options="Авто – 8|4|6|8|12|16"><span>Авто – 8</span>[[chevron-down]]</button></div></div></li>
+      </ul></div>
+      <div class="card"><h3>Голоса</h3><ul>
+        <li><div class="it">[[users]]<div><b>Порог голосов</b><div class="s-help">Увеличьте, если один человек записан как двое. Обычно 0,9.</div></div><div class="ctl"><input type="range" class="s-range" aria-label="Порог голосов" min="0.5" max="0.95" step="0.05" value="0.9"><output>0,9</output></div></div></li>
+        <li><div class="it">[[audio-lines]]<div><b>Сходство с голосом</b><div class="s-help">Увеличьте, если программа путает людей. Обычно 0,6.</div></div><div class="ctl"><input type="range" class="s-range" aria-label="Сходство с голосом" min="0.3" max="0.95" step="0.05" value="0.6"><output>0,6</output></div></div></li>
+      </ul></div>
+    </div></section>
+  </div>
+</dialog>
+
+<script>
+/*JS*/
+// ---- макет: данные вымышленные, файлы и модели не трогаются
+const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], I = saysoUI.icon, root = document.documentElement;
+const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
+const people = [{ name: "Анна Котова", n: 14, me: true }, { name: "Игорь Лесин", n: 9 }, { name: "Марина Ольшанская", n: 6 }, { name: "Павел Дроздов", n: 3 }];
+
+// ---- записи. by – чем запись уже распознана: [модель, когда, подробность]
+const recs = [
+  { name: "Созвон с подрядчиком по монтажу, этап 2.m4a", dur: 3725, who: "3 участника", run: 42, by: [] },
+  { name: "Интервью с кандидатом.m4a", dur: 2710, who: "число участников определится само", by: [] },
+  { name: "Лекция про акустику помещений.mp3", dur: 5540, who: "1 участник", by: [["Whisper medium", "13 декабря, 10:05", ""]] },
+  { name: "Планёрка, понедельник.m4a", dur: 2284, who: "Анна Котова, Игорь Лесин", open: true, by: [["GigaAM v4 RNN-T", "сегодня, 12:40", "правки применены"], ["Whisper medium", "вчера, 18:20", ""], ["GigaAM v4 CTC", "12 декабря, 9:15", ""]] },
+  { name: "Заметки по дороге.m4a", dur: 372, who: "Анна Котова", by: [["GigaAM v4 RNN-T", "11 декабря, 20:02", ""]] },
+];
+let cur = -1, playing = false, pos = 0, rate = 1;
+const long = n => { const h = n / 3600 | 0, m = Math.round(n % 3600 / 60); return n < 60 ? `${n} с` : (h ? `${h} ч ` : "") + `${m} мин`; };
+const stem = n => { const k = n.lastIndexOf("."); return k > 0 ? [n.slice(0, k), n.slice(k)] : [n, ""]; };
+const fan = (i, r, n, sel) => `<button class="fan" data-more="${i}" data-n="${Math.min(n, 2)}" aria-expanded="${!!r.open}" data-tip="Есть и в ${esc(r.by.map(b => b[0]).filter(m => m !== sel).join(", "))}" aria-label="Другие расшифровки"><i></i><i></i><i>${I("chevron-down")}</i></button>`;
+function row(r, i) {
+  const sel = $("#qModel span").textContent, mine = r.by.some(b => b[0] === sel), rest = r.by.length - (mine ? 1 : 0);
+  const st = r.run ? `<span class="s-state run">${I("loader-circle", "s-spin")}Распознаётся, ${r.run} %</span>` : mine ? `<span class="s-state ok">${I("circle-check")}Готово</span>` : `<span class="s-state">${I("clock")}В очереди</span>`;
+  const by = !r.run && mine ? `<div class="by"><span>${esc(sel)}</span></div>` : "";
+  const vers = r.by.length ? `<ul class="vers">${r.by.map(([m, when, note], k) => `<li style="--i:${k}"><b>${esc(m)}${m === sel ? '<span class="s-tag">выбрана</span>' : ""}</b><span class="s-meta">${note ? note + " · " : ""}${when}</span><span class="s-row-end"><button class="s-btn ghost sm" data-open="${esc(m)}">Открыть</button><button class="s-btn ghost icon sm" data-ver="${i}|${esc(m)}" data-tip="Ещё" aria-label="Ещё, ${esc(m)}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
+  const inside = r.run ? `<div class="s-bar live"><i style="transform:scaleX(${r.run / 100})"></i></div><div class="s-meta">Распознано 26 мин из 1 ч 2 мин · осталось около 4 мин</div>` : vers;
+  return `<div class="s-row${r.run || r.open ? " open" : ""}" data-rec="${i}"${r.gone ? " hidden" : ""}><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm row-play${i === cur ? " on" : ""}" data-hear="${i}" data-tip="Слушать" aria-label="Слушать ${esc(r.name)}">${I(i === cur && playing ? "pause" : "play", i === cur ? "solid" : "")}</button><div style="min-width:0"><div class="title">${r.edit ? `<div class="s-input"><input value="${esc(stem(r.name)[0])}" aria-label="Имя записи" maxlength="200" spellcheck="false"><span>${esc(stem(r.name)[1])}</span></div>` : `<div class="s-name"><span>${esc(r.name.slice(0, -9))}</span><span>${esc(r.name.slice(-9))}</span></div><button class="pen" data-pen="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(r.name)}">${I("pencil")}</button>`}</div><div class="s-meta">${r.dur ? long(r.dur) : "длительность определяется"} · ${esc(r.who)}</div></div><div style="min-width:0">${st}${by}</div><div>${rest ? fan(i, r, rest, sel) : ""}</div><div class="s-row-end">${mine && !r.run ? `<button class="s-btn sm" data-open="${esc(sel)}">Открыть</button>` : ""}<button class="s-btn ghost icon sm" data-menu="${i}" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button></div></div>${inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : ""}</div>`;
+}
+const empty = () => { const no = recs.every(r => r.gone); $("#queue").hidden = no; $("#none").hidden = !no; };
+function drawQueue() { $("#queue").innerHTML = recs.map(row).join(""); empty(); }
+function drawRow(i) { const t = document.createElement("template"); t.innerHTML = row(recs[i], i); $(`[data-rec="${i}"]`).replaceWith(t.content); return $(`[data-rec="${i}"]`); }
+function rename(i) {
+  const r = recs[i]; r.edit = true; const f = drawRow(i).querySelector(".title input"); f.focus(); f.select(); let over = false;
+  const end = (ok, back) => { if (over) return; over = true; r.edit = false; const v = f.value.trim(); if (ok && v) r.name = v + stem(r.name)[1]; const el = drawRow(i); if (i === cur) $("#plName").textContent = r.name; if (back) el.querySelector(".pen").focus(); };
+  f.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); end(e.key === "Enter", true); } }; f.onblur = () => end(true);
+}
+
+// ---- новые записи: кнопкой или перетаскиванием. Правила – как в очереди программы: в конец, повторы пропускаются, не записи не берутся
+const MEDIA = /\.(mp4|mkv|mov|avi|webm|m4a|mp3|wav|ogg|flac|aac)$/i;
+const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 && n % 10 < 5 && (n % 100 < 12 || n % 100 > 14) ? b : c;
+function addFiles(list, x, y) {
+  const fresh = [], twice = [], odd = [];
+  for (const f of list) (!MEDIA.test(f.name) ? odd : recs.some(r => !r.gone && r.name === f.name) ? twice : fresh).push(f);
+  const at = recs.length; fresh.forEach(f => { const r = { name: f.name, dur: f.dur || 0, who: "число участников определится само", by: [] }; recs.push(r); if (f.size) measure(f, r); });
+  if (fresh.length) {
+    empty(); $("#queue").insertAdjacentHTML("beforeend", recs.slice(at).map((r, k) => row(r, at + k)).join(""));
+    const rows = recs.slice(at).map((r, k) => $(`[data-rec="${at + k}"]`)), box = $("#list"); box.scrollTo({ top: box.scrollHeight });
+    rows.forEach((el, k) => {
+      const to = el.getBoundingClientRect(); if (x !== undefined) fly(x, y, to, k);
+      saysoUI.move(el, { opacity: [0, 1], transform: ["translateY(-10px)", "none"] }, { duration: 350, delay: x === undefined ? k * 50 : 260 + k * 60, easing: saysoUI.ease("spring") });
+      el.animate({ backgroundColor: ["var(--accent-subtle)", "var(--accent-subtle)", "transparent"] }, { duration: 1600, delay: 260 + k * 60 });
+    });
+  }
+  if (twice.length) saysoUI.toast(twice.length === 1 ? `«${twice[0].name}» уже в очереди` : `${twice.length} ${plural(twice.length, "запись", "записи", "записей")} уже в очереди`);
+  if (odd.length) saysoUI.toast(odd.length === 1 ? `«${odd[0].name}» – не запись` : `Не записи: ${odd.map(f => f.name).join(", ")}`, { error: true });
+}
+// лист летит от указателя на своё место в очереди
+function fly(x, y, to, k) {
+  if (root.dataset.motion === "less") return;
+  const e = document.createElement("div"); e.className = "fly sheet-f"; e.innerHTML = I("file-audio"); document.body.append(e);
+  saysoUI.move(e, { transform: [`translate(${x - 26}px,${y - 32}px)`, `translate(${to.left + 46}px,${Math.min(to.top, innerHeight - 80) - 2}px) scale(.3)`], opacity: [1, 1, 0] }, { duration: 420, delay: k * 60, easing: saysoUI.ease("ease-out") }).finished.finally(() => e.remove());
+}
+function measure(f, r) { const a = new Audio(), u = URL.createObjectURL(f), done = () => { URL.revokeObjectURL(u); if (recs.includes(r) && !r.gone && !r.edit) drawRow(recs.indexOf(r)); }; a.onloadedmetadata = () => { r.dur = isFinite(a.duration) ? Math.max(1, Math.round(a.duration)) : 0; done(); }; a.src = u; }
+$("#files").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
+function dropShow(n) {
+  const d = $("#drop"), k = Math.max(1, Math.min(3, n)); if (d.classList.contains("on")) return;
+  if (tabs[0].getAttribute("aria-selected") !== "true") openTab(0);   // тащат над диктофоном – показать очередь
+  d.querySelector(".deal").innerHTML = `<div class="sheet-f">${I("file-audio")}</div>`.repeat(k); d.querySelector("b").textContent = n > 1 ? `Отпустите, чтобы добавить ${n} ${plural(n, "файл", "файла", "файлов")}` : "Отпустите, чтобы добавить";
+  d.dataset.n = k; d.offsetWidth; d.classList.add("on");
+}
+let dropT = 0;
+const dropHide = () => $("#drop").classList.remove("on"), isFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files");
+addEventListener("dragover", e => { if (!isFiles(e)) return; e.preventDefault(); if (dlg.open) { e.dataTransfer.dropEffect = "none"; return; } e.dataTransfer.dropEffect = "copy"; dropShow(e.dataTransfer.items.length);
+  clearTimeout(dropT); dropT = setTimeout(dropHide, 900); });   // пока файлы над окном, событие идёт постоянно; смолкло – их увели
+addEventListener("dragleave", e => { if (!e.relatedTarget) dropHide(); });
+addEventListener("drop", e => { if (!isFiles(e)) return; e.preventDefault(); dropHide(); if (!dlg.open) addFiles([...e.dataTransfer.files], e.clientX, e.clientY); });
+// показ без мыши: стопка файлов въезжает снизу и отпускается
+async function showDrag() {
+  const b = $("#showDrag"); b.disabled = true; const wait = t => new Promise(r => setTimeout(r, t)), h = document.createElement("div"); h.className = "hand-m"; h.innerHTML = `<div class="sheet-f">${I("file-audio")}</div><span class="n">3</span>`; document.body.append(h);
+  const m = $("#main").getBoundingClientRect(), x = m.left + m.width / 2, y = m.top + m.height * .68, at = (a, c) => `translate(${a - 26}px,${c - 32}px)`;
+  h.style.transform = at(x, y); h.animate({ transform: [at(innerWidth * .8, innerHeight + 60), at(x, y)] }, { duration: 1100, easing: "cubic-bezier(.4,0,.2,1)" });
+  await wait(420); dropShow(3); await wait(1500); dropHide(); h.remove();
+  const t = showDrag.n = (showDrag.n || 0) + 1, s = t > 1 ? ` ${t}` : "";
+  addFiles([{ name: `Встреча с заказчиком${s}.m4a`, dur: 2940 }, { name: `Обзвон поставщиков${s}.mp3`, dur: 1260 }, { name: "Смета.xlsx" }], x, y); b.disabled = false;
+}
+drawQueue();
+$("[data-people]").innerHTML = people.map((p, i) => `<span class="s-person" style="--v:var(--v${i})"><i></i>${esc(p.name)}</span>`).join("");
+
+// ---- плеер: звука в макете нет, время идёт по-настоящему
+const clockOf = n => { n = Math.floor(n); const h = n / 3600 | 0, m = (n / 60 | 0) % 60, ss = String(n % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${ss}` : `${m}:${ss}`; };
+const rateText = r => String(+(+r).toFixed(2)).replace(".", ",") + "×", pl = $("#player");
+function drawPl() { $("#plPos").textContent = clockOf(pos); const k = $("#plSeek"); k.value = pos; k.style.setProperty("--p", pos / k.max * 100 + "%"); }
+function markPl() {
+  const b = $("#plPlay"); saysoUI.swap(b, playing ? "pause" : "play", "solid"); b.dataset.tip = playing ? "Пауза, пробел" : "Слушать, пробел"; b.setAttribute("aria-label", playing ? "Пауза" : "Слушать");
+  $$("[data-hear]").forEach(x => { const me = +x.dataset.hear === cur; x.classList.toggle("on", me); saysoUI.swap(x, me && playing ? "pause" : "play", me ? "solid" : ""); x.querySelector(".s-ic:not(.was)").classList.toggle("solid", me); x.dataset.tip = me && playing ? "Пауза" : "Слушать"; });
+}
+function openPl(i) {
+  if (i !== cur) { cur = i; pos = i === 3 ? 754 : 0; $("#plName").textContent = recs[i].name; $("#plSeek").max = recs[i].dur; $("#plDur").textContent = clockOf(recs[i].dur); }
+  if (pl.hidden) { pl.getAnimations().forEach(a => a.cancel()); pl.hidden = false; saysoUI.move(pl, { transform: ["translateY(100%)", "none"], opacity: [0, 1] }, { duration: 350, easing: saysoUI.ease("spring") }); }
+  drawPl(); markPl();
+}
+function hearRec(i) { playing = i === cur ? !playing : true; openPl(i); }
+function closePl() { playing = false; cur = -1; markPl(); saysoUI.move(pl, { transform: ["none", "translateY(100%)"], opacity: [1, 0] }, { duration: 180, easing: saysoUI.ease("ease-out") }).finished.then(() => { if (cur < 0) pl.hidden = true; }, () => {}); }
+setInterval(() => { if (!playing) return; pos = Math.min(recs[cur].dur, pos + .25 * rate); if (pos >= recs[cur].dur) { playing = false; markPl(); } drawPl(); }, 250);
+$("#plPlay").onclick = () => hearRec(cur);
+$("#plClose").onclick = closePl;
+$$("[data-skip]").forEach(b => b.onclick = () => { pos = Math.max(0, Math.min(recs[cur].dur, pos + +b.dataset.skip)); drawPl(); });
+$("#plSeek").addEventListener("input", e => { pos = +e.target.value; drawPl(); });
+let loud = 80;
+const vol = v => { const k = $("#plVol"), b = $("#plMute"), off = v === 0; k.value = v; k.style.setProperty("--p", v + "%"); if (!off) loud = v; saysoUI.swap(b, off ? "volume-x" : "volume-2"); b.dataset.tip = off ? "Включить звук" : "Выключить звук"; b.setAttribute("aria-label", b.dataset.tip); };
+$("#plVol").addEventListener("input", e => vol(+e.target.value));
+$("#plMute").onclick = () => vol(+$("#plVol").value ? 0 : loud);
+$("#plRate").onclick = e => {   // список частых скоростей, над ним точный ползунок с шагом 0,05
+  const b = e.currentTarget, set = v => { rate = +v; b.textContent = rateText(v); };
+  saysoUI.pop(b, [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => ({ text: rateText(r) })), { role: "listbox", value: rateText(rate), pick: t => set(parseFloat(t.replace(",", "."))) });
+  if (b.getAttribute("aria-expanded") !== "true") return;
+  const box = [...document.querySelectorAll(".s-pop:not(.out)")].at(-1), top = document.createElement("div"), h = box.offsetHeight; top.className = "rate-top";
+  top.innerHTML = `<input type="range" class="s-range" min="0.5" max="2" step="0.05" value="${rate}" aria-label="Скорость точно"><output>${rateText(rate)}</output>`;
+  box.prepend(top); box.style.width = "176px"; box.style.maxHeight = "none"; box.style.top = parseFloat(box.style.top) - (box.offsetHeight - h) + "px"; box.style.left = Math.min(parseFloat(box.style.left), b.getBoundingClientRect().right - box.offsetWidth) + "px";
+  const k = top.firstChild, show = () => { k.style.setProperty("--p", (k.value - .5) / 1.5 * 100 + "%"); top.lastChild.textContent = rateText(k.value); }; show();
+  k.oninput = () => { set(k.value); show(); box.querySelectorAll(".s-opt").forEach(o => o.setAttribute("aria-selected", String(o.textContent === rateText(k.value)))); };
+  const on = document.activeElement; on.blur(); on.focus({ preventScroll: true });
+};
+document.addEventListener("keydown", e => { if (e.key === " " && cur >= 0 && !dlg.open && !e.target.closest("button,input,[tabindex='0']")) { e.preventDefault(); hearRec(cur); } });
+
+// ---- шапка и боковая колонка
+const tabs = $$("#tabs button");
+function openTab(i) {
+  saysoUI.choose(tabs[i]); saysoUI.slide($("#main"), i);
+  $$(".side-in").forEach(s => { const on = +s.dataset.for === i; if (on && s.hidden) saysoUI.move(s, { opacity: [0, 1] }, { duration: 200 }); s.hidden = !on; });
+}
+tabs.forEach((b, i) => b.onclick = () => openTab(i));
+const placeAll = () => $$(".s-tabs,.s-seg").forEach(g => saysoUI.place(g, true));
+
+// ---- диктофон. Меняется только содержимое рамки: положение и размеры у всего постоянные
+const lines = [["Анна Котова", 0, "Добрый день, коллеги. Давайте начнём с графика работ."], ["Игорь Лесин", 1, "Поставка кабеля сдвинулась, ориентировочно на четверг."], ["Анна Котова", 0, "Тогда монтаж лотков переносим на следующую неделю?"], ["Спикер 3", 2, "Я бы начал с третьего этажа, там всё уже готово."], ["Игорь Лесин", 1, "Хорошо, пришлю обновлённый план до конца дня."], ["Анна Котова", 0, "И ещё нужно согласовать пропуска для бригады."]];
+let folk = [{ name: "Анна Котова", v: 0, me: true }], sec = 0, said = 0, tSec = 0, tLine = 0, tLev = 0;
+const recOn = () => $("#rec").getAttribute("aria-pressed") === "true";
+const hms = n => `${n / 3600 | 0}:${String((n / 60 | 0) % 60).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
+function drawFolk() { $("#folk").innerHTML = folk.map((p, i) => `<span class="s-person" style="--v:var(--v${p.v % 8})"><i></i>${esc(p.name)}${p.me ? ' <span class="s-help">вы</span>' : `<button data-off="${i}" data-tip="Убрать" aria-label="Убрать ${esc(p.name)}">${I("x")}</button>`}</span>`).join(""); }
+function paper() {
+  const s = !$("#live").checked ? "off" : $("#words").children.length ? "text" : "wait";
+  $$("#paper>*").forEach(x => x.classList.toggle("off", x.dataset.s !== s));
+}
+function line() {
+  if (!$("#live").checked) return;
+  const [who, v, text] = lines[said++ % lines.length], d = document.createElement("div"), box = $("#words"), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  if (!folk.some(p => p.name === who)) { folk.push({ name: who, v }); drawFolk(); }
+  d.className = "say"; d.innerHTML = `<time>${hms(sec)}</time><span class="s-who" style="--v:var(--v${v})"><i></i>${esc(who)}</span><p class="s-say"></p>`;
+  box.append(d); saysoUI.say(d.lastChild, text); if (low) box.scrollTop = box.scrollHeight; paper();
+}
+let wave = 0;
+const level = () => { wave++; $$(".src").forEach((s, i) => { const talk = Math.sin(wave / 9 + i * 2.6) > -.35, v = talk ? .34 + .34 * Math.abs(Math.sin(wave * .55 + i)) + Math.random() * .16 : .05 + Math.random() * .04; saysoUI.level(s.querySelector(".s-level"), recOn() && s.firstElementChild.getAttribute("aria-pressed") === "true" ? v : 0); }); };
+function sources() {   // оба выключены: до записи начать нельзя, во время записи – сказать, что пишется тишина
+  const none = !$(".src [aria-pressed='true']"), on = recOn(), d = $("#deckSay"); $("#rec").disabled = none && !on;
+  if (none) d.textContent = on ? "Оба источника выключены, пишется тишина" : "Включите микрофон или звук компьютера"; else if (on) d.textContent = "Идёт запись"; else if (!d.querySelector("button")) d.textContent = "Готов к записи";
+}
+$$("[data-src]").forEach(b => b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.dataset.tip = (on ? "Выключить " : "Включить ") + b.getAttribute("aria-label").toLowerCase(); saysoUI.swap(b, b.dataset.src.split("|")[on ? 0 : 1]); sources(); });
+saysoUI.roll($("#clock"), "0:00:00");
+$("#rec").onclick = () => {
+  const on = !recOn(), b = $("#rec"); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Остановить" : "Запись"); b.dataset.tip = on ? "Остановить" : "Записать";
+  clearInterval(tSec); clearInterval(tLine); clearInterval(tLev); level();
+  if (on) {
+    sec = 0; said = 0; $("#words").innerHTML = ""; folk = folk.filter(p => p.me); drawFolk(); paper(); saysoUI.roll($("#clock"), hms(0)); sources();
+    tSec = setInterval(() => saysoUI.roll($("#clock"), hms(++sec)), 1000); tLine = setInterval(line, 2400); tLev = setInterval(level, 100);
+  } else {
+    $("#deckSay").innerHTML = `Сохранено <button class="link">Показать в папке</button>`;
+    const k = recs.findIndex(r => r.run) + 1; recs.splice(k, 0, { name: "Запись 15 декабря, 14-32.m4a", dur: Math.max(1, sec), who: "из диктофона", by: [] }); if (cur >= k) cur++; drawQueue();
+  }
+};
+$("#live").onchange = paper;
+$("#folk").onclick = e => { const b = e.target.closest("[data-off]"); if (b) { folk.splice(+b.dataset.off, 1); drawFolk(); } };
+$("#folkAdd").onkeydown = e => { const v = e.target.value.trim(); if (e.key === "Enter" && v) { folk.push({ name: v, v: folk.length }); e.target.value = ""; drawFolk(); } };
+drawFolk();
+
+// ---- окно настроек
+const dlg = $("#set"), opener = $("#openSet"), navs = $$("#navList button"), parts = $$(".part");
+let part = "models";
+function go(name, still) {
+  const from = navs.findIndex(b => b.dataset.go === part), to = navs.findIndex(b => b.dataset.go === name), m = $(".nav-mark"); part = name;
+  navs.forEach((b, i) => { b.setAttribute("aria-selected", String(i === to)); b.tabIndex = i === to ? 0 : -1; });
+  parts.forEach(p => p.hidden = p.dataset.part !== name);
+  if (navs[to].offsetWidth) { if (still) m.style.transition = "none"; m.style.transform = `translateY(${navs[to].offsetTop}px)`; if (still) { m.offsetWidth; m.style.transition = ""; } }
+  $$(".s-seg", parts.find(p => !p.hidden)).forEach(g => saysoUI.place(g, true));
+  if (!still && from !== to) saysoUI.move(parts.find(p => !p.hidden), { opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"], filter: ["blur(4px)", "blur(0)"] }, { duration: 300, easing: saysoUI.ease("ease-out") });
+}
+opener.onclick = () => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
+  if (dlg.open) return;
+  dlg.showModal(); opener.setAttribute("aria-expanded", "true");
+  const r = opener.getBoundingClientRect();
+  dlg.style.transformOrigin = `${r.left + r.width / 2 - (innerWidth - dlg.offsetWidth) / 2}px ${r.top + r.height / 2 - (innerHeight - dlg.offsetHeight) / 2}px`;
+  go(part, true); navs.find(b => b.dataset.go === part).focus({ preventScroll: true });
+};
+$("#closeSet").onclick = () => dlg.close();
+dlg.addEventListener("mousedown", e => { dlg._out = e.target === dlg; });
+dlg.addEventListener("click", e => { if (e.target === dlg && dlg._out) dlg.close(); });
+dlg.addEventListener("close", () => { opener.setAttribute("aria-expanded", "false"); });
+navs.forEach((b, i) => {
+  b.onclick = () => go(b.dataset.go);
+  b.onkeydown = e => { const n = { ArrowDown: i + 1, ArrowUp: i - 1 + navs.length, Home: 0, End: navs.length - 1 }[e.key]; if (n !== undefined) { e.preventDefault(); const t = navs[n % navs.length]; go(t.dataset.go, true); t.focus(); } };
+});
+$$(".part-in").forEach(p => p.addEventListener("scroll", () => p.parentNode.classList.toggle("rolled", p.scrollTop > 0)));
+
+// тема: волна от места нажатия, с клавиатуры – от середины карточки
+const night = matchMedia("(prefers-color-scheme: dark)"), look = () => $("[name=look]:checked").value, tone = v => v === "auto" ? (night.matches ? "dark" : "light") : v;
+const setTone = v => { root.dataset.theme = v; };
+let press = null; $(".looks").addEventListener("pointerdown", e => { press = { clientX: e.clientX, clientY: e.clientY, detail: 1 }; });
+$(".looks").onchange = e => {
+  const v = tone(e.target.value), r = e.target.closest(".look").getBoundingClientRect(), at = press || { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, detail: 1 }; press = null;
+  if (v !== root.dataset.theme) saysoUI.theme(() => setTone(v), at);
+};
+night.addEventListener("change", () => setTone(tone(look())));
+// шрифт: ширина слов другая, метку вкладок переставить
+$$("#font button").forEach(b => b.onclick = () => { root.dataset.font = b.dataset.v; saysoUI.choose(b); saysoUI.place($("#tabs"), true); });
+// «Меньше движения»: если эффекты выключены в самой Windows, движения уже нет, и включить его отсюда нельзя
+const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("#calm"), calmText = $("#calmSay").textContent; let wish = false;
+const showCalm = () => { calm.checked = still.matches || wish; calm.disabled = still.matches; $("#calmSay").textContent = still.matches ? "Анимация отключена в настройках Windows." : calmText; saysoUI.less(wish); };
+calm.onchange = () => { wish = calm.checked; showCalm(); }; still.addEventListener("change", showCalm); showCalm();
+
+// модели
+const models = [
+  ["GigaAM", "русский и английский", [["GigaAM v4 RNN-T", "Самая быстрая.", 255, 1], ["GigaAM v4 CTC", "Немного медленнее RNN-T.", 243, 0], ["GigaAM Multilingual-v2", "И ещё 19 языков. Вдвое медленнее RNN-T.", 811, 0]]],
+  ["Whisper", "около 100 языков, медленнее GigaAM", [["Whisper small", "Самая быстрая из Whisper.", 484, 0], ["Whisper medium", "Хорошо пишет английские названия.", 1530, 1], ["Whisper large-v3-turbo", "Точнее medium. Быстрее с NVIDIA.", 1620, 0], ["Whisper large-v3", "Самая точная и самая медленная.", 3090, 0]]],
+  ["Ускорение на видеокарте", "", [["OpenVINO", "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше.", 87, 0]]],
+  ["Разметка голоса", "для «Спикеров»", [["pyannote segmentation 3.0 и TitaNet-small", "Определяет, кто говорит.", 44, 1]]],
+];
+const size = mb => mb.toLocaleString("ru-RU") + " МБ";
+const modState = have => have ? `<span class="s-state">${I("check")}Скачана</span>` : "";
+const modAct = (name, have) => have ? `<button class="s-btn sm remove" data-del="${esc(name)}">${I("trash-2")}Удалить</button>` : `<button class="s-btn sm" data-get="${esc(name)}">${I("download")}Скачать</button>`;
+$("#models").insertAdjacentHTML("beforeend", models.map(([t, s, all]) => `<div class="card"><h3>${t}${s ? `<span>${s}</span>` : ""}</h3><ul>${all.map(([n, d, mb, have]) => `<li><div class="mod"><div><b>${esc(n)}</b><div class="s-help">${d}</div></div><div data-st>${modState(have)}</div><span class="size">${size(mb)}</span><div class="act">${modAct(n, have)}</div></div></li>`).join("")}</ul></div>`).join(""));
+$("#models").addEventListener("click", async e => {
+  const b = e.target.closest("[data-get],[data-del]"); if (!b) return; const m = b.closest(".mod"), st = m.querySelector("[data-st]"), act = m.querySelector(".act"), name = b.dataset.get || b.dataset.del;
+  if (b.dataset.del) { if (await saysoUI.ask(`Удалить ${name}?`, "", "Удалить")) { st.innerHTML = ""; act.innerHTML = modAct(name, false); act.firstChild.focus(); } return; }
+  $$("#models [data-get]").forEach(x => x.disabled = true); act.innerHTML = "";
+  st.innerHTML = `<div class="load"><div class="s-bar live"><i style="transform:scaleX(0)"></i></div><span></span></div>`;
+  let p = 0; const bar = st.querySelector("i"), pct = st.querySelector("span"); saysoUI.roll(pct, "0 %");
+  const t = setInterval(() => { p = Math.min(100, p + 4 + Math.random() * 12 | 0); bar.style.transform = `scaleX(${p / 100})`; saysoUI.roll(pct, p + " %");
+    if (p === 100) { clearInterval(t); setTimeout(() => { st.innerHTML = `<span class="s-state"></span>`; saysoUI.done(st.firstChild, "Скачана"); act.innerHTML = modAct(name, true); $$("#models [data-get]").forEach(x => x.disabled = false); }, 500); } }, 260);
+});
+
+// люди
+let edit = -1;
+function drawPeople() {
+  $("#folks").innerHTML = people.map((p, i) => `<li><div class="man" style="--v:var(--v${i})"><i></i><div class="who">${edit === i ? `<div class="s-input"><input value="${esc(p.name)}" aria-label="Имя" maxlength="200" spellcheck="false"></div>` : `<span>${esc(p.name)}</span>${p.me ? '<span class="s-tag">вы</span>' : ""}<button class="s-btn ghost icon sm" data-ren="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(p.name)}">${I("pencil")}</button>`}</div><span class="s-meta">образцов голоса: ${p.n}</span><div class="ctl"><button class="s-btn sm remove" data-rm="${i}">${I("trash-2")}Удалить</button></div></div></li>`).join("");
+  const f = $("#folks input"); if (!f) return; f.focus(); f.select();
+  let over = false; const end = ok => { if (over) return; over = true; const i = edit; if (ok && f.value.trim()) people[i].name = f.value.trim(); edit = -1; drawPeople(); return i; };
+  f.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); const i = end(e.key === "Enter"); $(`[data-ren="${i}"]`).focus(); } }; f.onblur = () => end(true);
+}
+$("#folks").onclick = async e => {
+  let b; if ((b = e.target.closest("[data-ren]"))) { edit = +b.dataset.ren; drawPeople(); }
+  else if ((b = e.target.closest("[data-rm]"))) { const p = people[+b.dataset.rm]; if (await saysoUI.ask(p.me ? "Удалить образцы вашего голоса?" : `Удалить голос «${p.name}»?`, p.me ? "Имя останется, голос запишется заново." : "Он уберётся и из записей в очереди.", "Удалить")) { if (p.me) p.n = 0; else people.splice(people.indexOf(p), 1); drawPeople(); } }
+};
+drawPeople();
+
+// ---- общее
+$("#showDrag").onclick = showDrag;
+$("#showEmpty").onclick = () => { closePl(); recs.length = 0; drawQueue(); };
+document.addEventListener("click", e => {
+  let b; if ((b = e.target.closest("[data-options]"))) saysoUI.pop(b, b.dataset.options.split("|").map(text => ({ text })), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; if (b.id === "qModel") drawQueue(); } });
+  else if ((b = e.target.closest("[data-open]"))) saysoUI.toast(`Откроется расшифровка ${b.dataset.open}. Этот экран – следующий макет`);
+  else if ((b = e.target.closest("[data-ver]"))) { const [i, m] = b.dataset.ver.split("|"), r = recs[i]; saysoUI.pop(b, [{ icon: "file-text", text: "Текстовый файл" }, { icon: "folder-open", text: "Открыть папку" }, "-", { icon: "trash-2", text: "Удалить расшифровку", danger: true }], { pick: async v => { if (v.startsWith("Удалить") && await saysoUI.ask(`Удалить расшифровку ${m}?`, "Запись и расшифровки других моделей останутся.", "Удалить")) { r.by = r.by.filter(x => x[0] !== m); if (r.by.length < 2) r.open = false; drawQueue(); } } }); }
+  else if ((b = e.target.closest("[data-more]"))) { const r = recs[b.dataset.more]; r.open = !r.open; b.closest(".s-row").classList.toggle("open", r.open); b.setAttribute("aria-expanded", String(r.open)); }
+  else if ((b = e.target.closest("[data-hear]"))) hearRec(+b.dataset.hear);
+  else if ((b = e.target.closest("[data-pen]"))) rename(+b.dataset.pen);
+  else if ((b = e.target.closest("[data-pick]"))) $("#files").click();
+  else if ((b = e.target.closest("[data-menu]"))) { const r = b.closest(".s-row"), rec = recs[b.dataset.menu]; saysoUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, ...(rec.by.length ? [{ icon: "rotate-ccw", text: "Распознать заново" }] : []), "-", { icon: "trash-2", text: "Убрать из списка", danger: true }], { pick: v => { if (v.startsWith("Убрать")) { rec.gone = true; saysoUI.leave(r).then(empty); if (cur === recs.indexOf(rec)) closePl(); saysoUI.toast("Запись убрана из списка", { undo: () => { rec.gone = false; empty(); const now = $(`[data-rec="${recs.indexOf(rec)}"]`); saysoUI.back(now); } }); } } }); }
+});
+const fill = r => { r.style.setProperty("--p", (r.value - r.min) / (r.max - r.min) * 100 + "%"); const o = r.nextElementSibling; if (o && o.tagName === "OUTPUT" && !o.id) o.textContent = String(+r.value).replace(".", ","); };
+$$(".s-range").forEach(r => { fill(r); r.oninput = () => fill(r); });
+document.addEventListener("change", e => { const r = e.target.matches(".s-check") && e.target.closest(".s-row"); if (r) r.classList.toggle("sel", e.target.checked); });
+
+const q = new URLSearchParams(location.search); // ?theme=dark&tab=1&set=models&clean&quiet (без плеера и раскрытой записи)
+if (q.has("clean")) $("#mock").remove();
+if (q.get("theme")) $(`[name=look][value="${q.get("theme")}"]`).checked = true;
+setTone(tone(look()));
+if (q.has("quiet")) { recs[3].open = false; drawQueue(); } else openPl(3);
+if (q.get("tab")) openTab(+q.get("tab"));
+if (q.has("set")) { part = q.get("set") || part; opener.click(); }
+placeAll(); document.fonts.ready.then(() => { placeAll(); if (dlg.open) go(part, true); }); addEventListener("resize", placeAll);
+</script>
+</body></html>
