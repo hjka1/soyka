@@ -362,7 +362,10 @@ class Runner:
         """Загрузить модель (один раз на очередь). Ошибки устройства и языка – до скачивания.
         Модели ролей скачиваются тут же, до распознавания: без интернета это выяснится сразу,
         а не после текста, и время скачивания не попадёт в замер ролей."""
+        from asr.devices import pin
+
         o = self.opts
+        pin(o.threads)  # перед каждой записью: текст на ходу и правки ставят своё
         if self.model is None:
             self.model = asr.create(o.asr, device=o.device, models_dir=self.models_dir, model=o.model,
                                     lang=o.lang, threads=o.threads)

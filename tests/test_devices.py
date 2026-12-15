@@ -120,3 +120,42 @@ def test_old_driver_blocks_rtx50(monkeypatch):
     monkeypatch.setattr(devices, "_nvidia", lambda: [("NVIDIA GeForce RTX 5050 Laptop GPU", 566, 12.0)])
     d = devices.nvidia_gpu("ctranslate2")
     assert not d.ok and "570" in d.why
+
+
+P = [(1, [(0, 0b11 << 2 * i)]) for i in range(4)]  # i5-13500H: 4 быстрых ядра по 2 потока
+E = [(0, [(0, 1 << i)]) for i in range(8, 16)]
+
+
+def test_recognition_is_pinned_to_fast_cores_only_when_it_fits_them():
+    assert devices.fast_mask(P + E, 8) == devices.fast_mask(P + E, 4) == 0xFF
+    assert devices.fast_mask(P + E, 12) == 0  # просят больше: нужны все ядра
+    assert devices.fast_mask(P, 4) == 0 and devices.fast_mask([], 8) == 0  # ядра одинаковые (Ryzen) или неизвестны
+    assert devices.fast_mask(P + [(0, [(1, 1)])], 8) == 0  # несколько групп процессоров
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="привязка к ядрам – только Windows")
+def test_pin_sets_and_releases_this_process(monkeypatch):
+    import ctypes
+
+    k, me = ctypes.WinDLL("kernel32"), ctypes.c_void_p(-1)
+
+    def mask():
+        now, every = ctypes.c_size_t(0), ctypes.c_size_t(0)
+        k.GetProcessAffinityMask(me, ctypes.byref(now), ctypes.byref(every))
+        return now.value, every.value
+    was, every = mask()
+    if every < 0b1111:
+        pytest.skip("мало ядер")
+    monkeypatch.setattr(devices, "_pinned", 0)
+    monkeypatch.setattr(devices, "_windows_masks", lambda: [(1, [(0, 0b11)]), (0, [(0, every & ~0b11)])])
+    try:
+        k.SetProcessAffinityMask(me, ctypes.c_size_t(every))
+        devices.pin(2)
+        assert mask()[0] == 0b11
+        devices.pin(4)  # потоков больше, чем у быстрых ядер
+        assert mask()[0] == every
+        k.SetProcessAffinityMask(me, ctypes.c_size_t(0b100))  # ограничил пользователь
+        devices.pin(2)
+        assert mask()[0] == 0b100
+    finally:
+        k.SetProcessAffinityMask(me, ctypes.c_size_t(was))

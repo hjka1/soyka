@@ -42,9 +42,9 @@ INTEL_NOTE = "На видеокартах Intel UHD и Iris распознава
 
 # ---------- процессор ----------
 
-def _windows_cores() -> list[tuple[int, int]]:
-    """[(класс производительности ядра, потоков на ядре)] по GetLogicalProcessorInformationEx.
-    У гибридных Intel (12-е поколение и новее) P-ядра имеют класс выше E-ядер."""
+def _windows_masks() -> list[tuple[int, list[tuple[int, int]]]]:
+    """[(класс производительности ядра, [(группа процессоров, маска потоков ядра)])] по
+    GetLogicalProcessorInformationEx. У гибридных Intel (12-е поколение и новее) P-ядра имеют класс выше E-ядер."""
     k32 = ctypes.windll.kernel32
     size = ctypes.c_ulong(0)
     k32.GetLogicalProcessorInformationEx(0, None, ctypes.byref(size))  # 0 = RelationProcessorCore
@@ -56,13 +56,16 @@ def _windows_cores() -> list[tuple[int, int]]:
         rec_size = int.from_bytes(raw[off + 4:off + 8], "little")
         eff = raw[off + 9]
         groups = int.from_bytes(raw[off + 30:off + 32], "little")
-        logical = 0
-        for g in range(groups):  # GROUP_AFFINITY по 16 байт, маска – первые 8
-            mask = int.from_bytes(raw[off + 32 + 16 * g:off + 40 + 16 * g], "little")
-            logical += bin(mask).count("1")
-        out.append((eff, logical))
+        at = [off + 32 + 16 * g for g in range(groups)]  # GROUP_AFFINITY по 16 байт: маска – 8, группа – 2
+        out.append((eff, [(int.from_bytes(raw[a + 8:a + 10], "little"), int.from_bytes(raw[a:a + 8], "little"))
+                          for a in at]))
         off += rec_size
     return out
+
+
+def _windows_cores() -> list[tuple[int, int]]:
+    """[(класс производительности ядра, потоков на ядре)]."""
+    return [(eff, sum(bin(m).count("1") for _, m in masks)) for eff, masks in _windows_masks()]
 
 
 def _physical_cores() -> int:
@@ -117,6 +120,46 @@ def cpu_threads(cores: list[tuple[int, int]] | None = None) -> int:
         top = max(e for e, _ in cores)
         return sum(n for e, n in cores if e == top)
     return len(cores)
+
+
+def fast_mask(masks: list[tuple[int, list[tuple[int, int]]]], threads: int) -> int:
+    """Маска потоков быстрых ядер, если распознавание за ними закреплять; 0 – не закреплять: ядра все
+    одинаковые, потоков просят больше, чем есть у быстрых, или групп процессоров несколько (серверы)."""
+    top = max((e for e, _ in masks), default=0)
+    parts = [(g, m) for e, ms in masks for g, m in ms if e == top]
+    if all(e == top for e, _ in masks) or {g for _, ms in masks for g, _ in ms} != {0}:
+        return 0
+    mask = 0
+    for _, m in parts:
+        mask |= m
+    return mask if threads <= bin(mask).count("1") else 0
+
+
+_pinned = 0  # маска, которую поставили мы
+
+
+def pin(threads: int) -> None:
+    """Закрепить программу за быстрыми ядрами гибридного процессора (или отпустить, см. fast_mask). Без этого
+    Windows уводит часть потоков, а у свёрнутого окна и все, на энергоэффективные ядра.
+    Именно жёстко: с мягкой привязкой (CPU Sets) GigaAM считал вдвое дольше. Запущенный после этого
+    ffmpeg наследует привязку; поток записи звука поднимает себе приоритет сам (recorder.py).
+    i5-13500H, 57 с речи, 8 потоков, без привязки и с ней (медианы, 2026-12-15): Whisper small 22,8 и 17,7 с,
+    GigaAM v4 5,0 и 3,8 с, разметка голосов 15,7 и 12,4 с."""
+    global _pinned
+    if sys.platform != "win32":
+        return
+    try:
+        k = ctypes.WinDLL("kernel32")
+        me, now, every = ctypes.c_void_p(-1), ctypes.c_size_t(0), ctypes.c_size_t(0)
+        if not k.GetProcessAffinityMask(me, ctypes.byref(now), ctypes.byref(every)):
+            return
+        if now.value not in (every.value, _pinned):
+            return  # ядра программе ограничил пользователь (диспетчер задач): не спорить
+        want = fast_mask(_windows_masks(), threads) & every.value or every.value
+        if want != now.value and k.SetProcessAffinityMask(me, ctypes.c_size_t(want)):
+            _pinned = want
+    except (OSError, AttributeError):
+        pass  # не вышло – распознавание просто медленнее
 
 
 # ---------- видеокарты ----------

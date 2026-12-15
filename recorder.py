@@ -98,16 +98,33 @@ def _mono(a: np.ndarray) -> np.ndarray:
     return a.mean(axis=1) if a.ndim == 2 else a
 
 
+def _urgent() -> None:
+    """Текущему потоку – приоритет выше обычного: распознавание занимает быстрые ядра целиком
+    (asr.devices.pin), и звук не должен ждать его и теряться."""
+    if sys.platform == "win32":
+        import ctypes
+
+        k = ctypes.WinDLL("kernel32")
+        k.GetCurrentThread.restype = ctypes.c_void_p
+        k.SetThreadPriority(ctypes.c_void_p(k.GetCurrentThread()), 2)  # THREAD_PRIORITY_HIGHEST
+
+
 class _Mic:
     """Микрофон по умолчанию: sounddevice зовёт callback из своего потока."""
 
     def __init__(self, track: Track):
         import sounddevice as sd
 
-        self.track = track
+        self.track, self.raised = track, False
         self.stream = sd.InputStream(samplerate=SR, channels=1, dtype="float32", blocksize=BLOCK,
-                                     callback=lambda data, frames, t, status: track.put(_mono(data)))
+                                     callback=self._got)
         self.stream.start()
+
+    def _got(self, data, frames, t, status) -> None:
+        if not self.raised:  # поток PortAudio известен только отсюда
+            self.raised = True
+            _urgent()
+        self.track.put(_mono(data))
 
     def close(self) -> None:
         self.stream.stop()
@@ -132,6 +149,7 @@ class _System:
             raise RecorderError(self.error)
 
     def _run(self) -> None:
+        _urgent()
         try:
             with self.device.recorder(samplerate=SR, channels=2, blocksize=BLOCK) as r:
                 self.ready.set()

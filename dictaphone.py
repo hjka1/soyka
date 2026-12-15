@@ -136,6 +136,8 @@ class Dictaphone:
                 try:
                     from asr import chunks, devices
 
+                    if not self.worker.busy:
+                        devices.pin(devices.cpu_threads())
                     self.vad = chunks.vad_model(d)
                     self.model = live.model_recognizer(d, devices.cpu_threads())
                     if catalog.downloaded("roles", d):  # без моделей разметки – подписи по источнику
