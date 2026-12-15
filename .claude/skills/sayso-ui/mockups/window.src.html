@@ -349,11 +349,26 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 .tide.hot i::before{opacity:.45}
 .tide.hot i.hot::before{background:var(--accent);opacity:1}
 .ends{display:flex;justify-content:space-between;margin-top:4px;color:var(--text3);font-size:var(--caption);line-height:16px}
+/* чего не хватает: строка под своим полем. Отступ сверху – внутри строки, поэтому она раскрывается без скачка */
+.under{display:flex;flex-direction:column;min-width:0}
+.opt .under{grid-column:1/-1}
+.need{padding-top:8px}
+.need .s-btn[data-get]{width:100%}
+.need .mb{font-weight:400;color:var(--text3);font-variant-numeric:tabular-nums}
+.need .load,.need .s-state{height:var(--control-sm)}
+.need .load .s-btn{margin-right:-6px}
+.load.wait{color:var(--text3);font-weight:400}
+.load.wait>span{flex:1}
+/* имя при первом запуске */
+.hello .s-input{margin-top:16px}
+.hello #helloErr{height:16px;margin-top:6px}
+.hello footer{margin-top:12px}
+.foot[hidden]{display:none}
 </style>
 </head>
 <body class="s-app">
 <!--SPRITE-->
-<div class="mock" id="mock"><span><b>Макет.</b> Можно перетащить сюда и настоящие файлы: они никуда не отправятся.</span><button class="s-btn sm" id="showDrag">Показать перетаскивание</button><button class="s-btn sm" id="showStates">Другие состояния записи</button><button class="s-btn sm" id="showEmpty">Пустая очередь</button>
+<div class="mock" id="mock"><span><b>Макет.</b> Можно перетащить сюда и настоящие файлы: они никуда не отправятся.</span><button class="s-btn sm" id="showDrag">Показать перетаскивание</button><button class="s-btn sm" id="showStates">Другие состояния записи</button><button class="s-btn sm" id="showEmpty">Пустая очередь</button><button class="s-btn sm" id="showNeed">Модель не скачана</button><button class="s-btn sm" id="showFirst">Первый запуск</button>
 </div>
 
 <div class="win">
@@ -373,7 +388,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
         <div class="mid"><b id="plName"></b><div class="lane" id="lane"></div><span class="time" id="plPos"></span><input type="range" class="s-range" id="plSeek" min="0" step="1" aria-label="Место в записи"><span class="time" id="plDur"></span></div>
         <div><button class="s-btn ghost icon sm" id="plMute" data-tip="Выключить звук" aria-label="Выключить звук">[[volume-2]]</button><input type="range" class="s-range vol" id="plVol" min="0" max="100" value="80" aria-label="Громкость"><button class="s-btn ghost sm rate" id="plRate" data-tip="Скорость" aria-haspopup="listbox" aria-expanded="false">1×</button><button class="s-btn ghost icon sm" id="plClose" data-tip="Закрыть" aria-label="Закрыть плеер">[[x]]</button></div>
       </div>
-      <div class="foot"><button class="s-btn">[[pause]]Пауза</button><button class="s-btn">[[skip-forward]]Остановить после текущей</button><button class="s-btn">[[square]]Стоп</button><span class="s-meta">Осталось около 16 мин</span></div>
+      <div class="foot" id="foot"></div>
     </section>
 
     <section class="pane dict" aria-label="Диктофон" hidden>
@@ -409,14 +424,14 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 
   <aside class="side">
     <div class="side-in s-scroll" data-for="0" role="group" aria-label="Распознавание">
-      <div class="s-field"><span class="s-lab">Модель</span><button class="s-select" id="qModel" data-options="GigaAM v4 RNN-T|GigaAM v4 CTC|Whisper medium"><span>GigaAM v4 RNN-T</span>[[chevron-down]]</button></div>
-      <div class="s-field"><span class="s-lab">Устройство</span><button class="s-select" data-options="Процессор|Intel Iris Xe"><span>Процессор</span>[[chevron-down]]</button></div>
+      <div class="s-field"><span class="s-lab">Модель</span><div class="under"><button class="s-select" id="qModel" aria-haspopup="listbox" aria-expanded="false"><span>GigaAM v4 RNN-T</span>[[chevron-down]]</button><div class="need" data-need="model" hidden></div></div></div>
+      <div class="s-field"><span class="s-lab">Устройство</span><div class="under"><button class="s-select" id="qDev" data-options="Процессор|Intel Iris Xe"><span>Процессор</span>[[chevron-down]]</button><div class="need" data-need="dev" hidden></div></div></div>
       <div class="s-field"><span class="s-lab">Язык записи</span><button class="s-select" data-single><span>Определится сам</span></button></div>
-      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="qRoles" aria-label="Спикеры" checked><span class="s-help">Делит текст по говорящим.</span></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="qRoles" aria-label="Спикеры" checked><div class="under"><span class="s-help">Делит текст по говорящим.</span><div class="need" data-need="roles" hidden></div></div></div>
     </div>
     <div class="side-in s-scroll" data-for="1" role="group" aria-label="Запись" hidden>
-      <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="live" aria-label="Текст на ходу"><span class="s-help">Показывает слова во время записи.</span></div>
-      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" aria-label="Спикеры" checked><span class="s-help">Делит готовый текст по говорящим.</span></div>
+      <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="live" aria-label="Текст на ходу"><div class="under"><span class="s-help">Показывает слова во время записи.</span><div class="need" data-need="live" hidden></div></div></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="recRoles" aria-label="Спикеры" checked><div class="under"><span class="s-help">Делит готовый текст по говорящим.</span><div class="need" data-need="rec" hidden></div></div></div>
       <hr>
       <h2>Участники</h2>
       <div class="s-input" style="flex:none">[[user-plus]]<input id="folkAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
@@ -455,6 +470,11 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
   <div class="s-clock" id="sumNow"></div><div class="say2" id="sumSay" role="status">распознано за всё время</div>
   <div class="tide" id="tide" tabindex="0" aria-label="По дням, стрелки влево и вправо"></div><div class="ends"><span id="sumFrom"></span><span>сегодня</span></div>
 </div>
+<dialog class="s-dialog s-app hello" id="hello" aria-labelledby="helloT" aria-describedby="helloP">
+  <h3 id="helloT">Как вас зовут?</h3><p id="helloP">Так будут подписаны ваши реплики с микрофона</p>
+  <div class="s-input"><input id="helloIn" aria-label="Имя" maxlength="200" spellcheck="false" autocomplete="off"></div><div class="s-help err" id="helloErr" role="alert"></div>
+  <footer><button class="s-btn" id="helloNo">Пропустить</button><button class="s-btn primary" id="helloOk">Готово</button></footer>
+</dialog>
 <dialog class="s-dialog s-app set" id="set" aria-labelledby="setT">
   <nav class="nav" aria-label="Разделы настроек">
     <h1 id="setT">Настройки</h1>
@@ -494,7 +514,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
     </div></section>
 
     <section class="part" data-part="models" role="tabpanel" hidden><header><h2>Модели</h2><p>Скачанные модели работают без интернета.</p></header><div class="part-in s-scroll" id="models">
-      <div class="card"><ul><li><div class="it bare"><div><b>Модель по умолчанию</b><div class="s-help">Подставляется при запуске программы.</div></div><div class="ctl"><button class="s-select" aria-label="Модель по умолчанию" data-options="GigaAM v4 RNN-T|GigaAM v4 CTC|GigaAM Multilingual-v2|Whisper small|Whisper medium|Whisper large-v3-turbo|Whisper large-v3"><span>GigaAM v4 RNN-T</span>[[chevron-down]]</button></div></div></li></ul></div>
+      <div class="card"><ul><li><div class="it bare"><div><b>Модель по умолчанию</b><div class="s-help">Подставляется при запуске программы.</div></div><div class="ctl"><button class="s-select" id="defModel" aria-label="Модель по умолчанию" aria-haspopup="listbox" aria-expanded="false"><span>GigaAM v4 RNN-T</span>[[chevron-down]]</button></div></div></li></ul></div>
     </div></section>
 
     <section class="part" data-part="people" role="tabpanel" hidden><header><h2>Люди</h2><p>Голоса, которые программа узнаёт в записях.</p></header><div class="part-in s-scroll">
@@ -519,6 +539,65 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], I = saysoUI.icon, root = document.documentElement;
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const people = [{ name: "Анна Котова", n: 14, me: true }, { name: "Игорь Лесин", n: 9 }, { name: "Марина Ольшанская", n: 6 }, { name: "Павел Дроздов", n: 3 }];
+
+// ---- модели на диске. Одна и та же закачка видна и под полем в очереди, и в настройках; качаются по одной, остальные ждут
+const models = [
+  ["GigaAM", "русский и английский", [["GigaAM v4 RNN-T", "Самая быстрая.", 255, 1], ["GigaAM v4 CTC", "Немного медленнее RNN-T.", 243, 0], ["GigaAM Multilingual-v2", "И ещё 19 языков. Вдвое медленнее RNN-T.", 811, 0]]],
+  ["Whisper", "около 100 языков, медленнее GigaAM", [["Whisper small", "Самая быстрая из Whisper.", 484, 0], ["Whisper medium", "Хорошо пишет английские названия.", 1530, 1], ["Whisper large-v3-turbo", "Точнее medium. Быстрее с NVIDIA.", 1620, 0], ["Whisper large-v3", "Самая точная и самая медленная.", 3090, 0]]],
+  ["Ускорение на видеокарте", "", [["OpenVINO", "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше.", 87, 0]]],
+  ["Разметка голоса", "для «Спикеров»", [["pyannote segmentation 3.0 и TitaNet-small", "Определяет, кто говорит.", 44, 1]]],
+];
+const ROLES = "pyannote segmentation 3.0 и TitaNet-small", LIVE = "GigaAM v4 RNN-T", TOOL = "OpenVINO";
+const size = mb => mb.toLocaleString("ru-RU") + " МБ", model = name => models.flatMap(g => g[2]).find(m => m[0] === name), have = name => !!model(name)[3];
+const jobs = []; let part100 = 0, loadT = 0, auto = false;   // auto – «Скачать и начать»: очередь пойдёт сама
+const chosen = () => $("#qModel span").textContent;
+// место → чего в нём не хватает
+const WANT = {
+  model: () => chosen(), dev: () => $("#qDev span").textContent === "Процессор" ? "" : TOOL, roles: () => $("#qRoles").checked ? ROLES : "",
+  live: () => $("#live").checked ? LIVE : "", rec: () => $("#recRoles").checked ? ROLES : "",
+};
+const lacks = () => ["model", "dev", "roles"].map(k => WANT[k]()).filter(n => n && !have(n));
+const loadHtml = name => jobs[0] === name
+  ? `<div class="load"><div class="s-bar live"><i style="transform:scaleX(${part100 / 100})"></i></div><span data-pct></span><button class="s-btn ghost icon sm" data-nope="${esc(name)}" data-tip="Отменить" aria-label="Отменить скачивание">${I("x")}</button></div>`
+  : `<div class="load wait"><span>Ждёт</span><button class="s-btn ghost icon sm" data-nope="${esc(name)}" data-tip="Отменить" aria-label="Отменить скачивание">${I("x")}</button></div>`;
+function needs(still) {   // строки «Скачать» под полями: появляются и уходят сами, меняются только при смене состояния
+  $$(".need").forEach(e => {
+    const name = WANT[e.dataset.need](), kind = !name || have(name) ? "" : jobs[0] === name ? "load" : jobs.includes(name) ? "wait" : "get", key = kind && kind + "|" + name;
+    if ((e.dataset.k || "") === key) return; const was = e.dataset.k || "", ready = was.startsWith("load|") && name && was === "load|" + name && have(name); e.dataset.k = key;
+    const held = e.contains(document.activeElement);
+    if (ready) { e.innerHTML = `<span class="s-state"></span>`; saysoUI.done(e.firstChild, "Скачано"); clearTimeout(e._t); e._t = setTimeout(() => { if (!e.dataset.k) fold(e, false); }, 1500); return; }
+    clearTimeout(e._t);
+    if (!kind) return fold(e, false, still);
+    e.innerHTML = kind === "get" ? `<button class="s-btn sm" data-get="${esc(name)}">${I("download")}Скачать${{ dev: " " + TOOL, roles: " модели голоса", rec: " модели голоса", live: " " + LIVE }[e.dataset.need] || ""}<span class="mb">${size(model(name)[2])}</span></button>` : loadHtml(name);
+    if (held) e.querySelector("button").focus();
+    if (!was) fold(e, true, still);
+  });
+  pct();
+}
+function fold(e, on, still) {   // высота вместе с отступом: то, что ниже, едет, а не прыгает
+  const h = e.hidden ? 0 : e.offsetHeight; e.getAnimations().forEach(a => a.cancel()); if (!on && e.hidden) return; e.hidden = false;
+  const full = e.offsetHeight, end = () => { e.style.overflow = ""; if (!on) { e.hidden = true; e.innerHTML = ""; } };
+  if (still || !e.offsetParent) return end();
+  e.style.overflow = "clip"; saysoUI.move(e, { height: [h + "px", (on ? full : 0) + "px"], paddingTop: [h ? "8px" : "0px", on ? "8px" : "0px"], opacity: [h ? 1 : 0, on ? 1 : 0] }, { duration: on ? 350 : 200, easing: saysoUI.ease(on ? "spring" : "ease-out") }).finished.then(end, () => {});
+}
+function pct() { $$("[data-pct]").forEach(s => { s.closest(".load").querySelector(".s-bar i").style.transform = `scaleX(${part100 / 100})`; saysoUI.roll(s, part100 + " %"); }); }
+function getModel(name) { if (have(name) || jobs.includes(name)) return; jobs.push(name); if (jobs.length === 1) pull(); showJobs(); }
+function pull() {
+  part100 = 0; clearInterval(loadT); if (!jobs.length) return;
+  loadT = setInterval(() => {
+    part100 = Math.min(100, part100 + 3 + Math.random() * 9 | 0); pct(); if (part100 < 100) return;
+    clearInterval(loadT); setTimeout(() => { const n = jobs[0]; if (!n || part100 < 100) return; model(n)[3] = 1; jobs.shift(); pull(); showJobs(n); if (auto && !lacks().length) { auto = false; begin(); } }, 400);
+  }, 260);
+}
+function nope(name) { const first = jobs[0] === name; jobs.splice(jobs.indexOf(name), 1); if (auto && lacks().includes(name)) auto = false; if (first) pull(); showJobs(); }
+const showJobs = ready => { drawModels(ready); needs(); drawFoot(); };
+// список моделей: у нескачанных – размер
+const pickModel = b => saysoUI.pop(b, models.slice(0, 2).flatMap(([, , all], g) => [...(g ? ["-"] : []), ...all.map(([text, , mb, ok]) => ({ text, ...(ok ? {} : { note: size(mb), noteIcon: "download" }) }))]), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; if (b.id === "qModel") { needs(); drawQueue(); } } });
+document.addEventListener("click", e => {
+  let b; if ((b = e.target.closest("[data-get]"))) getModel(b.dataset.get);
+  else if ((b = e.target.closest("[data-nope]"))) nope(b.dataset.nope);
+  else if ((b = e.target.closest("#qModel,#defModel"))) pickModel(b);
+});
 
 // ---- записи. by – чем запись уже распознана: [модель, когда, подробность]
 const recs = [
@@ -557,9 +636,33 @@ function row(r, i) {
   const inside = r.st === "error" ? `<div class="s-meta err">${esc(r.why)}</div>` : r.st === "paused" ? `<div class="s-bar warn"><i style="transform:scaleX(${r.part / 100})"></i></div>` : r.run ? `<div class="s-bar live"><i style="transform:scaleX(${r.run / 100})"></i></div>` : vers;
   return `<div class="s-row${r.run || r.open || r.part || r.why ? " open" : ""}" data-rec="${i}"${r.gone ? " hidden" : ""}><div class="s-row-main">${r.run ? "<span></span>" : `<button class="grip" aria-label="Порядок: ${esc(r.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>`}<button class="s-btn ghost icon sm row-play${i === cur ? " on" : ""}" data-hear="${i}"${r.st === "missing" ? " disabled" : ""} data-tip="Слушать" aria-label="Слушать ${esc(r.name)}">${I(i === cur && playing ? "pause" : "play", i === cur ? "solid" : "")}</button><div style="min-width:0"><div class="title">${r.edit ? `<div class="s-input"><input value="${esc(stem(r.name)[0])}" aria-label="Имя записи" maxlength="200" spellcheck="false"><span>${esc(stem(r.name)[1])}</span></div>` : `<div class="s-name"><span>${esc(r.name.slice(0, -9))}</span><span>${esc(r.name.slice(-9))}</span></div><button class="pen" data-pen="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(r.name)}">${I("pencil")}</button>`}</div><div class="about">${r.dur ? `<span class="s-meta">${long(r.dur)}</span>` : ""}${crowd(r, r.by.some(b => b[0] === sel) && !r.run)}</div></div><div style="min-width:0">${st}${by}</div><div>${rest ? fan(i, r, rest, sel) : ""}</div><div class="s-row-end">${mine && !r.run ? `<button class="s-btn sm" data-open="${esc(sel)}">Открыть</button>` : ""}<button class="s-btn ghost icon sm" data-menu="${i}" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button></div></div>${inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : ""}</div>`;
 }
-const empty = () => { const no = recs.every(r => r.gone); $("#queue").hidden = no; $("#none").hidden = !no; };
-function drawQueue() { $("#queue").innerHTML = recs.map(row).join(""); empty(); fitPeople(); }
+const empty = () => { const no = recs.every(r => r.gone); $("#queue").hidden = no; $("#none").hidden = !no; drawFoot(); };
+function drawQueue() { $("#queue").innerHTML = recs.map(row).join(""); empty(); fitPeople(); drawFoot(); }
 function drawRow(i) { const t = document.createElement("template"); t.innerHTML = row(recs[i], i); $(`[data-rec="${i}"]`).replaceWith(t.content); fitPeople(); return $(`[data-rec="${i}"]`); }
+// ---- кнопки под очередью: видны только те, что сейчас можно нажать. held – «Пауза», halt – «Стоп»
+const todo = () => recs.filter(r => !r.gone && !["missing", "error"].includes(r.st) && !r.by.some(b => b[0] === chosen()));
+let last = false;
+function drawFoot() {
+  const f = $("#foot"), run = recs.find(r => !r.gone && r.run), held = recs.find(r => !r.gone && r.held), next = todo()[0], lack = lacks().length, btn = (act, icon, text, cls = "", more = "") => `<button class="s-btn${cls}" data-foot="${act}"${more}>${I(icon)}${text}</button>`;
+  const mode = run ? "run" + last : held ? "held" : auto ? "auto" : next ? "idle" + lack + next.st : ""; if (f.dataset.k === mode) return;
+  const had = f.contains(document.activeElement); f.dataset.k = mode; f.hidden = !mode;
+  f.innerHTML = run ? btn("hold", "pause", "Пауза") + btn("last", last ? "check" : "skip-forward", "Остановить после текущей", "", ` aria-pressed="${last}"`) + btn("stop", "square", "Стоп") + '<span class="s-meta">Осталось около 16 мин</span>'
+    : held ? btn("go", "play", "Продолжить", " primary") + btn("stop", "square", "Стоп")
+    : auto ? btn("stop", "square", "Стоп") + '<span class="s-meta">Скачивается модель</span>'
+    : next ? btn("go", lack ? "download" : "play", (lack ? "Скачать и " : "") + (next.st ? (lack ? "продолжить" : "Продолжить") : lack ? "начать" : "Начать"), " primary") : "";
+  if (had && mode) f.querySelector("button").focus();
+}
+function halt(r, held) { r.part = r.run || r.part; r.run = 0; r.st = "paused"; r.held = !!held; last = false; drawQueue(); }
+function begin() {
+  const lack = lacks(); if (lack.length) { auto = true; lack.forEach(getModel); drawFoot(); return; }
+  const r = recs.find(x => x.held) || todo()[0]; if (!r) return drawFoot();
+  r.run = Math.max(1, r.part || 0); r.part = 0; r.st = ""; r.held = false; drawQueue();
+}
+$("#foot").onclick = e => {
+  const b = e.target.closest("[data-foot]"); if (!b) return; const act = b.dataset.foot, r = recs.find(x => !x.gone && (x.run || x.held));
+  if (act === "go") begin(); else if (act === "last") { last = !last; drawFoot(); } else if (act === "hold") halt(r, true);
+  else if (auto) { auto = false; lacks().filter(n => jobs.includes(n)).forEach(nope); drawFoot(); } else halt(r);
+};
 function rename(i) {
   const r = recs[i]; r.edit = true; const f = drawRow(i).querySelector(".title input"); f.focus(); f.select(); let over = false;
   const end = (ok, back) => { if (over) return; over = true; r.edit = false; const v = f.value.trim(); if (ok && v) r.name = v + stem(r.name)[1]; const el = drawRow(i); if (i === cur) $("#plName").textContent = r.name; if (back) el.querySelector(".pen").focus(); };
@@ -671,7 +774,7 @@ function paper() {
   $$("#paper>*").forEach(x => x.classList.toggle("off", x.dataset.s !== s));
 }
 function line() {
-  if (!$("#live").checked) return;
+  if (!$("#live").checked || !have(LIVE)) return;
   const [who, v, text] = lines[said++ % lines.length], d = document.createElement("div"), box = $("#words"), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   if (!folk.some(p => p.name === who)) { folk.push({ name: who, v }); drawFolk(); }
   d.className = "say"; d.innerHTML = `<time>${hms(sec)}</time><span class="s-who" style="--v:var(--v${v})"><i></i>${esc(who)}</span><p class="s-say"></p>`;
@@ -696,7 +799,7 @@ $("#rec").onclick = () => {
     const k = recs.findIndex(r => r.run) + 1; recs.splice(k, 0, { name: "Запись 15 декабря, 14-32.m4a", dur: Math.max(1, sec), who: folk.length > 1 ? folk.map(p => p.name) : [], by: [] }); if (cur >= k) cur++; drawQueue();
   }
 };
-$("#live").onchange = paper;
+$("#live").onchange = () => { paper(); needs(); }; $("#recRoles").onchange = needs;
 $("#folk").onclick = e => { const b = e.target.closest("[data-off]"); if (b) { folk.splice(+b.dataset.off, 1); drawFolk(); } };
 $("#folkAdd").onkeydown = e => { const v = e.target.value.trim(); if (e.key === "Enter" && v) { folk.push({ name: v, v: folk.length }); e.target.value = ""; drawFolk(); } };
 drawFolk();
@@ -746,39 +849,59 @@ const showCalm = () => { calm.checked = still.matches || wish; calm.disabled = s
 calm.onchange = () => { wish = calm.checked; showCalm(); }; still.addEventListener("change", showCalm); showCalm();
 
 // модели
-const models = [
-  ["GigaAM", "русский и английский", [["GigaAM v4 RNN-T", "Самая быстрая.", 255, 1], ["GigaAM v4 CTC", "Немного медленнее RNN-T.", 243, 0], ["GigaAM Multilingual-v2", "И ещё 19 языков. Вдвое медленнее RNN-T.", 811, 0]]],
-  ["Whisper", "около 100 языков, медленнее GigaAM", [["Whisper small", "Самая быстрая из Whisper.", 484, 0], ["Whisper medium", "Хорошо пишет английские названия.", 1530, 1], ["Whisper large-v3-turbo", "Точнее medium. Быстрее с NVIDIA.", 1620, 0], ["Whisper large-v3", "Самая точная и самая медленная.", 3090, 0]]],
-  ["Ускорение на видеокарте", "", [["OpenVINO", "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше.", 87, 0]]],
-  ["Разметка голоса", "для «Спикеров»", [["pyannote segmentation 3.0 и TitaNet-small", "Определяет, кто говорит.", 44, 1]]],
-];
-const size = mb => mb.toLocaleString("ru-RU") + " МБ";
-const modState = have => have ? `<span class="s-state">${I("check")}Скачана</span>` : "";
-const modAct = (name, have) => have ? `<button class="s-btn sm remove" data-del="${esc(name)}">${I("trash-2")}Удалить</button>` : `<button class="s-btn sm" data-get="${esc(name)}">${I("download")}Скачать</button>`;
-$("#models").insertAdjacentHTML("beforeend", models.map(([t, s, all]) => `<div class="card"><h3>${t}${s ? `<span>${s}</span>` : ""}</h3><ul>${all.map(([n, d, mb, have]) => `<li><div class="mod"><div><b>${esc(n)}</b><div class="s-help">${d}</div></div><div data-st>${modState(have)}</div><span class="size">${size(mb)}</span><div class="act">${modAct(n, have)}</div></div></li>`).join("")}</ul></div>`).join(""));
+const modWord = name => name === TOOL ? "Скачан" : "Скачана";
+const modState = name => have(name) ? `<span class="s-state">${I("check")}${modWord(name)}</span>` : jobs.includes(name) ? loadHtml(name) : "";
+const modAct = name => have(name) ? `<button class="s-btn sm remove" data-del="${esc(name)}">${I("trash-2")}Удалить</button>` : jobs.includes(name) ? "" : `<button class="s-btn sm" data-get="${esc(name)}">${I("download")}Скачать</button>`;
+$("#models").insertAdjacentHTML("beforeend", models.map(([t, s, all]) => `<div class="card"><h3>${t}${s ? `<span>${s}</span>` : ""}</h3><ul>${all.map(([n, d, mb]) => `<li><div class="mod" data-mod="${esc(n)}"><div><b>${esc(n)}</b><div class="s-help">${d}</div></div><div data-st></div><span class="size">${size(mb)}</span><div class="act"></div></div></li>`).join("")}</ul></div>`).join(""));
+function drawModels(ready) {
+  $$("#models .mod").forEach(m => {
+    const n = m.dataset.mod, k = have(n) ? "have" : jobs[0] === n ? "load" : jobs.includes(n) ? "wait" : "get"; if (m.dataset.k === k) return; m.dataset.k = k;
+    const st = m.querySelector("[data-st]"), act = m.querySelector(".act"), held = m.contains(document.activeElement); st.innerHTML = modState(n); act.innerHTML = modAct(n);
+    if (ready === n && m.offsetParent) saysoUI.done(st.firstChild, modWord(n));
+    if (held) (act.querySelector("button") || st.querySelector("button")).focus();
+  });
+}
+drawModels(); needs(true);
 $("#models").addEventListener("click", async e => {
-  const b = e.target.closest("[data-get],[data-del]"); if (!b) return; const m = b.closest(".mod"), st = m.querySelector("[data-st]"), act = m.querySelector(".act"), name = b.dataset.get || b.dataset.del;
-  if (b.dataset.del) { if (await saysoUI.ask(`Удалить ${name}?`, "", "Удалить")) { st.innerHTML = ""; act.innerHTML = modAct(name, false); act.firstChild.focus(); } return; }
-  $$("#models [data-get]").forEach(x => x.disabled = true); act.innerHTML = "";
-  st.innerHTML = `<div class="load"><div class="s-bar live"><i style="transform:scaleX(0)"></i></div><span></span></div>`;
-  let p = 0; const bar = st.querySelector("i"), pct = st.querySelector("span"); saysoUI.roll(pct, "0 %");
-  const t = setInterval(() => { p = Math.min(100, p + 4 + Math.random() * 12 | 0); bar.style.transform = `scaleX(${p / 100})`; saysoUI.roll(pct, p + " %");
-    if (p === 100) { clearInterval(t); setTimeout(() => { st.innerHTML = `<span class="s-state"></span>`; saysoUI.done(st.firstChild, "Скачана"); act.innerHTML = modAct(name, true); $$("#models [data-get]").forEach(x => x.disabled = false); }, 500); } }, 260);
+  const b = e.target.closest("[data-del]"); if (!b || !await saysoUI.ask(`Удалить ${b.dataset.del}?`, "", "Удалить")) return;
+  b.focus(); model(b.dataset.del)[3] = 0; showJobs();
 });
 
 // люди
 let edit = -1;
 function drawPeople() {
-  $("#folks").innerHTML = people.map((p, i) => `<li><div class="man" style="--v:var(--v${i})"><i></i><div class="who">${edit === i ? `<div class="s-input"><input value="${esc(p.name)}" aria-label="Имя" maxlength="200" spellcheck="false"></div>` : `<span>${esc(p.name)}</span>${p.me ? '<span class="s-tag">вы</span>' : ""}<button class="s-btn ghost icon sm" data-ren="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(p.name)}">${I("pencil")}</button>`}</div><span class="s-meta">образцов голоса: ${p.n}</span><div class="ctl"><button class="s-btn sm remove" data-rm="${i}">${I("trash-2")}Удалить</button></div></div></li>`).join("");
+  $("#folks").innerHTML = (people.some(p => p.me) ? "" : '<li><div class="man"><i></i><div class="who">Вы</div><span></span><div class="ctl"><button class="s-btn sm" data-me>Указать имя</button></div></div></li>') + people.map((p, i) => `<li><div class="man" style="--v:var(--v${i})"><i></i><div class="who">${edit === i ? `<div class="s-input"><input value="${esc(p.name)}" aria-label="Имя" maxlength="200" spellcheck="false"></div>` : `<span>${esc(p.name)}</span>${p.me ? '<span class="s-tag">вы</span>' : ""}<button class="s-btn ghost icon sm" data-ren="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(p.name)}">${I("pencil")}</button>`}</div><span class="s-meta">образцов голоса: ${p.n}</span><div class="ctl"><button class="s-btn sm remove" data-rm="${i}">${I("trash-2")}Удалить</button></div></div></li>`).join("");
   const f = $("#folks input"); if (!f) return; f.focus(); f.select();
   let over = false; const end = ok => { if (over) return; over = true; const i = edit; if (ok && f.value.trim()) people[i].name = f.value.trim(); edit = -1; drawPeople(); return i; };
   f.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); const i = end(e.key === "Enter"); $(`[data-ren="${i}"]`).focus(); } }; f.onblur = () => end(true);
 }
 $("#folks").onclick = async e => {
-  let b; if ((b = e.target.closest("[data-ren]"))) { edit = +b.dataset.ren; drawPeople(); }
+  let b; if (e.target.closest("[data-me]")) askMe(false);
+  else if ((b = e.target.closest("[data-ren]"))) { edit = +b.dataset.ren; drawPeople(); }
   else if ((b = e.target.closest("[data-rm]"))) { const p = people[+b.dataset.rm]; if (await saysoUI.ask(p.me ? "Удалить образцы вашего голоса?" : `Удалить голос «${p.name}»?`, p.me ? "Имя останется, голос запишется заново." : "Он уберётся и из записей в очереди.", "Удалить")) { if (p.me) p.n = 0; else people.splice(people.indexOf(p), 1); drawPeople(); } }
 };
 drawPeople();
+
+// ---- «Как вас зовут?»: при первом запуске и потом из «Людей»
+const hi = $("#hello"), hiIn = $("#helloIn"), hiErr = $("#helloErr");
+function askMe(isFirst) {
+  $("#helloT").textContent = isFirst ? "Как вас зовут?" : "Ваше имя"; $("#helloNo").textContent = isFirst ? "Пропустить" : "Отмена";
+  hiIn.value = ""; hiErr.textContent = ""; hiIn.parentNode.classList.remove("bad"); hi.showModal(); hiIn.focus();
+}
+const hiBad = t => { hiErr.textContent = t; hiIn.parentNode.classList.toggle("bad", !!t); if (t) hiIn.focus(); };
+async function saveMe() {
+  const name = hiIn.value.trim(); if (!name) return hiBad("Введите имя");
+  let p = people.find(x => x.name.toLowerCase() === name.toLowerCase());
+  if (p) { hi.close(); if (!await saysoUI.ask(`Голос «${p.name}» уже сохранён. Это ваш голос?`, "", "Да, мой", { danger: false })) { hi.showModal(); hiBad("Выберите другое имя"); hiIn.select(); return; } }   // вопрос вместо окна, а не поверх него
+  if (!p) people.push(p = { name, n: 0 }); p.me = true;
+  folk = [{ name: p.name, v: people.indexOf(p), me: true }, ...folk.filter(x => x.name !== p.name)]; hi.close(); drawPeople(); drawFolk(); drawQueue();
+}
+$("#helloOk").onclick = saveMe; $("#helloNo").onclick = () => hi.close(); hiIn.oninput = () => hiBad("");
+hiIn.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); saveMe(); } };
+function first() {   // программа только что установлена: ни записей, ни людей, ни моделей
+  closePl(); recs.length = 0; people.length = 0; folk = []; jobs.length = 0; clearInterval(loadT); auto = false; models.forEach(g => g[2].forEach(m => { m[3] = 0; })); all = 0; days.forEach(x => { x.m = 0; });
+  $("#qModel span").textContent = LIVE; tabs[0].click(); drawPeople(); drawFolk(); drawModels(); needs(true); drawQueue(); saysoUI.roll($("#totalNow"), span(0)); total.classList.remove("busy"); askMe(true);
+}
 
 // ---- правки. Поведение – как в ui/review.js: реплики не меняют, а заменяют, шаг отмены – копия списка
 // [кто, текст]: ! в начале – помечена, * у слова – распознано неуверенно
@@ -1106,6 +1229,7 @@ document.addEventListener("keydown", e => {
 $("#qRoles").onchange = async e => {
   const on = e.target.checked, go = k => $$("#queue button.num").map((b, i) => saysoUI.move(b, { opacity: k ? [0, 1] : [1, 0], transform: k ? ["scale(.8)", "none"] : ["none", "scale(.8)"] }, { duration: k ? 350 : 150, delay: i * 30, easing: saysoUI.ease(k ? "spring" : "ease-out"), fill: "both" }));
   if (!on) await Promise.all(go(false).map(a => a.finished.catch(() => {}))); if (e.target.checked !== on) return; drawQueue(); if (on) go(true);
+  needs();
 };
 
 // ---- порядок записей: тянуть за ручку или стрелками на ней. Выше той, что в работе, не встать
@@ -1152,7 +1276,7 @@ const days = Array.from({ length: 56 }, (_, i) => { const d = new Date(); d.setD
 let all = 128 * 60 + 57, hot = -1;
 const dayName = i => i === 55 ? "сегодня" : days[i].d.toLocaleDateString("ru", { day: "numeric", month: "long" });
 tide.innerHTML = days.map(() => "<i></i>").join(""); $("#sumFrom").textContent = dayName(0);
-const tideH = () => { const top = Math.max(...days.map(x => x.m)); [...tide.children].forEach((e, i) => e.style.setProperty("--h", days[i].m / top * 100 + "%")); };
+const tideH = () => { const top = Math.max(...days.map(x => x.m)) || 1; [...tide.children].forEach((e, i) => e.style.setProperty("--h", days[i].m / top * 100 + "%")); };
 function showDay(i) {   // день под мышью: большое число перелистывается на него и обратно
   if (i === hot) return; hot = i; tide.classList.toggle("hot", i >= 0); [...tide.children].forEach((e, k) => e.classList.toggle("hot", k === i));
   big(span(i < 0 ? all : days[i].m)); $("#sumSay").textContent = i < 0 ? "распознано за всё время" : dayName(i);
@@ -1181,8 +1305,10 @@ saysoUI.roll($("#totalNow"), span(all)); total.classList.toggle("busy", recs.som
 // ---- общее
 $("#showDrag").onclick = showDrag;
 $("#showEmpty").onclick = () => { closePl(); recs.length = 0; drawQueue(); };
+$("#showNeed").onclick = () => { const r = recs.find(x => x.run); if (r) halt(r); tabs[0].click(); $("#qModel span").textContent = "GigaAM Multilingual-v2"; needs(); drawQueue(); };
+$("#showFirst").onclick = first;
 document.addEventListener("click", e => {
-  let b; if ((b = e.target.closest("[data-options]"))) saysoUI.pop(b, b.dataset.options.split("|").map(text => ({ text })), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; if (b.id === "qModel") drawQueue(); } });
+  let b; if ((b = e.target.closest("[data-options]"))) saysoUI.pop(b, b.dataset.options.split("|").map(text => ({ text })), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; needs(); drawFoot(); } });
   else if ((b = e.target.closest("[data-open]"))) openEdit(recs[b.closest("[data-rec]").dataset.rec], b.dataset.open);
   else if ((b = e.target.closest("[data-ver]"))) { const [i, m] = b.dataset.ver.split("|"), r = recs[i]; saysoUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, "-", { icon: "trash-2", text: "Удалить расшифровку", danger: true }], { pick: async v => { if (v.startsWith("Удалить") && await saysoUI.ask(`Удалить расшифровку ${m}?`, "Запись и расшифровки других моделей останутся.", "Удалить")) { r.by = r.by.filter(x => x[0] !== m); if (r.by.length < 2) r.open = false; drawQueue(); } } }); }
   else if ((b = e.target.closest("[data-num]"))) { const i = +b.dataset.num, r = recs[i]; saysoUI.pop(b, [{ text: "Авто" }, ...Array.from({ length: 10 }, (_, k) => ({ text: String(k + 1) }))], { role: "listbox", value: String(r.n || "Авто"), pick: v => { r.n = +v || 0; drawRow(i).querySelector(".num").focus(); } }); }
@@ -1196,7 +1322,7 @@ const fill = r => { r.style.setProperty("--p", (r.value - r.min) / (r.max - r.mi
 $$(".s-range").forEach(r => { fill(r); r.oninput = () => fill(r); });
 document.addEventListener("change", e => { const r = e.target.matches(".s-check") && e.target.closest(".s-row"); if (r) r.classList.toggle("sel", e.target.checked); });
 
-const q = new URLSearchParams(location.search); // ?theme=dark&tab=1&edit=3&set=models&clean&quiet (без плеера и раскрытой записи)
+const q = new URLSearchParams(location.search); // ?theme=dark&tab=1&edit=3&set=models&first&need&clean&quiet (без плеера и раскрытой записи)
 function showStates() {
   if (recs.some(r => r.st)) return; const at = recs.length;
   recs.push({ name: "Обзвон поставщиков.mp3", dur: 1980, who: ["Анна Котова"], st: "paused", part: 38, by: [] }, { name: "Старая запись совещания.m4a", dur: 3120, who: [], st: "missing", by: [] },
@@ -1211,6 +1337,8 @@ setTone(tone(look()));
 if (q.has("quiet")) { recs[3].open = false; drawQueue(); } else openPl(3);
 if (q.get("tab")) openTab(+q.get("tab"));
 if (q.has("edit")) openEdit(recs[q.get("edit") || 3], recs[q.get("edit") || 3].by[0][0]);
+if (q.has("need")) $("#showNeed").click();
+if (q.has("first")) first();
 if (q.has("set")) { part = q.get("set") || part; opener.click(); }
 placeAll(); document.fonts.ready.then(() => { placeAll(); if (dlg.open) go(part, true); }); addEventListener("resize", placeAll);
 </script>

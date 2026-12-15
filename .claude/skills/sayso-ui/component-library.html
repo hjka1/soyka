@@ -150,7 +150,7 @@
 .s-input input::placeholder{color:var(--text3);opacity:1}
 .s-input:hover,.s-select:not([data-single]):hover{border-color:var(--text4)}
 .s-input:focus-within,.s-input.is-focus{border-color:var(--accent);outline:1px solid var(--accent);outline-offset:0}
-.s-input.bad{border-color:var(--error)}
+.s-input.bad,.s-input.bad:focus-within{border-color:var(--error);outline-color:var(--error)}
 .s-select{cursor:pointer;justify-content:space-between}
 .s-select>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .s-select>.s-ic{color:var(--text3)}
@@ -177,6 +177,8 @@
 .s-opt:hover,.s-opt:focus,.s-opt.is-hover{background:var(--hover)}
 .s-opt .s-ic{color:var(--text3)}
 .s-opt>span{flex:1}
+.s-opt>small{display:flex;align-items:center;gap:4px;margin-left:16px;font-size:var(--caption);color:var(--text3);font-variant-numeric:tabular-nums;white-space:nowrap}
+.s-opt>small .s-ic{width:12px;height:12px}
 .s-dot{flex:none;width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--v)}
 .s-opt.danger,.s-opt.danger .s-ic{color:var(--error)}
 .s-opt .s-tick{visibility:hidden;color:var(--accent)}
@@ -808,7 +810,7 @@ const saysoUI = (() => {
     const box = el("div", "s-pop s-app s-scroll"); paint(box, anchor); box.setAttribute("role", role);
     for (const it of items) {
       if (it === "-") { box.append(el("div", "s-sep")); continue; }
-      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
+      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (it.note ? `<small>${it.noteIcon ? icon(it.noteIcon) : ""}${esc(it.note)}</small>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
       b.type = "button"; b.setAttribute("role", role === "listbox" ? "option" : "menuitem");
       if (role === "listbox") b.setAttribute("aria-selected", String(it.text === value));
       b.onclick = () => { closePop(true); pick && pick(it.text, it); };

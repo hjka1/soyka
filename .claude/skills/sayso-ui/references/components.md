@@ -9,7 +9,7 @@
 | Кнопка | `button.s-btn` + `primary` / `ghost` / `danger`, размер `sm` / `lg` | голубая одна на экран, красная только для необратимого. «Удалить» в строке списка – `sm remove`: подпись и иконка красные, без заливки |
 | Кнопка-иконка | `button.s-btn.icon` (в строке `ghost icon sm`) | всегда `data-tip` и `aria-label` |
 | Занята | `disabled` + `loader-circle` с `s-spin` | ширина не меняется |
-| Меню | `saysoUI.pop(кнопка, пункты, {pick})` | пункт `{icon, text, danger}`, разделитель `"-"` |
+| Меню | `saysoUI.pop(кнопка, пункты, {pick})` | пункт `{icon, text, danger}`, справа приглушённо – `{note, noteIcon}` (размер нескачанной модели), разделитель `"-"` |
 | Сегменты | `.s-seg` > `i.s-mark` + `button[aria-pressed]` | 2–3 варианта, действует сразу |
 
 ## Ввод
