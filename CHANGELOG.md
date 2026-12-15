@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A draft `sayso.exe` (`sayso.spec`, `build_exe.bat`): one folder, `dist\sayso`, with everything but the models, which the program downloads itself; no Python or ffmpeg needed on the machine. ffmpeg and ffprobe are copied next to it from `ffmpeg\` or from PATH. No icon, installer or signature yet.
 - Corrections belong to the model whose transcript they were opened on. "Правки" names that model; with several transcripts it shows a list to choose from, and each opens in a tab of its own. Before, an open tab followed the model chosen for the queue: after switching it, drafts went to the other model's folder and applying failed. Transcripts of other models can be corrected without switching the queue back.
 - A recording already recognised by some model but not by the one chosen now shows that model as a dashed badge next to the ticked ones, instead of "В очереди".
 - Turning "Текст на ходу" off returns the recorder to its plain layout also when the text of the last recording is shown.

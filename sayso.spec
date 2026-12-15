@@ -1,0 +1,27 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""Сборка sayso.exe одной папкой (dist\\sayso): build_exe.bat. Модели в сборку не входят – программа
+скачивает их сама; данные – в %LOCALAPPDATA%\\sayso (places.py). ffmpeg рядом кладёт build_exe.bat."""
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+
+# модули моделей подключаются по имени (asr.backend_class) – сборщик их сам не видит
+MODELS = ["asr.whisper", "asr.gigaam", "asr.chunks", "asr.devices", "asr.download", "asr.ovruntime"]
+# OpenVINO программа скачивает сама, уже после сборки (asr/ovruntime.py): что он импортирует, должно быть внутри
+OPENVINO = ["packaging", "packaging.version", "functools", "importlib.util", "importlib.metadata", "importlib.resources",
+            "inspect", "io", "logging", "pathlib", "traceback", "types", "typing", "warnings", "ctypes", "tempfile",
+            "argparse", "pickle", "zipfile", "csv", "ipaddress", "tracemalloc"]
+
+a = Analysis(
+    ["app.py"],
+    pathex=[SPECPATH],
+    hiddenimports=MODELS + OPENVINO,
+    datas=[("ui/app.html", "ui"), ("ui/app.js", "ui"), ("ui/app.css", "ui"), ("ui/review.js", "ui"), ("ui/review.css", "ui"),
+           ("LICENSE", "."),
+           *collect_data_files("faster_whisper"),  # детектор речи Whisper
+           *collect_data_files("soundcard")],  # описания функций Windows для cffi
+    binaries=collect_dynamic_libs("sherpa_onnx"),  # свой onnxruntime.dll – в своей папке, не общий с пакетом onnxruntime
+    excludes=["tkinter", "pytest", "_pytest", "setuptools", "pip", "pygments"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="sayso", console=False, upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="sayso", upx=False)

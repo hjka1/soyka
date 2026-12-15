@@ -23,6 +23,10 @@ venv\Scripts\python -m pytest -q tests
 - Comments and docstrings in the code are Russian (the tool's audience); commit messages and these documents are English.
 - CI runs `py_compile` and the unit tests on Ubuntu, Windows and macOS with Python 3.11 and 3.12.
 
+## Building sayso.exe
+
+Windows only: `venv\Scripts\pip install pyinstaller`, then `build_exe.bat`. The result is the folder `dist\sayso`. ffmpeg.exe and ffprobe.exe come from `ffmpeg\` next to the script, otherwise from PATH; their size depends on the ffmpeg build. A module imported by name (a new model in `asr/`) or needed only by the downloaded OpenVINO has to be listed in `sayso.spec`, PyInstaller does not see it.
+
 ## Pull requests
 
 One topic per pull request. Say what you ran live (OS, CPU, recording) and what you did not. Code is under MIT; by contributing you agree to those terms and to the [code of conduct](CODE_OF_CONDUCT.md).

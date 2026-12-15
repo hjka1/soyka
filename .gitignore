@@ -31,3 +31,5 @@ queue.json.tmp
 ffmpeg/
 ffmpeg.exe
 ffprobe.exe
+build/
+dist/
