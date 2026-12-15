@@ -217,3 +217,14 @@ def test_ffmpeg_error_says_why(tmp_path):
     bad.write_bytes(b"not audio")
     with pytest.raises(audio.AudioError, match="битый.m4a"):
         audio.to_wav(bad, tmp_path / "a.wav")
+
+
+def test_stop_kills_ffmpeg_instead_of_waiting_for_it():
+    import time
+    sleep = [sys.executable, "-c", "import time; time.sleep(30)"]
+    t = time.monotonic()
+    with pytest.raises(audio.Cancelled):
+        audio._cancellable(sleep, lambda: True)
+    assert time.monotonic() - t < 5
+    r = audio._cancellable([sys.executable, "-c", "import sys; sys.stderr.write('why'); sys.exit(3)"], lambda: False)
+    assert (r.returncode, r.stderr) == (3, "why")

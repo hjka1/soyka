@@ -4,7 +4,7 @@
   (оценка времени, estimate.py), показывать ли в окне. Языки и устройства – у класса модели в asr/.
 - fit_options: настройки очереди под выбранную модель (устройство, язык) – одно правило для окна
   и для модели по умолчанию.
-- missing: чего не хватает для запуска при этих настройках (модель, OpenVINO, модели разметки
+- missing: чего не хватает для запуска при этих настройках (модель, OpenVINO или cuBLAS, модели разметки
   голоса) – «Старт» не идёт, окно показывает, что скачать.
 - Настройки → Модели: что скачано и сколько весит, «Скачать» и «Удалить» (rows, fetch, delete).
 """
@@ -49,6 +49,18 @@ ROLES_TITLE = "pyannote segmentation 3.0 и TitaNet-small"  # кто когда 
 ROLES_MB = 44
 OV_CACHE = "openvino-cache"  # подготовленные для видеокарты Intel модели: удалить можно, соберутся заново
 OPENVINO = "openvino"  # сам OpenVINO (asr/ovruntime.py): скачивается, как модель
+CUBLAS = "cublas"  # библиотека NVIDIA для Whisper (asr/cudalibs.py): так же
+
+
+def runtime(key: str):
+    """Модуль библиотеки для видеокарты, которая скачивается, как модель; None – это не она."""
+    if key == OPENVINO:
+        from asr import ovruntime
+        return ovruntime
+    if key == CUBLAS:
+        from asr import cudalibs
+        return cudalibs
+    return None
 
 
 def get(key: str) -> Model:
@@ -103,11 +115,9 @@ def missing(opts, models_dir: Path) -> list[dict]:
     # в окне негде – её скачает сам запуск
     if m and m.window and (opts.device == "cpu" or m.asr == "whisper") and not downloaded(key, models_dir):
         out.append({"key": key, "field": "model", "what": "модель", "title": f"модель {m.title}"})
-    if opts.device == "intel":
-        from asr import ovruntime
-
-        if not ovruntime.installed(models_dir):
-            out.append({"key": OPENVINO, "field": "device", "what": "OpenVINO", "title": "OpenVINO"})
+    for device, lib, title in (("intel", OPENVINO, "OpenVINO"), ("cuda", CUBLAS, "NVIDIA cuBLAS")):
+        if opts.device == device and not downloaded(lib, models_dir):
+            out.append({"key": lib, "field": "device", "what": title, "title": title})
     if opts.speakers and not downloaded(ROLES, models_dir):
         out.append({"key": ROLES, "field": "speakers", "what": "модели разметки голоса", "title": "модели разметки голоса"})
     return out
@@ -121,10 +131,8 @@ def _role_files(models_dir: Path) -> list[Path]:
 
 
 def folder(key: str, models_dir: Path) -> Path:
-    if key == OPENVINO:
-        from asr import ovruntime
-
-        return ovruntime.folder(models_dir)
+    if runtime(key):
+        return runtime(key).folder(models_dir)
     if key == ROLES:
         return models_dir / "diar"
     if key == OV_CACHE:
@@ -134,10 +142,8 @@ def folder(key: str, models_dir: Path) -> Path:
 
 
 def downloaded(key: str, models_dir: Path) -> bool:
-    if key == OPENVINO:
-        from asr import ovruntime
-
-        return ovruntime.installed(models_dir)
+    if runtime(key):
+        return runtime(key).installed(models_dir)
     if key == ROLES:
         return all(p.exists() for p in _role_files(models_dir))
     if key == OV_CACHE:
@@ -158,7 +164,7 @@ def disk_mb(path: Path) -> int:
     return round(total / 10 ** 6)
 
 
-def rows(models_dir: Path, intel: bool = False) -> list[dict]:
+def rows(models_dir: Path, intel: bool = False, nvidia: bool = False) -> list[dict]:
     """Для настроек: скачана ли (для процессора), есть ли что удалить (хоть что-то в папке модели – например,
     только вариант для видеокарты) и сколько весит (на диске, а если пусто – сколько качать)."""
     def row(key: str, title: str, mb: int, group: str) -> dict:
@@ -168,14 +174,14 @@ def rows(models_dir: Path, intel: bool = False) -> list[dict]:
                 "mb": on_disk if have or on_disk else mb}
 
     out = [row(m.key, m.title, m.mb, "asr") for m in window_models()]
-    if intel:  # есть видеокарта Intel: OpenVINO для неё (стоящий в окружении – «скачан», удалять нечего)
-        from asr import ovruntime
-
-        mine = ovruntime.downloaded(models_dir)
-        out.append({"key": OPENVINO, "title": "OpenVINO", "group": "asr", "tool": True,
-                    "downloaded": ovruntime.installed(models_dir), "present": mine,
-                    "pending": ovruntime.pending(models_dir),
-                    "mb": disk_mb(ovruntime.folder(models_dir)) if mine else ovruntime.MB})
+    # библиотеки – к видеокарте, которая есть (стоящая в системе или окружении – «скачана», удалять нечего)
+    for lib, title, card in ((OPENVINO, "OpenVINO", intel), (CUBLAS, "NVIDIA cuBLAS", nvidia)):
+        if card:
+            rt = runtime(lib)
+            mine = rt.downloaded(models_dir)
+            out.append({"key": lib, "title": title, "group": "asr", "tool": True,
+                        "downloaded": rt.installed(models_dir), "present": mine, "pending": rt.pending(models_dir),
+                        "mb": disk_mb(rt.folder(models_dir)) if mine else rt.MB})
     cache = models_dir / OV_CACHE
     if cache.exists():
         out.append({"key": OV_CACHE, "title": "Кэш OpenVINO", "group": "asr",
@@ -185,10 +191,8 @@ def rows(models_dir: Path, intel: bool = False) -> list[dict]:
 
 
 def fetch(key: str, models_dir: Path) -> None:
-    if key == OPENVINO:
-        from asr import ovruntime
-
-        ovruntime.fetch(models_dir)
+    if runtime(key):
+        runtime(key).fetch(models_dir)
         return
     if key == ROLES:
         import speakers
@@ -202,11 +206,9 @@ def fetch(key: str, models_dir: Path) -> None:
 
 def delete(key: str, models_dir: Path) -> str | None:
     """Удалить папку модели. Только из папки моделей: чужое по ошибке не тронуть.
-    Строка – удаление отложено (OpenVINO, загруженный программой), что сказать об этом."""
-    if key == OPENVINO:
-        from asr import ovruntime
-
-        return ovruntime.delete(models_dir)
+    Строка – удаление отложено (OpenVINO или cuBLAS загружены программой), что сказать об этом."""
+    if runtime(key):
+        return runtime(key).delete(models_dir)
     d = folder(key, models_dir).resolve()
     if models_dir.resolve() not in d.parents:
         raise ValueError(f"{d} не в папке моделей")

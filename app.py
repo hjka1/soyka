@@ -53,6 +53,7 @@ from results import AUTO, DRAFT, REVIEW, SPEAKERS, TEXT
 
 RESULT_LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)\] (.*)")  # строка готового текста: [00:01:23] Имя: текст
 
+APPLY = "sayso-apply"  # потоки «Применить»: закрытие окна не должно оборвать запись голосов на середине (_exit)
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
 VOICES_BUSY = "Имя меняется, когда очередь стоит и правки применены"
 SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
@@ -125,9 +126,11 @@ class Api:
             self.add_paths(paths)
 
     def _on_closing(self) -> None:
-        self._window = None  # событие в закрывающееся окно из его же потока повесило бы его
+        window, self._window = self._window, None  # событие в закрывающееся окно из его же потока повесило бы его
         self._dict.close()
         if self._worker.busy:
+            if window:
+                window.hide()  # место сохраняется до CLOSE_WAIT секунд: не висеть всё это время «Не отвечает»
             self._worker.resume()
             self._worker.release()
             self._worker.stop_now()
@@ -656,8 +659,7 @@ class Review:
         except (OSError, ValueError) as e:
             return {"ok": False, "text": f"Не сохранилось: {e}"}
         res.path(DRAFT).unlink(missing_ok=True)  # правки в файле; новые после этого – новый черновик
-        # не daemon: закрытие окна не должно оборвать запись голосов и калибровки на середине
-        threading.Thread(target=self._apply, args=(target,)).start()
+        threading.Thread(target=self._apply, args=(target,), name=APPLY).start()
         return {"ok": True, "text": "Применяю правки…"}
 
     def namesakes(self, answers: dict) -> dict:
@@ -684,7 +686,7 @@ class Review:
                     transcript.rename_speaker(js, old, new.strip())
         except (OSError, ValueError, KeyError) as e:
             return {"ok": False, "text": f"Не сохранилось: {e}"}
-        threading.Thread(target=self._apply, args=(js, frozenset(same))).start()
+        threading.Thread(target=self._apply, args=(js, frozenset(same)), name=APPLY).start()
         return {"ok": True, "text": "Применяю правки…"}
 
     def _apply(self, js: Path, same: frozenset = frozenset()) -> None:
@@ -769,5 +771,24 @@ def main() -> int:
     return 0
 
 
+def _exit(code: int) -> None:
+    """Завершиться сразу, дождавшись только применения правок. Обычный выход выгружает библиотеки, и если
+    поток распознавания застрял внутри одной из них (видеокарта), процесс не закрылся бы никогда."""
+    for t in threading.enumerate():
+        if t.name == APPLY:
+            t.join()
+    for f in (sys.stdout, sys.stderr):
+        if f:
+            f.flush()
+    if sys.platform == "win32":
+        import ctypes
+
+        k = ctypes.windll.kernel32
+        k.GetCurrentProcess.restype = ctypes.c_void_p
+        k.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+        k.TerminateProcess(k.GetCurrentProcess(), code)
+    os._exit(code)
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    _exit(main())

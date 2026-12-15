@@ -30,7 +30,8 @@ class Device:
     ok: bool
     why: str = ""  # почему недоступно, или что это за устройство, если доступно
     note: str = ""  # оговорка к доступному устройству (например, о качестве)
-    setup: str = ""  # чего не хватает, чтобы заработало: "openvino" – видеокарта Intel есть, OpenVINO не установлен
+    setup: str = ""  # чего не хватает, чтобы заработало: "openvino" – видеокарта Intel есть, OpenVINO не установлен;
+    # "cublas" – NVIDIA есть, нет её библиотеки для Whisper
 
 
 # Iris Xe с драйвером 31.0.101.5333: GigaAM v4 RNN-T на записи встречи дал WER 21,4% против 18,8% на
@@ -107,7 +108,8 @@ def cpu_threads(cores: list[tuple[int, int]] | None = None) -> int:
     """Сколько потоков давать распознаванию. Все логические – не быстрее: на i5-13500H энкодер
     GigaAM на 16 потоках считал 13,8 с, на 8 – 7,6 с.
     Гибридный процессор: все потоки самых быстрых ядер (там E-ядра тормозят остальных).
-    Обычный: по потоку на физическое ядро, второй поток ядра вычислениям почти не помогает."""
+    Обычный: по потоку на физическое ядро. Второй поток ядра GigaAM не помогает (8 P-потоков – 8,3 с,
+    4 – 7,9 с), Whisper ускоряет примерно на 20% (замер 2026-12-15 на том же i5, обычного не было)."""
     cores = _cores() if cores is None else cores
     if not cores:
         return _physical_cores() or min(8, os.cpu_count() or 8)
@@ -203,6 +205,18 @@ def nvidia_gpu(need: str) -> Device:
         import ctranslate2
         if ctranslate2.get_cuda_device_count() < 1:
             return Device(CUDA, TITLES[CUDA], False, f"{name}: CTranslate2 не видит CUDA" if cards else none)
+        from . import cudalibs
+        from .base import default_models
+
+        try:
+            models = default_models()
+            cudalibs.clean(models)
+            have = cudalibs.installed(models)
+        except SaysoError:
+            have = cudalibs.in_system()  # испорченный settings.json: остаётся CUDA, установленная в системе
+        if not have:
+            return Device(CUDA, TITLES[CUDA], False, f"{name}: нужна библиотека cuBLAS, скачайте её в окне "
+                          f"(Настройки → Модели) или get_models.bat --device cuda ({cudalibs.MB} МБ)", setup="cublas")
     else:
         import onnxruntime as ort
         if "CUDAExecutionProvider" not in ort.get_available_providers():

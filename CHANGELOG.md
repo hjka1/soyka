@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- NVIDIA for Whisper, not yet tried on a real card. cuBLAS, which the card needs, is now downloaded from the window (Settings → Models, 568 MB, shown when the machine has an NVIDIA card) or with `get_models.bat --device cuda`, instead of installing the CUDA Toolkit. The number format is taken from what the card supports, because RTX 50 does not do int8; `ctranslate2` is 4.9.1 or newer for the same cards. The card is tried on a second of silence right after the model loads, so a missing library stops the queue once, with the reason at the bottom of the window. Before, the first recording failed with "cublas64_12.dll is not found" and the next attempt hung inside CTranslate2 for good; now the card is left alone until the program is restarted.
+- Devices the chosen model cannot use are no longer listed. A list with a single choice (device, language) is plain text.
+- "Стоп" also works while the audio is being extracted and while speech is being searched for; before, it waited for both. It no longer lights up "Остановить после текущей": the button and the recording say "Останавливаю…".
+- Closing the window hides it at once, and the program always exits, also when recognition is stuck inside a library (up to 20 s in the background to keep the place).
+- A recording in work names its stage once, with the step number and details under the bar; nothing runs out of the card. The stage "Текст" is now "Распознавание".
+- The dashed badge of the chosen model appears only while the queue is running.
+- Questions are asked in the program's own dialog instead of the browser's one titled "127.0.0.1". Deleting a model asks only "Удалить <model>?".
+- The recorder says beforehand that the voice models are missing when "Спикеры" is on; before, this came up only in the queue after the recording.
 - A draft `sayso.exe` (`sayso.spec`, `build_exe.bat`): one folder, `dist\sayso`, with everything but the models, which the program downloads itself; no Python or ffmpeg needed on the machine. ffmpeg and ffprobe are copied next to it from `ffmpeg\` or from PATH. `sayso.exe.config` next to it lets .NET load the window's libraries from a downloaded archive, which Windows marks as coming from the internet; without it the program did not open. No icon, installer or signature yet.
 - Corrections belong to the model whose transcript they were opened on. "Правки" names that model; with several transcripts it shows a list to choose from, and each opens in a tab of its own. Before, an open tab followed the model chosen for the queue: after switching it, drafts went to the other model's folder and applying failed. Transcripts of other models can be corrected without switching the queue back.
 - A recording already recognised by some model but not by the one chosen now shows that model as a dashed badge next to the ticked ones, instead of "В очереди".

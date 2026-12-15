@@ -90,7 +90,7 @@ class Fake:
     def __init__(self, segs, hook=None):
         self.segs, self.hook, self.calls = segs, hook, []
 
-    def transcribe(self, wav, lang, words, spans=None, first=0, ready=None):
+    def transcribe(self, wav, lang, words, spans=None, first=0, ready=None, tick=None):
         """One chunk per segment; hook(i) runs while chunk i is being recognised."""
         self.calls.append((spans, first))
         spans = spans or [(s.start, s.end) for s in self.segs]
@@ -125,7 +125,7 @@ SEGS = [Segment(0, 5, "Раз.", [Word(0, 5, " Раз.")]), Segment(5, 6, "", []
 
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None: None)
+    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None, cancel=None: None)
     rec = tmp_path / "встреча.m4a"
     rec.write_bytes(b"")
     progs = []
@@ -376,7 +376,7 @@ def test_two_source_recording_gives_tracks_to_roles_and_feeds_users_voice(setup,
     make, job, progs, tmp = setup
     monkeypatch.setattr(pipeline.audio, "tracks", lambda p: {"mix": 0, "mic": 1, "sys": 2})
     pulled = []
-    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None: pulled.append((dst.name, track)))
+    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None, cancel=None: pulled.append((dst.name, track)))
     monkeypatch.setattr(pipeline.places, "me", lambda: "Миша")
     got, saved = {}, []
 
@@ -510,3 +510,25 @@ def test_names_from_live_reach_roles_and_named_voices_are_learned(setup, monkeyp
     job.restart = True  # «Заново»: без подсказок с хода
     make(speakers=True, force=True).run(job)
     assert got["hints"] == []
+
+
+def test_stop_while_preparing_audio_or_searching_speech(setup, monkeypatch):
+    make, job, progs, tmp = setup
+    stop = pipeline.Stop()
+    runner = make()
+
+    def searching(*a, tick=None, **kw):
+        tick(0.3)
+        stop.now()
+        tick(0.6)
+        raise AssertionError("поиск речи не остановился")
+    runner.model.transcribe = searching
+    assert runner.run(job, stop).stopped == pipeline.NOT_STARTED
+    assert ("update", 0, 1, "поиск речи 30%") in progs[-1].calls and not runner.done(job)
+
+    def pulling(src, dst, track=None, cancel=None):
+        assert cancel()
+        raise pipeline.audio.Cancelled
+    monkeypatch.setattr(pipeline.audio, "to_wav", pulling)
+    assert runner.run(job, stop).stopped == pipeline.NOT_STARTED
+    assert not res(tmp, results.TEXT).exists()

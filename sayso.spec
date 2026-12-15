@@ -4,7 +4,8 @@
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
 
 # модули моделей подключаются по имени (asr.backend_class) – сборщик их сам не видит
-MODELS = ["asr.whisper", "asr.gigaam", "asr.chunks", "asr.devices", "asr.download", "asr.ovruntime"]
+MODELS = ["asr.whisper", "asr.gigaam", "asr.chunks", "asr.devices", "asr.download", "asr.ovruntime",
+          "asr.cudalibs"]
 # OpenVINO программа скачивает сама, уже после сборки (asr/ovruntime.py): что он импортирует, должно быть внутри
 OPENVINO = ["packaging", "packaging.version", "functools", "importlib.util", "importlib.metadata", "importlib.resources",
             "inspect", "io", "logging", "pathlib", "traceback", "types", "typing", "warnings", "ctypes", "tempfile",

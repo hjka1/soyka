@@ -36,9 +36,10 @@ from results import AUTO, PARTIAL, SPEAKERS, SRT, TEXT, Result
 
 MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
 STAGE_AUDIO = "Подготовка аудио"
-STAGE_TEXT = "Текст"
+STAGE_TEXT = "Распознавание"
 NO_SPEECH = "Речи не найдено."  # .speakers.txt записи без речи: готово
 STOP_MARK = "[остановлено на "  # начало последней строки .txt, если распознавание прервали
+NOT_STARTED = "до начала распознавания"
 PARTIAL_VERSION = 1
 
 
@@ -117,7 +118,7 @@ class Stop:
 
 
 class Stopped(Exception):
-    """Остановлено во время ролей."""
+    """Остановлено во время ролей или поиска речи."""
 
 
 class _Watch:
@@ -406,13 +407,17 @@ class Runner:
             wav = Path(tmp) / "audio.wav"
             prog.stage(STAGE_AUDIO)
             tracks = audio.tracks(job.recording) if with_speakers else {}  # запись диктофона с двух источников
-            audio.to_wav(job.recording, wav, tracks.get("mix"))
             split = None
-            if tracks:
-                mic, sys_ = Path(tmp) / "mic.wav", Path(tmp) / "sys.wav"
-                audio.to_wav(job.recording, mic, tracks["mic"])
-                audio.to_wav(job.recording, sys_, tracks["sys"])
-                split = (mic, sys_, _me())
+            try:
+                audio.to_wav(job.recording, wav, tracks.get("mix"), cancel=lambda: stop.requested)
+                if tracks:
+                    mic, sys_ = Path(tmp) / "mic.wav", Path(tmp) / "sys.wav"
+                    audio.to_wav(job.recording, mic, tracks["mic"], cancel=lambda: stop.requested)
+                    audio.to_wav(job.recording, sys_, tracks["sys"], cancel=lambda: stop.requested)
+                    split = (mic, sys_, _me())
+            except audio.Cancelled:  # прежнее место остановки, если было, цело
+                out.stopped = NOT_STARTED
+                return out, None
             prog.stage(STAGE_TEXT)
             t_text = time.time()  # без извлечения звука: время самого распознавания
             text, interrupted = self._text(model, wav, job, res, prog, stop, out, state, had)
@@ -461,9 +466,17 @@ class Runner:
             total = _wav_seconds(wav)
             if total and _heard(draft, 0.0, total):
                 spans = [(0.0, total)]
+
+        def tick(frac: float) -> None:
+            if stop.wait():
+                raise Stopped
+            prog.update(0, 1, f"поиск речи {frac:.0%}")
+
         try:
-            tr = model.transcribe(wav, o.lang, words=with_speakers, spans=spans, first=text.next, ready=ready)
+            tr = model.transcribe(wav, o.lang, words=with_speakers, spans=spans, first=text.next, ready=ready, tick=tick)
             out.audio_sec = tr.duration
+            if spans is None:  # поиск речи позади: дальше – по времени записи
+                prog.update(0, tr.duration, f"{ts(0)} / {ts(tr.duration)}")
             if state:
                 out.resumed_from = text.pos
                 if text.next < len(tr.spans):
@@ -479,10 +492,13 @@ class Runner:
                     break
                 text.take(chunk)
                 prog.update(chunk.end, tr.duration, f"{ts(chunk.end)} / {ts(tr.duration)}")
+        except Stopped:
+            out.stopped = NOT_STARTED
+            return text, None
         except KeyboardInterrupt as e:
             interrupted = e
         if interrupted and tr is None:  # ещё до первого куска (чтение звука, поиск речи): сохранять нечего
-            out.stopped = "до начала распознавания"
+            out.stopped = NOT_STARTED
             return text, interrupted
         if broke or interrupted:
             where = f"на {ts(text.pos)} из {ts(tr.duration)}"

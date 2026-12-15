@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
@@ -32,11 +33,14 @@ def vad_model(models_dir: Path) -> Path:
         download(VAD_URL, path, VAD_SHA256,
                  mismatch="Если повторится, файл в релизе sherpa-onnx заменили: нужна новая версия sayso "
                           "(VAD_SHA256 в asr/chunks.py)")
+        status.clear()
     return path
 
 
-def speech_spans(samples: np.ndarray, model: Path) -> list[tuple[float, float]]:
-    """Где в записи речь: [(начало, конец)] в секундах. Куски длиннее 20 с VAD режет сам."""
+def speech_spans(samples: np.ndarray, model: Path, tick: Callable[[float], None] | None = None
+                 ) -> list[tuple[float, float]]:
+    """Где в записи речь: [(начало, конец)] в секундах. Куски длиннее 20 с VAD режет сам.
+    tick(доля) – примерно на каждую минуту записи; исключение из него прерывает поиск."""
     import sherpa_onnx
 
     cfg = sherpa_onnx.VadModelConfig()
@@ -55,7 +59,9 @@ def speech_spans(samples: np.ndarray, model: Path) -> list[tuple[float, float]]:
             spans.append((seg.start / SR, (seg.start + len(seg.samples)) / SR))
             vad.pop()
 
-    for i in range(0, len(samples), win):
+    for n, i in enumerate(range(0, len(samples), win)):
+        if tick and n % 2000 == 0:
+            tick(i / len(samples))
         vad.accept_waveform(samples[i:i + win])
         drain()
     vad.flush()

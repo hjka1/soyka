@@ -102,9 +102,15 @@ def test_nvidia_without_nvidia_smi_asks_the_library(monkeypatch):
     import sys
     import types
 
+    from asr import cudalibs
+
     monkeypatch.setattr(devices, "_nvidia", lambda: [])
     monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 1))
+    monkeypatch.setattr(cudalibs, "installed", lambda d: True)
     assert devices.nvidia_gpu("ctranslate2").ok
+    monkeypatch.setattr(cudalibs, "installed", lambda d: False)  # карта есть, её библиотеки нет: скачать
+    d = devices.nvidia_gpu("ctranslate2")
+    assert not d.ok and d.setup == "cublas" and "cuBLAS" in d.why
     monkeypatch.setitem(sys.modules, "ctranslate2", types.SimpleNamespace(get_cuda_device_count=lambda: 0))
     d = devices.nvidia_gpu("ctranslate2")
     assert not d.ok and "нет" in d.why

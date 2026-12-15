@@ -21,7 +21,7 @@ from test_pipeline import SEGS, Fake  # noqa: E402
 
 @pytest.fixture
 def env(tmp_path, monkeypatch):
-    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None: None)
+    monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None, cancel=None: None)
     monkeypatch.setattr(estimate.places, "runs", lambda: tmp_path / "runs.jsonl")
     recs = tmp_path / "rec"
     recs.mkdir()
@@ -426,3 +426,23 @@ def test_hold_keeps_the_queue_waiting_apart_from_the_users_pause(env):
     w.resume()
     w.wait(10)
     assert states(w) == [("a.m4a", "done")]
+
+
+def test_stop_is_not_stop_after_current(env):
+    """«Стоп» не зажигает «Остановить после текущей»; окно видит, что запись ещё останавливается."""
+    q, w, events, hooks, recs = env
+    q.add([recs / "a.m4a", recs / "b.mp4"])
+    seen = []
+
+    def hook(i):
+        w.stop_now()
+        snap = w.snapshot()
+        seen.append((snap["stopping"], snap["stop_after"]))
+    hooks["chunk"] = hook
+    w.start()
+    w.wait(10)
+    assert seen == [(True, False)] and not w.stopping and not w.snapshot()["stopping"]
+    hooks.clear()
+    w.start()
+    w.wait(10)
+    assert states(w) == [("a.m4a", "done"), ("b.mp4", "done")]

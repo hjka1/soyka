@@ -53,9 +53,9 @@
     </div>
     <div class="controls">
       <button class="primary" id="start">▶ Начать</button>
-      <button id="pause" disabled>⏸ Пауза</button>
-      <button id="after" disabled title="Текущая запись доделается, следующие не начнутся">Остановить после текущей</button>
-      <button id="stop" class="danger" disabled title="Сразу. Распознанное сохранится, запись продолжится с этого места">■ Стоп</button>
+      <button id="pause" disabled title="Замереть на месте и продолжить с него же. Модель остаётся в памяти, настройки менять нельзя">⏸ Пауза</button>
+      <button id="after" disabled title="Текущая запись распознается до конца, следующие не начнутся">Остановить после текущей</button>
+      <button id="stop" class="danger" disabled title="Остановить сейчас. Распознанное сохранится, «Начать» продолжит с этого места. Настройки можно менять">■ Стоп</button>
       <div class="now" id="now"></div>
       <div class="total" id="total"></div>
     </div>
@@ -65,17 +65,17 @@
     <h3>Для всей очереди</h3>
     <div class="field">
       <div>Модель распознавания</div>
-      <select id="model"><option>…</option></select>
+      <select id="model"><option>…</option></select><div class="one" id="modelOne" hidden></div>
       <div class="opt-note" id="modelNote"></div>
     </div>
     <div class="field">
       <div>Устройство</div>
-      <select id="device"><option>…</option></select>
+      <select id="device"><option>…</option></select><div class="one" id="deviceOne" hidden></div>
       <div class="opt-note" id="deviceNote"></div>
     </div>
     <div class="field">
-      <div>Язык транскрибации <span class="hint" tabindex="0" data-tip="tip-lang" aria-label="Справка">?</span></div>
-      <select id="lang"><option>…</option></select>
+      <div>Язык транскрибации <span class="hint" id="langHint" tabindex="0" data-tip="tip-lang" aria-label="Справка">?</span></div>
+      <select id="lang"><option>…</option></select><div class="one" id="langOne" hidden></div>
     </div>
     <div class="check-line"><label class="check"><input type="checkbox" id="roles"><span>Спикеры</span></label><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></div>
     <div class="tip-src" id="tip-lang" hidden><p>Выбор языка вручную ускоряет процесс транскрибации</p></div>
@@ -95,6 +95,7 @@
     <div class="rec-bar">
       <label class="switch" title="Можно включать и выключать во время записи"><input type="checkbox" id="liveOn"><i></i><span>Текст на ходу</span></label>
       <div class="check-line"><label class="check"><input type="checkbox" id="recSpeakers"><span>Спикеры</span></label><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></div>
+      <div class="opt-note" id="recNote"></div>
       <div class="opt-note" id="liveNote"></div>
     </div>
     <div class="rec-top">
@@ -133,6 +134,7 @@
         <p><b>GigaAM Multilingual</b> – ещё языки СНГ и Европы (казахский, узбекский, немецкий, французский и другие), вдвое медленнее.</p>
         <p><b>Whisper</b> – любые языки, лучше пишет английские названия и аббревиатуры, но в разы медленнее. Чем больше модель, тем она точнее и медленнее; большим лучше видеокарта NVIDIA.</p>
         <p id="ovHelp" hidden><b>OpenVINO</b> и его кэш нужны только GigaAM на встроенной видеокарте Intel: вдвое быстрее процессора, но на части драйверов ошибок в тексте больше. Whisper и текст на ходу его не используют; без него GigaAM работает на процессоре.</p>
+        <p id="cudaHelp" hidden><b>NVIDIA cuBLAS</b> нужна только Whisper на видеокарте NVIDIA: на ней он работает намного быстрее, чем на процессоре. GigaAM на видеокартах NVIDIA пока не работает.</p>
       </div>
       <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div id="defNote"></div></div>
       <div id="models-asr"></div>
@@ -206,6 +208,13 @@
     <div id="nsList"></div>
     <div class="opt-note warn" id="nsErr"></div>
     <div class="mbtns"><button id="nsLater">Позже</button><button class="primary" id="nsOk">Готово</button></div>
+  </div>
+</div>
+<div class="modal" id="askDlg" hidden>
+  <div class="mbox" role="alertdialog" aria-labelledby="askTitle">
+    <h2 id="askTitle"></h2>
+    <div class="mute small" id="askText"></div>
+    <div class="mbtns"><button id="askNo">Отмена</button><button class="primary" id="askYes"></button></div>
   </div>
 </div>
 <div class="modal" id="meDlg" hidden>

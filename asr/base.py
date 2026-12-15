@@ -113,7 +113,8 @@ class Backend:
 
     def transcribe(self, wav: Path, lang: str, words: bool, spans: list[tuple[float, float]] | None = None,
                    first: int = 0,
-                   ready: Callable[[list[tuple[float, float]], int], list[Segment] | None] | None = None
+                   ready: Callable[[list[tuple[float, float]], int], list[Segment] | None] | None = None,
+                   tick: Callable[[float], None] | None = None
                    ) -> Transcript:
         """wav 16 кГц моно -> куски по паузам (до 25 с, asr/chunks.py), распознанные по одному.
 
@@ -122,7 +123,8 @@ class Backend:
         Куски отдаются генератором, чтобы прогресс шёл по ходу распознавания.
         words=False разрешает не считать время слов, если без него быстрее.
         ready(границы всех кусков, номер куска) – уже готовые фразы куска (время – от начала записи)
-        или None: тогда кусок распознаётся (текст на ходу прослушал не всё)."""
+        или None: тогда кусок распознаётся (текст на ходу прослушал не всё).
+        tick(доля) – ход поиска речи, до первого куска (на час записи – около 1,5 мин)."""
         import soundfile as sf
 
         from . import chunks
@@ -133,7 +135,8 @@ class Backend:
             raise ValueError(f"Ожидается 16 кГц, а в {wav} {sr} Гц")
         total = len(samples) / sr
         if spans is None:
-            spans = chunks.group(chunks.speech_spans(samples, chunks.vad_model(self.models_dir or default_models())), total)
+            vad = chunks.vad_model(self.models_dir or default_models())
+            spans = chunks.group(chunks.speech_spans(samples, vad, tick), total)
         self.start(lang)
 
         def run() -> Iterator[Chunk]:

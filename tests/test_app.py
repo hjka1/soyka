@@ -115,7 +115,7 @@ def test_default_model_goes_to_settings_and_idle_queue(api, monkeypatch):
     assert saved["default_model"] == "gigaam-v4-ctc" and a._queue.opts.asr == "whisper"  # очередь идёт – не трогать
 
 
-def test_devices_named_by_kind_and_unavailable_ones_just_grey():
+def test_devices_named_by_kind_and_reason_is_not_shown():
     from asr.devices import Device
     titles = {"cpu": "Процессор", "intel": "Встроенная видеокарта Intel", "cuda": "Дискретная видеокарта"}
     d = modelstore._device(Device("cuda", "Видеокарта NVIDIA (CUDA)", False, "видеокарты NVIDIA нет"), titles)
@@ -310,6 +310,24 @@ def test_choose_model_fits_device_and_language(api):
     assert a.choose_model("whisper-tiny") == "Нет такой модели"  # только командной строкой
 
 
+def test_whisper_on_nvidia_needs_cublas_from_settings(api, monkeypatch):
+    a, tmp = api
+    from asr import cudalibs, devices
+
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    monkeypatch.setattr(cudalibs, "in_system", lambda: False)
+    monkeypatch.setattr(devices, "_windows_adapters", lambda: ["NVIDIA GeForce RTX 4070"])
+    monkeypatch.setattr(devices, "_nvidia", lambda: [])
+    a._queue.set_options(asr="whisper", model="small", device="cuda", speakers=False)
+    assert [(x["key"], x["field"]) for x in a.snapshot()["missing"]] == [("whisper-small", "model"), ("cublas", "device")]
+    assert "cuBLAS" in a.start() and not a._worker.busy
+    row = next(r for r in a.models()["rows"] if r["key"] == "cublas")
+    assert not row["downloaded"] and not row["present"] and row["mb"] == cudalibs.MB
+    monkeypatch.setattr(devices, "_windows_adapters", lambda: ["Intel(R) Iris(R) Xe Graphics"])
+    assert "cublas" not in [r["key"] for r in a.models()["rows"]]
+
+
+
 def test_openvino_row_only_with_intel_graphics(api, monkeypatch):
     a, tmp = api
     from asr import devices
@@ -475,7 +493,7 @@ def test_failed_apply_brings_the_draft_back(tmp_path, monkeypatch):
     b = res(tmp_path)
     r = review(host, b)
     r._apply = app.Review._apply.__get__(r)
-    monkeypatch.setattr(app.threading, "Thread", lambda target, args: type("T", (), {"start": lambda self: target(*args)})())
+    monkeypatch.setattr(app.threading, "Thread", lambda target, args, name: type("T", (), {"start": lambda self: target(*args)})())
     edited = {"title": b.base, "speakers": [{"name": "Аня"}], "turns": [], "edits": 3}
     assert r.save_review(app.json.dumps(edited, ensure_ascii=False))["ok"]
     draft = app.json.loads(b.path(results.DRAFT).read_text(encoding="utf-8"))
@@ -666,3 +684,14 @@ def test_download_blocks_start_and_openvino_rechecks_devices(api, monkeypatch):
         app.time.sleep(0.05)
     assert [e["type"] for e in events] == ["models", "devices"] and events[0]["text"] == ""
     assert a._models.downloading == "" and a._models._info is None  # видеокарта Intel – проверить заново
+
+
+def test_closing_hides_the_window_while_the_place_is_saved(api, monkeypatch):
+    a, tmp = api
+    did = []
+    a._window = type("W", (), {"hide": lambda self: did.append("hide")})()
+    a._dict = type("D", (), {"close": lambda self: did.append("rec")})()
+    monkeypatch.setattr(jobqueue.Worker, "busy", property(lambda self: True))
+    monkeypatch.setattr(a._worker, "wait", lambda t: did.append(a._worker.stopping))
+    a._on_closing()
+    assert did == ["rec", "hide", True] and a._window is None

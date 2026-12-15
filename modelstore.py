@@ -21,8 +21,8 @@ from jobqueue import Worker
 
 
 def _device(d, titles: dict[str, str]) -> dict:
-    """Устройство для списка в окне: недоступное – просто серым, без объяснений; setup – что скачать,
-    чтобы заработало (видеокарта Intel без OpenVINO: выбрать можно, окно отправит в настройки)."""
+    """Устройство для списка в окне: недоступное окно не показывает; setup – что скачать, чтобы заработало
+    (видеокарта Intel без OpenVINO, NVIDIA без cuBLAS: выбрать можно, окно отправит в настройки)."""
     return {"key": d.key, "title": titles.get(d.key, d.title), "ok": d.ok, "note": d.note if d.ok else "",
             "setup": d.setup}
 
@@ -65,12 +65,12 @@ class ModelStore:
         return [d["key"] for d in m["devices"] if d["ok"] or d["setup"]] if m else None
 
     def _forget_devices(self) -> None:
-        """OpenVINO скачан или удалён: видеокарта Intel стала доступна или нет – проверить заново."""
+        """OpenVINO или cuBLAS скачаны или удалены: видеокарта стала доступна или нет – проверить заново."""
         with self._info_lock:
             self._info = None
 
     def rows(self) -> dict:
-        """Модели для настроек: скачана ли, размер; OpenVINO – только при видеокарте Intel."""
+        """Модели для настроек: скачана ли, размер; OpenVINO – только при видеокарте Intel, cuBLAS – при NVIDIA."""
         try:
             d = places.models()
         except SaysoError as e:
@@ -78,7 +78,8 @@ class ModelStore:
         from asr import devices
 
         intel = any("intel" in a.lower() for a in devices._windows_adapters())  # без неё OpenVINO не нужен
-        return {"rows": catalog.rows(d, intel=intel), "downloading": self.downloading}
+        nvidia = bool(devices._nvidia()) or any("nvidia" in a.lower() for a in devices._windows_adapters())
+        return {"rows": catalog.rows(d, intel=intel, nvidia=nvidia), "downloading": self.downloading}
 
     def missing(self, with_speakers: bool | None = None) -> list[dict]:
         """Что надо скачать для очереди: модели разметки – если спикеры нужны хоть одной ждущей записи."""
@@ -126,11 +127,11 @@ class ModelStore:
         except (Exception, SystemExit) as e:  # noqa: BLE001 – обрыв связи, место; sys.exit чужой библиотеки
             text = f"Не скачалось: {e}"
         finally:
-            if key == catalog.OPENVINO:
+            if catalog.runtime(key):
                 self._forget_devices()  # до конца скачивания: «Начать» и выбор модели – уже по новым
             self.downloading = ""
         self.emit({"type": "models", "text": text})
-        if key == catalog.OPENVINO:
+        if catalog.runtime(key):
             self.emit({"type": "devices"})
 
     def delete(self, key: str) -> dict:
@@ -146,9 +147,9 @@ class ModelStore:
                 later = catalog.delete(key, places.models())
             except (OSError, ValueError, KeyError, RuntimeError, SaysoError) as e:
                 return {"error": f"Не удалилась: {e}"}
-            if key == catalog.OPENVINO and not later:
+            if catalog.runtime(key) and not later:
                 self._forget_devices()
-        if key == catalog.OPENVINO and not later:
+        if catalog.runtime(key) and not later:
             self.emit({"type": "devices"})
         return {**self.rows(), "message": later or ""}
 

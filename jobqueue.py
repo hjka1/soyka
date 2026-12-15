@@ -315,7 +315,7 @@ class _Events:
     def update(self, done: float, total: float, what: str = "") -> int:
         self.file.update(done, total, what)
         now = time.monotonic()
-        if now - self._t >= UPDATE_EVERY or done >= total:
+        if now - self._t >= UPDATE_EVERY or done >= total or not done:  # 0 – поиск речи и его конец, редко
             self._t = now
             self.emit({"type": "progress", "id": self.id, "frac": done / total if total else 0.0, "what": what})
         return 0
@@ -386,6 +386,7 @@ class Worker:
         self.make_runner = make_runner or (lambda opts: Runner(opts))
         self.running: str | None = None  # id записи в работе
         self.stop_after = False
+        self._stopping = False  # нажали «Стоп»: ждём, пока запись в работе остановится
         self._paused = False  # «Пауза» пользователя: держится и на следующую запись
         self._held = False  # очередь держит диктофон (текст на ходу): своя пауза, «Продолжить» её не снимает
         self._lock = threading.Lock()  # running и отложенное имя: окно и поток меняют их одновременно
@@ -407,6 +408,10 @@ class Worker:
         return (self._paused or self._held) and self.busy
 
     @property
+    def stopping(self) -> bool:
+        return self._stopping and self.busy
+
+    @property
     def held(self) -> bool:
         return self._held
 
@@ -414,7 +419,7 @@ class Worker:
     def start(self) -> bool:
         if self.busy:
             return False
-        self.stop_after, self._paused = False, False
+        self.stop_after = self._stopping = self._paused = False
         self._thread = threading.Thread(target=self._loop, name="sayso-queue", daemon=True)
         self._thread.start()
         return True
@@ -450,9 +455,10 @@ class Worker:
 
     def stop_now(self) -> None:
         """«Стоп»: текущая запись останавливается и сохраняет место, очередь дальше не идёт."""
-        self.stop_after = True
-        if self._stop:
-            self._stop.now()
+        with self._lock:  # поток не возьмёт следующую запись между флагом и остановкой
+            self._stopping = True
+            if self._stop:
+                self._stop.now()
 
     def set_stop_after(self, on: bool) -> None:
         self.stop_after = on
@@ -595,7 +601,7 @@ class Worker:
                                "uses_speakers": i.uses_speakers(self.queue.opts), "people_block": str(e), "lost": []}
                               for i in list(self.queue.items)], "needs_speakers": self.queue.opts.speakers,
                     "eta_total": 0, "running": self.running, "busy": self.busy, "paused": self.paused,
-                    "user_paused": self._paused and self.busy, "stop_after": self.stop_after}
+                    "user_paused": self._paused and self.busy, "stop_after": self.stop_after, "stopping": self.stopping}
         runs = estimate.load_runs()
         o = self.queue.opts
         with self.queue.lock:
@@ -620,7 +626,7 @@ class Worker:
         return {"options": {k: getattr(o, k) for k in OPTION_KEYS}, "items": out, "eta_total": round(total),
                 "needs_speakers": needs_speakers(states, o),
                 "running": self.running, "busy": self.busy, "paused": self.paused,
-                "user_paused": self._paused and self.busy, "stop_after": self.stop_after}
+                "user_paused": self._paused and self.busy, "stop_after": self.stop_after, "stopping": self.stopping}
 
     # ---------------------------------------------------------------- поток
     def _next(self, runner: Runner) -> Item | None:
@@ -653,11 +659,13 @@ class Worker:
                 self.emit({"type": "idle"})
                 return
             self.emit({"type": "loaded"})
-        while not self.stop_after:
+        while not (self.stop_after or self._stopping):
             item = self._next(runner)
             if item is None:
                 break
             with self._lock:
+                if self._stopping:
+                    break
                 self._stop = Stop()
                 if self._paused or self._held:
                     self._stop.pause()

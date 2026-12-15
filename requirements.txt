@@ -1,4 +1,5 @@
 faster-whisper>=1.2
+ctranslate2>=4.9.1
 sherpa-onnx>=2.0
 soundfile>=0.13
 numpy>=2.0

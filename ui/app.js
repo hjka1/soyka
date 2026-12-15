@@ -8,6 +8,7 @@ const LANG_NAMES = {auto: "Автоматически", ru: "Русский", en
 
 let api = null, info = null, snap = null, voices = [];
 let live = {};             // id -> {stages, index, frac, what}: прогресс записи в работе
+let fatalText = "";       // почему очередь не пошла (модель не загрузилась): висит внизу до следующего «Начать»
 let statusText = "";      // последнее сообщение status.py: скачивание, загрузка модели
 let renameErr = {};        // id -> {msg, busy, name}: ошибка переименования, пока её не закрыли
 let editing = null, dragId = null, dragPerson = null, shownSettingsError = "", defaultKey = "";
@@ -17,6 +18,21 @@ const hms = s => { s = Math.max(0, Math.round(s || 0)); return [s / 3600 | 0, (s
 const ms = s => { s = Math.max(0, Math.round(s || 0)); return s >= 3600 ? hms(s) : `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; };
 function plural(n, a, b, c) { n = Math.abs(n) % 100; if (n > 10 && n < 20) return c; n %= 10; return n === 1 ? a : n >= 2 && n <= 4 ? b : c; }
 function toast(msg) { if (!msg) return; const t = $("toast"); t.textContent = msg; t.classList.add("on"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.remove("on"), 3500); }
+// вопрос с двумя кнопками своим окном: системный confirm() показывает заголовком адрес страницы (127.0.0.1)
+let askDone = null;
+function ask(title, yes, text = "") {   // -> Promise: согласились ли
+  if (askDone) askDone(false);
+  $("askTitle").textContent = title; $("askText").textContent = text; $("askText").hidden = !text;
+  $("askYes").textContent = yes; $("askDlg").hidden = false; $("askYes").focus();
+  return new Promise(resolve => { askDone = ok => { askDone = null; $("askDlg").hidden = true; resolve(ok); }; });
+}
+$("askYes").onclick = () => askDone && askDone(true);
+$("askNo").onclick = () => askDone && askDone(false);
+document.addEventListener("keydown", e => {   // Escape – отмена; остальные клавиши под вопросом ничего не делают
+  if (!askDone) return;
+  e.stopPropagation();
+  if (e.key === "Escape") { e.preventDefault(); askDone(false); }
+}, true);
 const split = n => { const i = n.lastIndexOf("."); return i > 0 ? [n.slice(0, i), n.slice(i)] : [n, ""]; };
 
 // ---------------------------------------------------------------- события из Python
@@ -29,17 +45,17 @@ window.sayso = {
       case "stage": if (live[id]) Object.assign(live[id], {index: e.index, frac: 0, what: ""}); renderRunning(); break;
       case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
       case "status": statusText = e.text; renderStatus(); break;
-      case "loading": statusText = "Загрузка модели…"; renderStatus(); refresh(); break;
+      case "loading": fatalText = ""; statusText = "Загрузка модели…"; renderStatus(); refresh(); break;
       case "loaded": statusText = ""; renderStatus(); break;
       case "done": delete live[id]; refresh(); loadPeople(); break;   // распознавание могло пополнить голоса
       case "skipped": delete live[id]; refresh(); break;
       case "stopped": delete live[id]; toast("Остановлено " + e.text); refresh(); break;
       case "error": delete live[id]; toast("Ошибка: " + e.text); refresh(); break;
-      case "fatal": statusText = ""; renderStatus(); toast(e.text); refresh(); break;
+      case "fatal": statusText = ""; fatalText = e.text; renderStatus(); refresh(); break;
       case "rename_error": toast(e.text); refresh(); break;
       case "queue": toast(e.message); refresh(); break;
       case "people": loadPeople(); break;
-      case "devices": api.info().then(i => { info = i; fill($("device"), ""); renderOptions(); }); break;
+      case "devices": api.info().then(i => { info = i; renderOptions(); }); break;
       case "models": downloading = ""; statusText = ""; renderStatus(); toast(e.text); loadModels(); refresh(); break;
       case "applied": recFinal = ""; refresh(); break;   // правки применены: готовый текст – заново
       case "live": liveEvent(e); break;
@@ -156,12 +172,14 @@ function itemEl(it) {
 }
 
 const modelTitle = t => ((info && info.models.find(m => m.key === t)) || {}).title || t;
-// распознана другими моделями, а выбранной сейчас – ещё нет: вместо «В очереди» – плашка этой модели пунктиром
+// распознана другими моделями, а выбранной сейчас – ещё нет: «В очереди» не пишем
 function awaitsModel(it) { const r = it.recognized || []; return it.state === "queued" && r.length > 0 && !r.includes(snap.model_key); }
+// плашка выбранной модели пунктиром – только пока очередь идёт: записи в работе и ждущим повторного распознавания
+function nextModel(it) { return snap.busy && (awaitsModel(it) || (it.state === "running" && !(it.recognized || []).includes(snap.model_key))); }
 function recognizedChips(it) {   // на каких моделях запись уже распознана: плашки справа от состояния
   return (it.recognized || []).map(t =>
     `<span class="badge b-model" title="Уже распознана этой моделью">✓ ${esc(modelTitle(t))}</span>`).join("")
-    + (awaitsModel(it) ? `<span class="badge b-next" title="Этой моделью ещё не распознана: ${snap.busy ? "ждёт своей очереди" : "нажмите «Начать»"}">${esc(modelTitle(snap.model_key))}</span>` : "");
+    + (nextModel(it) ? `<span class="badge b-next" title="${it.state === "running" ? "Распознаётся этой моделью" : "Ждёт распознавания этой моделью"}">${esc(modelTitle(snap.model_key))}</span>` : "");
 }
 function statusHtml(it) {
   const s = it.state, chips = recognizedChips(it);
@@ -181,15 +199,17 @@ function statusHtml(it) {
   return line(awaitsModel(it) ? "" : `<span class="badge b-queued" title="${esc(it.note || "")}">В очереди</span>`) + eta;
 }
 
+// этап назван один раз – в плашке; под полоской – который он по счёту и где сейчас («фрагменты 5 / 60»)
 function runningHtml(it) {
-  const l = live[it.id];
-  if (!l || !l.stages.length) return `<span class="badge b-running">${snap.paused ? "Пауза" : "Запуск…"}</span>`;
-  const name = l.stages[l.index] || "";
-  const overall = (l.index + Math.min(l.frac, 1)) / l.stages.length;
-  const stg = l.stages.map((x, i) => `<span class="stg ${i === l.index ? "cur" : i < l.index ? "done" : ""}">${esc(x)}</span>`).join("");
-  const what = l.what || (l.frac ? `${Math.round(l.frac * 100)}%` : "");
-  return `<span class="badge b-running">${snap.paused ? "Пауза – " : ""}${esc(name)}${what ? ": " + esc(what) : ""}</span>`
-    + `<div class="bar"><i style="width:${overall * 100}%"></i></div><div class="stages">${stg}</div>`;
+  const l = live[it.id], chips = `<div class="badges"><div class="chips">${recognizedChips(it)}</div></div>`;
+  const badge = (text, cls = "b-running") => `<span class="badge stage ${cls}" title="${esc(text)}">${esc(text)}</span>`;
+  const name = l && l.stages[l.index] || "", known = !!name;
+  const head = snap.stopping ? badge("Останавливаю…", "b-paused") : snap.paused ? badge(known ? `Пауза – ${name}` : "Пауза", "b-paused")
+    : badge(known ? name + (l.frac ? ` ${Math.round(Math.min(l.frac, 1) * 100)}%` : "") : "Запуск…");
+  if (!known) return head + chips;
+  const step = `Этап ${l.index + 1} из ${l.stages.length}${l.what ? " · " + l.what : ""}`;
+  return head + `<div class="bar"><i style="width:${(l.index + Math.min(l.frac, 1)) / l.stages.length * 100}%"></i></div>`
+    + `<div class="sub step" title="${esc(l.stages.join(" → "))}">${esc(step)}</div>` + chips;
 }
 
 function renderRunning() {   // только ячейка записи в работе: события прогресса идут часто
@@ -489,7 +509,7 @@ function renderPool() {
 
 // ---------------------------------------------------------------- кнопки внизу
 function firstTodo() { return snap.items.find(x => TODO.has(x.state)); }
-$("start").onclick = async () => { toast(await api.start()); refresh(); };
+$("start").onclick = async () => { fatalText = ""; toast(await api.start()); refresh(); };
 // «Пауза» – своя пользователя: и пока очередь держит текст на ходу, её можно поставить (останется после него)
 $("pause").onclick = async () => { snap.user_paused ? toast(await api.resume()) : await api.pause(); refresh(); };
 $("after").onclick = async () => { await api.stop_after(!snap.stop_after); refresh(); };
@@ -499,18 +519,21 @@ function renderControls() {
   const busy = snap.busy, todo = firstTodo();
   $("start").disabled = busy || !todo;
   $("start").textContent = todo && todo.state === "paused" ? "▶ Продолжить очередь" : "▶ Начать";
-  $("pause").disabled = $("after").disabled = $("stop").disabled = !busy;
+  $("pause").disabled = $("after").disabled = $("stop").disabled = !busy || snap.stopping;
+  $("stop").textContent = snap.stopping ? "Останавливаю…" : "■ Стоп";
   $("pause").textContent = snap.user_paused ? "▶ Продолжить" : "⏸ Пауза";
   $("after").classList.toggle("after-on", !!snap.stop_after);
   renderNow();
 }
 function renderNow() {
   const now = $("now"), it = snap && snap.items.find(x => x.id === snap.running);
-  if (it) {
-    const l = live[it.id], stage = l && l.stages[l.index];
-    now.innerHTML = `<b>${esc(it.name)}</b> – ${snap.paused ? "на паузе" : esc((stage || "запуск").toLowerCase())}` +
-      (snap.stop_after ? " · очередь остановится после неё" : "");
-  } else now.textContent = snap && snap.busy ? statusText || "Подготовка…" : "";
+  const bad = !!fatalText && !(snap && snap.busy);
+  now.classList.toggle("bad", bad); now.title = bad ? fatalText : "";
+  // этап здесь не повторяется: он на самой записи, а скачивание и загрузка модели – справа вверху
+  if (bad) now.textContent = fatalText;
+  else if (it) now.innerHTML = `<b>${esc(it.name)}</b>` + (snap.stopping ? " – закончу начатый кусок и сохраню место"
+      : (snap.paused ? " – на паузе" : "") + (snap.stop_after ? " · очередь остановится после неё" : ""));
+  else now.textContent = snap && snap.busy ? (snap.stopping ? "Останавливаю…" : "Готовлю модель…") : "";
 }
 function renderStatus() {
   $("status").textContent = statusText; $("status").title = statusText; renderNow();
@@ -545,25 +568,31 @@ function renderOptions() {
   setNote($("optsNote"), busy ? "Меняются, когда очередь стоит" : roles ? needHtml(roles) : "", !busy && !!roles);
   if (!info) { $("model").disabled = $("device").disabled = $("lang").disabled = true; $("modelNote").innerHTML = `<span class="loading">Проверяю устройства…</span>`; $("modelNote")._html = null; return; }
   const m = curModel();
-  fill($("model"), info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join(""));
-  $("model").value = m.key; $("model").disabled = busy;
+  choice("model", info.models.map(x => [x.key, x.title]), m.key, busy);
   const nm = need("model");
   setNote($("modelNote"), nm ? needHtml(nm) : "", !!nm);
   const threads = o.threads || info.cpu_threads;   // «Потоков процессора» в настройках; 0 – авто
-  fill($("device"), m.devices.map(d => `<option value="${d.key}" ${d.ok || d.setup ? "" : "disabled"}>${esc(d.title)}${
-    d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : ""}</option>`).join(""));
-  $("device").value = o.device; $("device").disabled = busy;
-  const dev = m.devices.find(d => d.key === o.device), nd = need("device");   // видеокарта Intel без OpenVINO
+  // недоступных в списке нет; выбранное раньше и пропавшее (вынули видеокарту) остаётся, чтобы было видно, что выбрано
+  choice("device", m.devices.filter(d => d.ok || d.setup || d.key === o.device).map(d => [d.key, d.title
+    + (d.key === "cpu" ? ` – ${threads} ${plural(threads, "поток", "потока", "потоков")}` : d.ok || d.setup ? "" : " – недоступна")]), o.device, busy);
+  const dev = m.devices.find(d => d.key === o.device), nd = need("device");   // видеокарта Intel без OpenVINO, NVIDIA без cuBLAS
   setNote($("deviceNote"), nd ? needHtml(nd) : esc(dev && dev.note ? dev.note : ""), !!(nd || (dev && dev.note)));
   const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
-  fill($("lang"), langs.map(c => `<option value="${c}">${esc(LANG_NAMES[c] || c)}</option>`).join(""));
-  $("lang").value = langs.includes(o.lang) ? o.lang : langs[0];   // GigaAM v4: только «Автоматически»
-  $("lang").disabled = busy;
+  choice("lang", langs.map(c => [c, LANG_NAMES[c] || c]), langs.includes(o.lang) ? o.lang : langs[0], busy);   // GigaAM v4: только «Автоматически»
+  $("langHint").hidden = langs.length < 2;   // «выбор вручную ускоряет» – когда есть из чего выбирать
 }
 async function goSettings(rowId) {   // в настройки, к строке модели, которую надо скачать
   document.querySelector("nav button[data-tab=t-settings]").click();
   await loadModels();   // строки моделей приходят не сразу
   const r = $(rowId); if (r) r.scrollIntoView({block: "center"});
+}
+// список из одного варианта – не список: показывается просто текстом
+function choice(id, opts, value, disabled) {   // opts: [[значение, название]]
+  const sel = $(id), one = $(id + "One");
+  fill(sel, opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""));
+  sel.value = value; sel.disabled = disabled;
+  sel.hidden = opts.length < 2; one.hidden = !sel.hidden;
+  one.textContent = opts.length ? opts[0][1] : "";
 }
 // варианты списка – только если они другие: перестройка сбивает набор названия с клавиатуры и фокус
 function fill(sel, html) { if (sel._html !== html) { sel.innerHTML = html; sel._html = html; } }
@@ -634,7 +663,14 @@ async function showRecFinal(id) {   // распознана или поправ�
   renderLiveMode();
 }
 $("recSpeakers").checked = localStorage.getItem("sayso-rec-speakers") !== "0";
-$("recSpeakers").onchange = () => localStorage.setItem("sayso-rec-speakers", $("recSpeakers").checked ? "1" : "0");
+$("recSpeakers").onchange = () => { localStorage.setItem("sayso-rec-speakers", $("recSpeakers").checked ? "1" : "0"); renderRecNote(); };
+// «Спикеры» после записи считает очередь: моделей разметки нет – сказать до записи, а не после «Стоп».
+// Самому тексту на ходу они не обязательны: без них он подписан по источнику, а не по голосам
+function renderRecNote() {
+  const r = modelRows.find(x => x.key === "roles"), no = !!r && !r.downloaded && r.key !== downloading && $("recSpeakers").checked;
+  setNote($("recNote"), no ? needHtml({key: "roles", what: "модели разметки голоса"}) : "", no);
+}
+$("recNote").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) goSettings(b.dataset.go); });
 function renderRecJob() {
   const el = $("recJob"), it = recJob && snap ? snap.items.find(x => x.id === recJob) : null;
   let html = "";
@@ -887,12 +923,14 @@ async function getModel(key) {
 function renderModels() {
   for (const g of ["asr", "roles"]) $("models-" + g).innerHTML = modelRows.filter(r => r.group === g).map(modelRow).join("");
   $("ovHelp").hidden = !modelRows.some(r => r.key === "openvino");
+  $("cudaHelp").hidden = !modelRows.some(r => r.key === "cublas");
+  renderRecNote();
   $("models-asr").querySelectorAll("[data-get]").forEach(b => b.onclick = () => getModel(b.dataset.get));
   $("models-roles").querySelectorAll("[data-get]").forEach(b => b.onclick = () => getModel(b.dataset.get));
   renderDefNote();
   $("t-settings").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
     const r = modelRows.find(x => x.key === b.dataset.del);
-    if (!confirm(`Удалить «${r.title}» (${sizeText(r.mb)})? ${r.cache ? "При следующем запуске на видеокарте они подготовятся заново." : "Понадобится – скачается снова."}`)) return;
+    if (!await ask(`Удалить ${r.title}?`, "Удалить")) return;
     const s = await api.delete_model(r.key);
     if (s.error) toast(s.error); else { modelRows = s.rows; renderModels(); refresh(); if (s.message) toast(s.message); }
   });
@@ -964,8 +1002,8 @@ function renderVoices() {
   }
   $("voices").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
     const name = b.dataset.v;
-    if (!confirm(b.dataset.me ? `Удалить образцы вашего голоса? Имя останется, голос запишется заново.`
-      : `Удалить голос «${name}»? Его уберёт и из записей в очереди.`)) return;
+    if (!await (b.dataset.me ? ask("Удалить образцы вашего голоса?", "Удалить", "Имя останется, голос запишется заново")
+      : ask(`Удалить голос «${name}»?`, "Удалить", "Он уберётся и из записей в очереди"))) return;
     voices = await api.delete_voice(name);
     renderPool(); renderVoices(); refresh();
   });
@@ -989,7 +1027,7 @@ async function renDo(files, sure = false) {
   renderVoices();
   const r = await api.rename_person(old, name, files, sure);
   if (r.confirm) {
-    if (confirm(r.confirm)) return renDo(files, true);
+    if (await ask(r.confirm, "Да, мой")) return renDo(files, true);
     return renBack("Выберите другое имя");
   }
   if (r.error && !r.people) return renBack(r.error);
@@ -1009,7 +1047,7 @@ function askMe(first, name = "") {   // first – первый запуск: «�
 }
 async function saveMe(name, sure = false) {
   const r = await api.set_me(name, sure);
-  if (r.confirm) { if (confirm(r.confirm)) saveMe(name, true); else $("meErr").textContent = "Выберите другое имя"; return; }
+  if (r.confirm) { if (await ask(r.confirm, "Да, мой")) saveMe(name, true); else $("meErr").textContent = "Выберите другое имя"; return; }
   if (r.error) { $("meErr").textContent = r.error; return; }
   $("meDlg").hidden = true; voices = r.people; renderPool(); renderVoices(); refresh();
 }
@@ -1184,7 +1222,7 @@ document.addEventListener("keydown", e => {   // Ctrl+S во вкладке пр
 });
 $("rvFind").onclick = () => { if (rv) rv.ed.find("replace"); };
 $("rvFlag").onclick = () => { if (rv) rv.ed.nextFlag(); };
-$("rvReset").onclick = () => { if (rv && confirm("Убрать все правки и вернуть расшифровку как была?")) rv.ed.reset(); };
+$("rvReset").onclick = async () => { const x = rv; if (x && await ask("Сбросить все правки?", "Сбросить", "Расшифровка станет такой, как была до них") && rvs.get(x.id) === x) x.ed.reset(); };
 
 // голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
 let nsId = "";   // чья вкладка правок спрашивает

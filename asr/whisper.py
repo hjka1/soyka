@@ -12,7 +12,7 @@ from pathlib import Path
 
 import status
 from errors import SaysoError
-from .base import THREADS, Backend, Segment, Word
+from .base import THREADS, Backend, Segment, Word, default_models
 
 
 def convert(seg) -> Segment:
@@ -23,6 +23,23 @@ def convert(seg) -> Segment:
 
 SIZE = "medium"  # размер по умолчанию
 FILES = ["config.json", "preprocessor_config.json", "model.bin", "tokenizer.json", "vocabulary.*"]  # как у faster_whisper.download_model
+
+
+CUDA_TYPES = ("int8_float16", "float16", "int8_float32", "float32")  # на NVIDIA: первый, который карта умеет
+
+
+def cuda_type() -> str:
+    """Точность вычислений на NVIDIA. На RTX 50 (Blackwell) CTranslate2 int8 не даёт – там float16."""
+    import ctranslate2
+
+    have = ctranslate2.get_supported_compute_types("cuda")
+    return next((t for t in CUDA_TYPES if t in have), "default")
+
+
+# NVIDIA не завелась из-за библиотеки: (что сказать, модель). Второе обращение к CTranslate2 после такой
+# ошибки повисает навсегда внутри самой библиотеки, и прервать его нечем. Поэтому до перезапуска программы
+# видеокарту больше не трогаем, а модель держим: её выгрузка тоже обращается к карте.
+_broken: tuple[str, object] | None = None
 
 
 class WhisperBackend(Backend):
@@ -76,10 +93,38 @@ class WhisperBackend(Backend):
 
         if models_dir and self.model in _MODELS and not self.downloaded(models_dir, self.model):
             self.fetch_files(models_dir, self.model)  # сам faster-whisper качает молча, без процентов
+        if device == "cuda" and _broken:
+            raise SaysoError(_broken[0])
         status.say(f"Загрузка модели {self.model}...")
-        compute = "int8" if device == "cpu" else "int8_float16"
+        compute = "int8"
+        if device == "cuda":
+            from . import cudalibs
+
+            cudalibs.load(models_dir or default_models())
+            compute = cuda_type()
         self.whisper = WhisperModel(self.model, device=device, compute_type=compute, cpu_threads=threads,
                                     download_root=str(models_dir) if models_dir else None)
+        if device == "cuda":
+            self._try_card()
+
+    def _try_card(self) -> None:
+        """Секунда тишины через видеокарту: cuBLAS CTranslate2 ищет только при первом вычислении. Лучше
+        узнать об ошибке здесь, один раз и до начала очереди, чем на каждой записи."""
+        global _broken
+        import numpy as np
+
+        try:
+            list(self.whisper.transcribe(np.zeros(16000, dtype=np.float32), language="ru", beam_size=1,
+                                         temperature=0.0, vad_filter=False)[0])
+        except RuntimeError as e:
+            text = f"Whisper не запустился на видеокарте NVIDIA: {e}. "
+            if "not found" in str(e) or "cannot be loaded" in str(e):
+                text += ("Скачайте NVIDIA cuBLAS (Настройки → Модели) и перезапустите программу "
+                         "или выберите устройство «Процессор»")
+                _broken = text, self.whisper
+            else:
+                text += "Выберите устройство «Процессор» или модель поменьше"
+            raise SaysoError(text) from e
 
     def start(self, lang: str | None = None) -> None:
         self.language = None if lang == "auto" else lang  # без языка он определяется один раз, по первому куску

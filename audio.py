@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import tempfile
 from pathlib import Path
+from typing import Callable
 
 import places
 from errors import SaysoError
@@ -25,6 +26,10 @@ class AudioError(SaysoError):
     """ffmpeg не найден или не справился; текст – для человека, с объяснением самого ffmpeg."""
 
 
+class Cancelled(Exception):
+    """ffmpeg прерван: нажали «Стоп»."""
+
+
 def exe(name: str) -> str | None:
     """Путь к ffmpeg или ffprobe; None – нет ни рядом с программой, ни в PATH."""
     file = f"{name}.exe" if os.name == "nt" else name
@@ -34,15 +39,32 @@ def exe(name: str) -> str | None:
     return shutil.which(name)
 
 
-def _run(name: str, args: list[str], timeout: float | None = None) -> subprocess.CompletedProcess:
+def _run(name: str, args: list[str], timeout: float | None = None,
+         cancel: Callable[[], bool] | None = None) -> subprocess.CompletedProcess:
     path = exe(name)
     if not path:
         raise AudioError(f"{name} не найден: {INSTALL}")
     try:
+        if cancel:
+            return _cancellable([path, *args], cancel)
         return subprocess.run([path, *args], capture_output=True, text=True, encoding="utf-8", errors="replace",
                               timeout=timeout, creationflags=places.NO_WINDOW)
     except OSError as e:  # нашёлся, но не запускается: испорчен, заблокирован антивирусом
         raise AudioError(f"{name} не запустился ({path}): {e}") from e
+
+
+def _cancellable(cmd: list[str], cancel: Callable[[], bool]) -> subprocess.CompletedProcess:
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                         errors="replace", creationflags=places.NO_WINDOW)
+    while True:
+        try:
+            out, err = p.communicate(timeout=0.2)
+            return subprocess.CompletedProcess(cmd, p.returncode, out, err)
+        except subprocess.TimeoutExpired:
+            if cancel():
+                p.kill()
+                p.communicate()
+                raise Cancelled from None
 
 
 def _why(r: subprocess.CompletedProcess, last_line: bool = True) -> str:
@@ -55,12 +77,13 @@ def _why(r: subprocess.CompletedProcess, last_line: bool = True) -> str:
 TRACK = "sayso-"  # метка дорожек диктофона: sayso-mix, sayso-mic, sayso-sys
 
 
-def to_wav(src: Path, dst: Path, track: int | None = None) -> None:
+def to_wav(src: Path, dst: Path, track: int | None = None, cancel: Callable[[], bool] | None = None) -> None:
     """Звук записи (любой формат, и видео) -> wav 16 кГц моно. track – номер звуковой дорожки
-    (tracks()); без него – дорожка, которую ffmpeg выберет сам (у записи диктофона – общая)."""
+    (tracks()); без него – дорожка, которую ffmpeg выберет сам (у записи диктофона – общая).
+    cancel() вернула True – ffmpeg прерывается, Cancelled."""
     pick = ["-map", f"0:a:{track}"] if track is not None else []
     r = _run("ffmpeg", ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i", str(src), *pick,
-                        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)])
+                        "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le", str(dst)], cancel=cancel)
     if r.returncode:
         raise AudioError(f"ffmpeg не смог прочитать звук из {src.name}: {_why(r)}")
 

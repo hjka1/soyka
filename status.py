@@ -40,6 +40,11 @@ def say(text: str) -> None:
     _send({"text": text.strip()})
 
 
+def clear() -> None:
+    """Сделано: строка в окне гаснет (в консоли ничего не печатается)."""
+    _send({"text": ""})
+
+
 def bar(name: str, done: int, total: int) -> None:
     """Скачано done из total байт файла name. Чаще раза в секунду не показывается, конец – всегда."""
     global _open
