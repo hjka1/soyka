@@ -18,7 +18,7 @@ body{margin:0}
 .p-toc a.part{margin-top:12px;color:var(--text1);font-weight:600}
 .p-main{padding:32px 0 96px;min-width:0}
 .p-main h1{margin:0 0 8px;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.01em}
-.p-main h2{margin:64px 0 4px;font-size:var(--heading);line-height:26px;font-weight:600}
+.p-main h2[id]{margin:64px 0 4px;font-size:var(--heading);line-height:26px;font-weight:600}
 .p-main h3[id]{margin:32px 0 4px;font-size:var(--subheading);line-height:22px;font-weight:600}
 .p-sub{max-width:680px;margin:0 0 16px;color:var(--text2);text-wrap:pretty}
 .duo{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
@@ -252,7 +252,7 @@ body{margin:0}
 <div class="duo"><div class="canvas stack"><div class="s-note">[[info]]<div><b>Подхвачен черновик от 14:20</b><p>Правки сохраняются сами, их можно сбросить.</p></div></div><div class="s-note warn">[[triangle-alert]]<div><b>Микрофон отключился на 12-й минуте</b><p>Дальше пишется только звук компьютера.</p></div></div></div></div>
 <h3 id="msg-dialog">Вопрос</h3>
 <p class="p-sub">Опасное действие красное, фокус стоит на «Отмена», Esc закрывает.</p>
-<div class="duo"><div class="canvas stack" style="align-items:center"><div class="s-dialog"><h3>Распознать заново?</h3><p>Готовые 25 минут пропадут, работа начнётся с начала.</p><footer><button class="s-btn">Отмена</button><button class="s-btn danger">Начать с начала</button></footer></div><button class="s-btn" data-ask="Whisper medium">Открыть настоящее окно</button></div></div>
+<div class="duo"><div class="canvas stack" style="align-items:center"><div class="s-dialog"><h2>Распознать заново?</h2><p>Готовые 25 минут пропадут, работа начнётся с начала.</p><footer><button class="s-btn">Отмена</button><button class="s-btn danger">Начать с начала</button></footer></div><button class="s-btn" data-ask="Whisper medium">Открыть настоящее окно</button></div></div>
 <h3 id="msg-tip">Подсказка</h3>
 <p class="p-sub">Появляется через полсекунды, соседняя сразу. Видна и с клавиатуры.</p>
 <div class="duo"><div class="canvas line"><span class="s-tip static">Соединить с предыдущей</span><button class="s-btn ghost icon" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon" data-tip="Удалить реплику" aria-label="Удалить">[[trash-2]]</button></div></div>
@@ -272,7 +272,7 @@ $$(".turns .s-say").forEach(p => p.innerHTML = p.textContent.split(" ").map(w =>
 $$(".turns").forEach(t => t._word = t.children[1].querySelectorAll("span:not(.s-now)")[4]);
 $$("[data-mixed]").forEach(c => c.indeterminate = true);
 const toc = document.querySelector(".p-toc");
-$$(".p-main h2,.p-main h3[id]").forEach(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.textContent; if (h.tagName === "H2") a.classList.add("part"); toc.append(a); });
+$$(".p-main h2[id],.p-main h3[id]").forEach(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.textContent; if (h.tagName === "H2") a.classList.add("part"); toc.append(a); });
 const placeAll = () => $$(".s-tabs,.s-seg").forEach(g => saysoUI.place(g, true));
 let page = "";
 function setTheme(v) {

@@ -130,8 +130,7 @@
 .s-btn.danger{background:var(--danger);border-color:transparent;color:var(--danger-ink)}
 .s-btn.danger:hover,.s-btn.danger.is-hover{background:var(--danger-hover)}
 /* удалить в строке списка: красное слово без заливки, красная заливка остаётся вопросу */
-.s-btn.remove{color:var(--error)}
-.s-btn.remove:hover,.s-btn.remove.is-hover{background:var(--error-bg);border-color:color-mix(in srgb,var(--error) 40%,transparent)}
+.s-btn.remove:hover,.s-btn.remove:focus-visible,.s-btn.remove.is-hover{color:var(--error);background:var(--error-bg);border-color:color-mix(in srgb,var(--error) 40%,transparent)}
 .s-btn.sm{height:var(--control-sm);padding:0 10px;border-radius:var(--radius-element);font-size:var(--body-sm)}
 .s-btn.lg{height:var(--control-lg);padding:0 16px;border-radius:var(--radius-component)}
 .s-btn.icon{width:var(--control);padding:0;color:var(--text2)}
@@ -227,6 +226,9 @@
 .s-state.run{color:var(--accent)}.s-state.ok{color:var(--success)}.s-state.warn{color:var(--warning)}.s-state.err{color:var(--error)}
 .s-tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:var(--radius-mark);background:var(--surface2);color:var(--text2);font-size:var(--caption);font-weight:500;white-space:nowrap}
 .s-person{display:inline-flex;align-items:center;gap:6px;height:var(--control-sm);padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-pill);background:var(--popover);font-size:var(--body-sm);font-weight:500;white-space:nowrap}
+.s-person{max-width:100%;min-width:0}
+.s-person>span:not(.s-help){overflow:hidden;text-overflow:ellipsis}
+.s-person>:is(i,button,.s-help){flex:none}
 .s-person i{width:8px;height:8px;border-radius:50%;background:var(--v)}
 .s-person button{display:grid;place-items:center;width:20px;height:20px;margin-right:-6px;padding:0;border:0;border-radius:50%;background:none;color:var(--text3);cursor:pointer}
 .s-person button:hover{background:var(--hover);color:var(--text1)}
@@ -244,10 +246,11 @@
 .s-roll>span{position:relative;overflow-x:visible;overflow-y:clip}
 .s-roll b{display:block;font-weight:inherit}
 .s-roll b+b{position:absolute;inset:0}
-.s-kbd{display:inline-flex;align-items:center;height:20px;padding:0 5px;border-radius:var(--radius-mark);background:var(--surface2);color:var(--text2);font:500 var(--caption)/1 var(--font-sans)}
+.s-kbd{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--radius-mark);background:var(--surface2);color:var(--text2);font:500 var(--caption)/1 var(--font-sans)}
 
 /* ---------- строка очереди: 60 px, раскрывается только та, что в работе */
 .s-list{border:1px solid var(--border);border-radius:var(--radius-container);background:var(--background);overflow:hidden}
+.s-list>.s-row{content-visibility:auto;contain-intrinsic-block-size:auto 61px} /* за краем окна не рисуется: сотни записей не тормозят */
 .s-row{border-bottom:1px solid var(--border);transition:background-color var(--t-fast)}
 .s-row:last-child{border-bottom:0}
 .s-row.moving{position:relative;background:var(--background)}.s-row.moving.sel{background:var(--accent-subtle)}
@@ -261,10 +264,10 @@
 .s-meta{overflow:hidden;font-size:var(--body-sm);line-height:18px;color:var(--text3);text-overflow:ellipsis;white-space:nowrap}
 .s-meta.err{color:var(--error);white-space:normal}
 .s-more{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--t-move) var(--spring)}
-.s-more>div{overflow:hidden;min-height:0;opacity:0;transition:opacity var(--t-leave) var(--ease-out)}
+.s-more>div{overflow:hidden;min-height:0;opacity:0;visibility:hidden;transition:opacity var(--t-leave) var(--ease-out),visibility 0s var(--t-leave)} /* visibility: в свёрнутое не попадает Tab */
 .s-row.open .s-more{grid-template-rows:1fr}
-.s-row.open .s-more>div{opacity:1;transition:opacity var(--t-move) 80ms var(--ease-out)}
-.s-more-in{display:flex;flex-direction:column;gap:8px;padding:0 16px 14px 84px}
+.s-row.open .s-more>div{opacity:1;visibility:visible;transition:opacity var(--t-move) 80ms var(--ease-out)}
+.s-more-in{display:flex;flex-direction:column;gap:8px;padding:0 16px 12px 84px}
 
 /* ---------- расшифровка */
 .s-turn{display:grid;grid-template-columns:16px 64px 132px minmax(0,1fr) auto;align-items:start;gap:12px;padding:8px 12px;border-radius:var(--radius-control);transition:background-color var(--t-fast)}
@@ -274,13 +277,15 @@
 .s-turn .s-time{padding:0;border:0;background:none;color:var(--text3);font-size:var(--body-sm);line-height:24px;text-align:left;cursor:pointer;font-variant-numeric:tabular-nums}
 .s-turn .s-time:hover{color:var(--text1)}
 .s-who{display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:none;color:var(--v);font-weight:600;line-height:24px;text-align:left;cursor:pointer}
-.s-who i{width:8px;height:8px;border-radius:50%;background:var(--v)}
-.s-say{margin:0;font-size:var(--subheading);line-height:24px;text-wrap:pretty}
+.s-who{min-width:0;white-space:nowrap}
+.s-who span{overflow:hidden;text-overflow:ellipsis}
+.s-who i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
+.s-say{min-width:0;margin:0;font-size:var(--subheading);line-height:24px;text-wrap:pretty;overflow-wrap:anywhere}
 /* звучащее слово: подложка едет по словам, saysoUI.hear() */
 .s-say:has(.s-now){position:relative;isolation:isolate}
 .s-now{position:absolute;z-index:-1;left:0;top:0;border-radius:var(--radius-mark);background:color-mix(in srgb,var(--accent) 24%,transparent);transition:transform 180ms var(--ease-out),width 180ms var(--ease-out)}
 [data-theme="dark"] .s-now{background:color-mix(in srgb,var(--accent) 36%,transparent)}
-.s-word{display:inline-block;white-space:pre}
+.s-word{display:inline-block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 .s-ops{display:flex;gap:2px;margin:-2px 0}
 
 /* ---------- запись */
@@ -298,14 +303,14 @@
 .s-clock{font-size:var(--display);line-height:48px;font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 
 /* ---------- сообщения и окна */
-.s-toasts{position:fixed;left:50%;bottom:24px;z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%)}
-.s-toast{display:flex;align-items:center;gap:10px;min-height:44px;max-width:440px;padding:6px 6px 6px 14px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);color:var(--text1);box-shadow:var(--shadow2);transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),filter var(--t-fast)}
+.s-toasts{position:fixed;left:50%;bottom:24px;z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%);transition:bottom var(--t-move) var(--spring)}
+.s-toast{display:flex;align-items:center;gap:10px;min-height:44px;max-width:440px;padding:6px 6px 6px 12px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);color:var(--text1);box-shadow:var(--shadow2);transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),filter var(--t-fast)}
 @starting-style{.s-toasts .s-toast{opacity:0;transform:translateY(100%) scale(.9);filter:blur(4px)}}
 .s-toast.out{opacity:0;transform:translateY(40%) scale(.95);filter:blur(4px);transition-duration:var(--t-leave);transition-timing-function:var(--ease-out)}
 .s-toast>span{flex:1;padding:6px 8px 6px 0}
 .s-toast>.s-btn{border-radius:var(--radius-item)}
 .s-toast.err>.s-ic{color:var(--error)}
-.s-note{display:flex;gap:10px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--surface1)}
+.s-note{display:flex;gap:10px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--surface1)}
 .s-note>.s-ic{margin-top:2px;color:var(--text3)}
 .s-note.warn{background:var(--warning-bg)}.s-note.warn>.s-ic{color:var(--warning)}
 .s-note.err{background:var(--error-bg)}.s-note.err>.s-ic{color:var(--error)}
@@ -318,10 +323,10 @@ dialog.s-dialog[open]{opacity:1;transform:perspective(500px) rotateX(0) scale(1)
 .s-dialog::backdrop{background:var(--scrim);opacity:0;transition:opacity var(--t-leave),display var(--t-leave) allow-discrete,overlay var(--t-leave) allow-discrete}
 .s-dialog[open]::backdrop{opacity:1}
 @starting-style{.s-dialog[open]::backdrop{opacity:0}}
-.s-dialog h3{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
+.s-dialog>h2{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
 .s-dialog p{margin:6px 0 0;color:var(--text2);text-wrap:pretty}
 .s-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-.s-tip{position:fixed;z-index:90;max-width:260px;padding:5px 8px;border-radius:var(--radius-element);background:var(--text1);color:var(--background);font:500 var(--caption)/16px var(--font-sans);pointer-events:none;transition:opacity 120ms,transform var(--t-pop) var(--spring-pop),left var(--t-glide) var(--ease-out)}
+.s-tip{position:fixed;z-index:90;max-width:260px;padding:4px 8px;border-radius:var(--radius-element);background:var(--text1);color:var(--background);font:500 var(--caption)/16px var(--font-sans);pointer-events:none;transition:opacity 120ms,transform var(--t-pop) var(--spring-pop),left var(--t-glide) var(--ease-out)}
 @starting-style{.s-tip{opacity:0;transform:scale(.8)}}
 .s-tip.out{opacity:0;transform:scale(.9);transition-duration:100ms}
 .s-tip.static{position:static;display:inline-block}
@@ -366,7 +371,7 @@ body{margin:0}
 .p-toc a.part{margin-top:12px;color:var(--text1);font-weight:600}
 .p-main{padding:32px 0 96px;min-width:0}
 .p-main h1{margin:0 0 8px;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.01em}
-.p-main h2{margin:64px 0 4px;font-size:var(--heading);line-height:26px;font-weight:600}
+.p-main h2[id]{margin:64px 0 4px;font-size:var(--heading);line-height:26px;font-weight:600}
 .p-main h3[id]{margin:32px 0 4px;font-size:var(--subheading);line-height:22px;font-weight:600}
 .p-sub{max-width:680px;margin:0 0 16px;color:var(--text2);text-wrap:pretty}
 .duo{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
@@ -600,7 +605,7 @@ body{margin:0}
 <div class="duo"><div class="canvas stack"><div class="s-note"><svg class="s-ic i-info" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" /><path d="M12 16v-4" /><path d="M12 8h.01" /></svg><div><b>Подхвачен черновик от 14:20</b><p>Правки сохраняются сами, их можно сбросить.</p></div></div><div class="s-note warn"><svg class="s-ic i-triangle-alert" viewBox="0 0 24 24" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" /><path d="M12 9v4" /><path d="M12 17h.01" /></svg><div><b>Микрофон отключился на 12-й минуте</b><p>Дальше пишется только звук компьютера.</p></div></div></div></div>
 <h3 id="msg-dialog">Вопрос</h3>
 <p class="p-sub">Опасное действие красное, фокус стоит на «Отмена», Esc закрывает.</p>
-<div class="duo"><div class="canvas stack" style="align-items:center"><div class="s-dialog"><h3>Распознать заново?</h3><p>Готовые 25 минут пропадут, работа начнётся с начала.</p><footer><button class="s-btn">Отмена</button><button class="s-btn danger">Начать с начала</button></footer></div><button class="s-btn" data-ask="Whisper medium">Открыть настоящее окно</button></div></div>
+<div class="duo"><div class="canvas stack" style="align-items:center"><div class="s-dialog"><h2>Распознать заново?</h2><p>Готовые 25 минут пропадут, работа начнётся с начала.</p><footer><button class="s-btn">Отмена</button><button class="s-btn danger">Начать с начала</button></footer></div><button class="s-btn" data-ask="Whisper medium">Открыть настоящее окно</button></div></div>
 <h3 id="msg-tip">Подсказка</h3>
 <p class="p-sub">Появляется через полсекунды, соседняя сразу. Видна и с клавиатуры.</p>
 <div class="duo"><div class="canvas line"><span class="s-tip static">Соединить с предыдущей</span><button class="s-btn ghost icon" data-tip="Соединить с предыдущей" aria-label="Соединить"><svg class="s-ic i-arrow-up-to-line" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14" /><path d="m18 13-6-6-6 6" /><path d="M12 7v14" /></svg></button><button class="s-btn ghost icon" data-tip="Отметить" aria-label="Отметить"><svg class="s-ic i-flag" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528" /></svg></button><button class="s-btn ghost icon" data-tip="Удалить реплику" aria-label="Удалить"><svg class="s-ic i-trash-2" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 11v6" /><path d="M14 11v6" /><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6" /><path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /></svg></button></div></div>
@@ -866,23 +871,33 @@ const saysoUI = (() => {
     tipT = setTimeout(() => {
       if (!a.isConnected) return;
       if (!tip) { tip = el("div", "s-tip"); paint(tip, a); tip.setAttribute("role", "tooltip"); raise(tip, a.closest("dialog[open]")); }
-      tip.textContent = a.dataset.tip;
+      tip.textContent = a.dataset.tip || a.textContent;
       const r = a.getBoundingClientRect(), up = r.top > 40;
       tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8)) + "px";
       tip.style.top = (up ? r.top - tip.offsetHeight - 6 : r.bottom + 6) + "px";
       tip.style.transformOrigin = up ? "50% 100%" : "50% 0";
     }, tip ? 0 : 500);
   }
-  document.addEventListener("mouseover", e => { const a = e.target.closest("[data-tip]"); if (!a || a.contains(e.relatedTarget)) return; tipOn(a); });
-  document.addEventListener("mouseout", e => { const a = e.target.closest("[data-tip]"); if (a && !a.contains(e.relatedTarget)) { clearTimeout(tipT); tipGone = setTimeout(tipEnd, 120); } });
+  const tipAt = e => { const a = e.target.closest("[data-tip],[data-full]"); return a && (a.dataset.tip || a.scrollWidth > a.clientWidth) ? a : null; };   // data-full: подсказка, только если текст не поместился
+  document.addEventListener("mouseover", e => { const a = tipAt(e); if (!a || a.contains(e.relatedTarget)) return; tipOn(a); });
+  document.addEventListener("mouseout", e => { const a = tipAt(e); if (a && !a.contains(e.relatedTarget)) { clearTimeout(tipT); tipGone = setTimeout(tipEnd, 120); } });
   document.addEventListener("focusin", e => { const a = e.target.closest("[data-tip]"); tipOff(); if (a && a.matches(":focus-visible")) tipOn(a); });
   document.addEventListener("focusout", tipOff); document.addEventListener("mousedown", tipOff);
 
   // ---- сообщение: с «Вернуть» живёт 6 секунд, ошибка – пока не закроют; под указателем не гаснет
   let stack = null;
+  // место над нижними полосами окна (data-dock), чтобы не закрывать их кнопки; в окне-вопросе – у его края
+  function sit() {
+    if (!stack) return; let top = innerHeight - 12;
+    if (!stack.closest("dialog")) document.querySelectorAll("[data-dock]").forEach(e => { if (!e.offsetHeight) return; let y = 0; for (let n = e; n; n = n.offsetParent) y += n.offsetTop; top = Math.min(top, y); });
+    const still = !stack.children.length; if (still) stack.style.transition = "none";
+    stack.style.bottom = innerHeight - top + 12 + "px"; if (still) { stack.offsetWidth; stack.style.transition = ""; }
+  }
+  const docks = new ResizeObserver(sit);
   function toast(text, { undo, error, from } = {}) {
     if (!stack) { stack = el("div", "s-toasts s-app"); stack.style.background = "none"; }
     const host = [...document.querySelectorAll("dialog[open]")].at(-1) || null; if (!stack.isConnected || stack.closest("dialog") !== host) raise(stack, host);
+    document.querySelectorAll("[data-dock]").forEach(e => docks.observe(e)); sit();
     const t = el("div", "s-toast" + (error ? " err" : ""), (error ? icon("circle-x") : "") + `<span>${esc(text)}</span>`);
     paint(t, from); t.setAttribute("role", error ? "alert" : "status");
     let h = 0; const off = () => { clearTimeout(h); if (t.isConnected && !t.classList.contains("out")) { t.classList.add("out"); setTimeout(() => flip(stack, () => t.remove()), 180); } };
@@ -890,16 +905,16 @@ const saysoUI = (() => {
     if (undo) { const b = el("button", "s-btn ghost sm", "Вернуть"); b.onclick = () => { off(); undo(); }; t.append(b); }
     if (error) { const b = el("button", "s-btn ghost icon sm", icon("x")); b.setAttribute("aria-label", "Закрыть"); b.onclick = off; t.append(b); }
     t.onmouseenter = () => clearTimeout(h); t.onmouseleave = arm;
-    flip(stack, () => { stack.append(t); while (stack.children.length > 3) stack.firstChild.remove(); }); arm();
+    flip(stack, () => { stack.append(t); while (stack.children.length > 3) stack.firstChild.remove(); }); arm(); return off;
   }
 
   // окно закрылось, а сообщение в нём ещё не погасло: остаётся на странице
-  document.addEventListener("close", e => { if (stack && e.target.contains(stack)) raise(stack); }, true);
+  document.addEventListener("close", e => { if (stack && e.target.contains(stack)) { raise(stack); sit(); } }, true);
 
   // ---- вопрос: фокус на «Отмена», опасное действие красное
   function ask(title, text, yes, { danger = true, from } = {}) {
     return new Promise(res => {
-      const d = el("dialog", "s-dialog s-app", `<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
+      const d = el("dialog", "s-dialog s-app", `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
       paint(d, from); document.body.append(d);
       d.addEventListener("click", e => { const b = e.target.closest("button"); if (b) d.close(b.value); else if (e.target === d) d.close(""); });
       d.addEventListener("close", () => { res(d.returnValue === "1"); setTimeout(() => d.remove(), 220); });
@@ -919,7 +934,7 @@ $$(".turns .s-say").forEach(p => p.innerHTML = p.textContent.split(" ").map(w =>
 $$(".turns").forEach(t => t._word = t.children[1].querySelectorAll("span:not(.s-now)")[4]);
 $$("[data-mixed]").forEach(c => c.indeterminate = true);
 const toc = document.querySelector(".p-toc");
-$$(".p-main h2,.p-main h3[id]").forEach(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.textContent; if (h.tagName === "H2") a.classList.add("part"); toc.append(a); });
+$$(".p-main h2[id],.p-main h3[id]").forEach(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.textContent; if (h.tagName === "H2") a.classList.add("part"); toc.append(a); });
 const placeAll = () => $$(".s-tabs,.s-seg").forEach(g => saysoUI.place(g, true));
 let page = "";
 function setTheme(v) {

@@ -255,23 +255,33 @@ const saysoUI = (() => {
     tipT = setTimeout(() => {
       if (!a.isConnected) return;
       if (!tip) { tip = el("div", "s-tip"); paint(tip, a); tip.setAttribute("role", "tooltip"); raise(tip, a.closest("dialog[open]")); }
-      tip.textContent = a.dataset.tip;
+      tip.textContent = a.dataset.tip || a.textContent;
       const r = a.getBoundingClientRect(), up = r.top > 40;
       tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8)) + "px";
       tip.style.top = (up ? r.top - tip.offsetHeight - 6 : r.bottom + 6) + "px";
       tip.style.transformOrigin = up ? "50% 100%" : "50% 0";
     }, tip ? 0 : 500);
   }
-  document.addEventListener("mouseover", e => { const a = e.target.closest("[data-tip]"); if (!a || a.contains(e.relatedTarget)) return; tipOn(a); });
-  document.addEventListener("mouseout", e => { const a = e.target.closest("[data-tip]"); if (a && !a.contains(e.relatedTarget)) { clearTimeout(tipT); tipGone = setTimeout(tipEnd, 120); } });
+  const tipAt = e => { const a = e.target.closest("[data-tip],[data-full]"); return a && (a.dataset.tip || a.scrollWidth > a.clientWidth) ? a : null; };   // data-full: подсказка, только если текст не поместился
+  document.addEventListener("mouseover", e => { const a = tipAt(e); if (!a || a.contains(e.relatedTarget)) return; tipOn(a); });
+  document.addEventListener("mouseout", e => { const a = tipAt(e); if (a && !a.contains(e.relatedTarget)) { clearTimeout(tipT); tipGone = setTimeout(tipEnd, 120); } });
   document.addEventListener("focusin", e => { const a = e.target.closest("[data-tip]"); tipOff(); if (a && a.matches(":focus-visible")) tipOn(a); });
   document.addEventListener("focusout", tipOff); document.addEventListener("mousedown", tipOff);
 
   // ---- сообщение: с «Вернуть» живёт 6 секунд, ошибка – пока не закроют; под указателем не гаснет
   let stack = null;
+  // место над нижними полосами окна (data-dock), чтобы не закрывать их кнопки; в окне-вопросе – у его края
+  function sit() {
+    if (!stack) return; let top = innerHeight - 12;
+    if (!stack.closest("dialog")) document.querySelectorAll("[data-dock]").forEach(e => { if (!e.offsetHeight) return; let y = 0; for (let n = e; n; n = n.offsetParent) y += n.offsetTop; top = Math.min(top, y); });
+    const still = !stack.children.length; if (still) stack.style.transition = "none";
+    stack.style.bottom = innerHeight - top + 12 + "px"; if (still) { stack.offsetWidth; stack.style.transition = ""; }
+  }
+  const docks = new ResizeObserver(sit);
   function toast(text, { undo, error, from } = {}) {
     if (!stack) { stack = el("div", "s-toasts s-app"); stack.style.background = "none"; }
     const host = [...document.querySelectorAll("dialog[open]")].at(-1) || null; if (!stack.isConnected || stack.closest("dialog") !== host) raise(stack, host);
+    document.querySelectorAll("[data-dock]").forEach(e => docks.observe(e)); sit();
     const t = el("div", "s-toast" + (error ? " err" : ""), (error ? icon("circle-x") : "") + `<span>${esc(text)}</span>`);
     paint(t, from); t.setAttribute("role", error ? "alert" : "status");
     let h = 0; const off = () => { clearTimeout(h); if (t.isConnected && !t.classList.contains("out")) { t.classList.add("out"); setTimeout(() => flip(stack, () => t.remove()), 180); } };
@@ -279,16 +289,16 @@ const saysoUI = (() => {
     if (undo) { const b = el("button", "s-btn ghost sm", "Вернуть"); b.onclick = () => { off(); undo(); }; t.append(b); }
     if (error) { const b = el("button", "s-btn ghost icon sm", icon("x")); b.setAttribute("aria-label", "Закрыть"); b.onclick = off; t.append(b); }
     t.onmouseenter = () => clearTimeout(h); t.onmouseleave = arm;
-    flip(stack, () => { stack.append(t); while (stack.children.length > 3) stack.firstChild.remove(); }); arm();
+    flip(stack, () => { stack.append(t); while (stack.children.length > 3) stack.firstChild.remove(); }); arm(); return off;
   }
 
   // окно закрылось, а сообщение в нём ещё не погасло: остаётся на странице
-  document.addEventListener("close", e => { if (stack && e.target.contains(stack)) raise(stack); }, true);
+  document.addEventListener("close", e => { if (stack && e.target.contains(stack)) { raise(stack); sit(); } }, true);
 
   // ---- вопрос: фокус на «Отмена», опасное действие красное
   function ask(title, text, yes, { danger = true, from } = {}) {
     return new Promise(res => {
-      const d = el("dialog", "s-dialog s-app", `<h3>${esc(title)}</h3>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
+      const d = el("dialog", "s-dialog s-app", `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
       paint(d, from); document.body.append(d);
       d.addEventListener("click", e => { const b = e.target.closest("button"); if (b) d.close(b.value); else if (e.target === d) d.close(""); });
       d.addEventListener("close", () => { res(d.returnValue === "1"); setTimeout(() => d.remove(), 220); });

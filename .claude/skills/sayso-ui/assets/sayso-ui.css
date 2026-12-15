@@ -124,8 +124,7 @@
 .s-btn.danger{background:var(--danger);border-color:transparent;color:var(--danger-ink)}
 .s-btn.danger:hover,.s-btn.danger.is-hover{background:var(--danger-hover)}
 /* удалить в строке списка: красное слово без заливки, красная заливка остаётся вопросу */
-.s-btn.remove{color:var(--error)}
-.s-btn.remove:hover,.s-btn.remove.is-hover{background:var(--error-bg);border-color:color-mix(in srgb,var(--error) 40%,transparent)}
+.s-btn.remove:hover,.s-btn.remove:focus-visible,.s-btn.remove.is-hover{color:var(--error);background:var(--error-bg);border-color:color-mix(in srgb,var(--error) 40%,transparent)}
 .s-btn.sm{height:var(--control-sm);padding:0 10px;border-radius:var(--radius-element);font-size:var(--body-sm)}
 .s-btn.lg{height:var(--control-lg);padding:0 16px;border-radius:var(--radius-component)}
 .s-btn.icon{width:var(--control);padding:0;color:var(--text2)}
@@ -221,6 +220,9 @@
 .s-state.run{color:var(--accent)}.s-state.ok{color:var(--success)}.s-state.warn{color:var(--warning)}.s-state.err{color:var(--error)}
 .s-tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:var(--radius-mark);background:var(--surface2);color:var(--text2);font-size:var(--caption);font-weight:500;white-space:nowrap}
 .s-person{display:inline-flex;align-items:center;gap:6px;height:var(--control-sm);padding:0 10px;border:1px solid var(--border);border-radius:var(--radius-pill);background:var(--popover);font-size:var(--body-sm);font-weight:500;white-space:nowrap}
+.s-person{max-width:100%;min-width:0}
+.s-person>span:not(.s-help){overflow:hidden;text-overflow:ellipsis}
+.s-person>:is(i,button,.s-help){flex:none}
 .s-person i{width:8px;height:8px;border-radius:50%;background:var(--v)}
 .s-person button{display:grid;place-items:center;width:20px;height:20px;margin-right:-6px;padding:0;border:0;border-radius:50%;background:none;color:var(--text3);cursor:pointer}
 .s-person button:hover{background:var(--hover);color:var(--text1)}
@@ -238,10 +240,11 @@
 .s-roll>span{position:relative;overflow-x:visible;overflow-y:clip}
 .s-roll b{display:block;font-weight:inherit}
 .s-roll b+b{position:absolute;inset:0}
-.s-kbd{display:inline-flex;align-items:center;height:20px;padding:0 5px;border-radius:var(--radius-mark);background:var(--surface2);color:var(--text2);font:500 var(--caption)/1 var(--font-sans)}
+.s-kbd{display:inline-flex;align-items:center;height:20px;padding:0 6px;border-radius:var(--radius-mark);background:var(--surface2);color:var(--text2);font:500 var(--caption)/1 var(--font-sans)}
 
 /* ---------- строка очереди: 60 px, раскрывается только та, что в работе */
 .s-list{border:1px solid var(--border);border-radius:var(--radius-container);background:var(--background);overflow:hidden}
+.s-list>.s-row{content-visibility:auto;contain-intrinsic-block-size:auto 61px} /* за краем окна не рисуется: сотни записей не тормозят */
 .s-row{border-bottom:1px solid var(--border);transition:background-color var(--t-fast)}
 .s-row:last-child{border-bottom:0}
 .s-row.moving{position:relative;background:var(--background)}.s-row.moving.sel{background:var(--accent-subtle)}
@@ -255,10 +258,10 @@
 .s-meta{overflow:hidden;font-size:var(--body-sm);line-height:18px;color:var(--text3);text-overflow:ellipsis;white-space:nowrap}
 .s-meta.err{color:var(--error);white-space:normal}
 .s-more{display:grid;grid-template-rows:0fr;transition:grid-template-rows var(--t-move) var(--spring)}
-.s-more>div{overflow:hidden;min-height:0;opacity:0;transition:opacity var(--t-leave) var(--ease-out)}
+.s-more>div{overflow:hidden;min-height:0;opacity:0;visibility:hidden;transition:opacity var(--t-leave) var(--ease-out),visibility 0s var(--t-leave)} /* visibility: в свёрнутое не попадает Tab */
 .s-row.open .s-more{grid-template-rows:1fr}
-.s-row.open .s-more>div{opacity:1;transition:opacity var(--t-move) 80ms var(--ease-out)}
-.s-more-in{display:flex;flex-direction:column;gap:8px;padding:0 16px 14px 84px}
+.s-row.open .s-more>div{opacity:1;visibility:visible;transition:opacity var(--t-move) 80ms var(--ease-out)}
+.s-more-in{display:flex;flex-direction:column;gap:8px;padding:0 16px 12px 84px}
 
 /* ---------- расшифровка */
 .s-turn{display:grid;grid-template-columns:16px 64px 132px minmax(0,1fr) auto;align-items:start;gap:12px;padding:8px 12px;border-radius:var(--radius-control);transition:background-color var(--t-fast)}
@@ -268,13 +271,15 @@
 .s-turn .s-time{padding:0;border:0;background:none;color:var(--text3);font-size:var(--body-sm);line-height:24px;text-align:left;cursor:pointer;font-variant-numeric:tabular-nums}
 .s-turn .s-time:hover{color:var(--text1)}
 .s-who{display:inline-flex;align-items:center;gap:8px;padding:0;border:0;background:none;color:var(--v);font-weight:600;line-height:24px;text-align:left;cursor:pointer}
-.s-who i{width:8px;height:8px;border-radius:50%;background:var(--v)}
-.s-say{margin:0;font-size:var(--subheading);line-height:24px;text-wrap:pretty}
+.s-who{min-width:0;white-space:nowrap}
+.s-who span{overflow:hidden;text-overflow:ellipsis}
+.s-who i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
+.s-say{min-width:0;margin:0;font-size:var(--subheading);line-height:24px;text-wrap:pretty;overflow-wrap:anywhere}
 /* звучащее слово: подложка едет по словам, saysoUI.hear() */
 .s-say:has(.s-now){position:relative;isolation:isolate}
 .s-now{position:absolute;z-index:-1;left:0;top:0;border-radius:var(--radius-mark);background:color-mix(in srgb,var(--accent) 24%,transparent);transition:transform 180ms var(--ease-out),width 180ms var(--ease-out)}
 [data-theme="dark"] .s-now{background:color-mix(in srgb,var(--accent) 36%,transparent)}
-.s-word{display:inline-block;white-space:pre}
+.s-word{display:inline-block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 .s-ops{display:flex;gap:2px;margin:-2px 0}
 
 /* ---------- запись */
@@ -292,14 +297,14 @@
 .s-clock{font-size:var(--display);line-height:48px;font-weight:500;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
 
 /* ---------- сообщения и окна */
-.s-toasts{position:fixed;left:50%;bottom:24px;z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%)}
-.s-toast{display:flex;align-items:center;gap:10px;min-height:44px;max-width:440px;padding:6px 6px 6px 14px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);color:var(--text1);box-shadow:var(--shadow2);transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),filter var(--t-fast)}
+.s-toasts{position:fixed;left:50%;bottom:24px;z-index:80;display:flex;flex-direction:column;align-items:center;gap:8px;transform:translateX(-50%);transition:bottom var(--t-move) var(--spring)}
+.s-toast{display:flex;align-items:center;gap:10px;min-height:44px;max-width:440px;padding:6px 6px 6px 12px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);color:var(--text1);box-shadow:var(--shadow2);transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),filter var(--t-fast)}
 @starting-style{.s-toasts .s-toast{opacity:0;transform:translateY(100%) scale(.9);filter:blur(4px)}}
 .s-toast.out{opacity:0;transform:translateY(40%) scale(.95);filter:blur(4px);transition-duration:var(--t-leave);transition-timing-function:var(--ease-out)}
 .s-toast>span{flex:1;padding:6px 8px 6px 0}
 .s-toast>.s-btn{border-radius:var(--radius-item)}
 .s-toast.err>.s-ic{color:var(--error)}
-.s-note{display:flex;gap:10px;padding:12px 14px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--surface1)}
+.s-note{display:flex;gap:10px;padding:12px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--surface1)}
 .s-note>.s-ic{margin-top:2px;color:var(--text3)}
 .s-note.warn{background:var(--warning-bg)}.s-note.warn>.s-ic{color:var(--warning)}
 .s-note.err{background:var(--error-bg)}.s-note.err>.s-ic{color:var(--error)}
@@ -312,10 +317,10 @@ dialog.s-dialog[open]{opacity:1;transform:perspective(500px) rotateX(0) scale(1)
 .s-dialog::backdrop{background:var(--scrim);opacity:0;transition:opacity var(--t-leave),display var(--t-leave) allow-discrete,overlay var(--t-leave) allow-discrete}
 .s-dialog[open]::backdrop{opacity:1}
 @starting-style{.s-dialog[open]::backdrop{opacity:0}}
-.s-dialog h3{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
+.s-dialog>h2{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
 .s-dialog p{margin:6px 0 0;color:var(--text2);text-wrap:pretty}
 .s-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
-.s-tip{position:fixed;z-index:90;max-width:260px;padding:5px 8px;border-radius:var(--radius-element);background:var(--text1);color:var(--background);font:500 var(--caption)/16px var(--font-sans);pointer-events:none;transition:opacity 120ms,transform var(--t-pop) var(--spring-pop),left var(--t-glide) var(--ease-out)}
+.s-tip{position:fixed;z-index:90;max-width:260px;padding:4px 8px;border-radius:var(--radius-element);background:var(--text1);color:var(--background);font:500 var(--caption)/16px var(--font-sans);pointer-events:none;transition:opacity 120ms,transform var(--t-pop) var(--spring-pop),left var(--t-glide) var(--ease-out)}
 @starting-style{.s-tip{opacity:0;transform:scale(.8)}}
 .s-tip.out{opacity:0;transform:scale(.9);transition-duration:100ms}
 .s-tip.static{position:static;display:inline-block}
