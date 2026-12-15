@@ -171,6 +171,7 @@
 .s-opt:hover,.s-opt:focus,.s-opt.is-hover{background:var(--hover)}
 .s-opt .s-ic{color:var(--text3)}
 .s-opt>span{flex:1}
+.s-dot{flex:none;width:8px;height:8px;margin:0 4px;border-radius:50%;background:var(--v)}
 .s-opt.danger,.s-opt.danger .s-ic{color:var(--error)}
 .s-opt .s-tick{visibility:hidden;color:var(--accent)}
 .s-opt[aria-selected="true"] .s-tick{visibility:visible}
@@ -229,7 +230,7 @@
 .s-bar.warn i{background:var(--warning)}
 /* уровень звука: деления – маска, заливка под ней едет плавно, saysoUI.level(). Ширина: делений × 5 − 2 */
 .s-level{position:relative;display:block;width:128px;height:16px;background:var(--surface3);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='16'%3E%3Crect width='3' height='16' rx='1.5'/%3E%3C/svg%3E") 0 0/5px 16px repeat-x}
-.s-level i{position:absolute;inset:0;background:linear-gradient(90deg,var(--success) 80%,var(--warning) 80%);clip-path:inset(0 100% 0 0)}
+.s-level i{position:absolute;inset:0;background:linear-gradient(90deg,var(--success) 55%,var(--warning) 55% 80%,var(--error) 80%);clip-path:inset(0 100% 0 0)}
 /* цифры перелистываются: saysoUI.roll() */
 .s-roll{display:inline-flex;font-variant-numeric:tabular-nums;white-space:pre}
 .s-roll>span{position:relative;overflow-x:visible;overflow-y:clip}

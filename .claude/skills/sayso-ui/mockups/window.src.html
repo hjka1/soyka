@@ -25,7 +25,7 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 .side-foot{flex:none;display:flex;align-items:center;height:56px;padding:0 8px;border-top:1px solid var(--border)}
 .side-foot .s-btn{width:100%;justify-content:flex-start;padding:0 8px;color:var(--text2)}
 .side-foot .s-btn:hover,.side-foot .s-btn[aria-expanded="true"]{color:var(--text1)}
-.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px;cursor:pointer}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px}
 .opt b{font-weight:500}
 .opt .s-help{grid-column:1/-1}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -110,7 +110,7 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 /* ---------- диктофон: одна раскладка. Высота полосы записи и рамки текста ни от чего не зависит */
 .dict{gap:16px;padding:24px}
 .deck{flex:none;display:grid;grid-template-columns:72px minmax(0,1fr) 296px;align-items:center;gap:20px;height:112px;padding:0 20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--surface1)}
-.deck-say{display:flex;align-items:center;gap:6px;height:20px;color:var(--text3);font-size:var(--body-sm);white-space:nowrap;overflow:hidden}
+.deck-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .link{padding:0;border:0;background:none;color:var(--accent);font-weight:500;cursor:pointer}
 .link:hover{color:var(--accent-hover)}
 .srcs{display:flex;flex-direction:column;gap:8px}
@@ -205,11 +205,121 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
 .man>i{width:8px;height:8px;border-radius:50%;background:var(--v)}
 .man .who{display:flex;align-items:center;gap:8px;min-width:0;height:32px;font-weight:500}
 .man .who .s-input{width:280px;max-width:100%;font-weight:400}
+/* люди в карточке записи: те же плашки, что в диктофоне, ниже ростом – строка остаётся 60 px */
+.about{display:flex;align-items:center;gap:6px;height:22px;margin-top:2px;min-width:0;overflow:hidden}
+.about:empty{display:none}
+.about .s-meta{flex:none;margin-right:4px}
+.about .s-person{flex:0 0 auto;min-width:0;height:22px;padding:0 8px;font-size:var(--caption)}
+.about .s-person[hidden]{display:none}
+.about .s-person i{flex:none}
+.about .s-person>span{overflow:hidden;text-overflow:ellipsis}
+.about .rest{color:var(--text2)}
+/* ---------- правки: вкладка на каждую открытую расшифровку, участники в боковой колонке, плеер внизу */
+.top .s-tabs{min-width:0;flex:1}
+.etab{display:flex;align-items:center;flex:0 1 auto;min-width:72px;max-width:248px}
+.etab:first-of-type{margin-left:12px}
+.etab [role=tab]{flex:1;min-width:0;padding-right:2px}
+.etab [role=tab] span{overflow:hidden;text-overflow:ellipsis}
+.etab .s-tab-x{flex:none;display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:var(--radius-item);color:var(--text3)}
+.etab .s-tab-x:hover{background:var(--hover);color:var(--text1)}
+.etab .s-tab-x .s-ic{width:14px;height:14px}
+.rhead{gap:8px}
+.rname{flex:1;min-width:0}
+.rname h1{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rname .s-meta{height:16px;overflow:hidden;font-size:var(--caption);line-height:16px;text-overflow:ellipsis;white-space:nowrap}
+.rhead .pair{display:flex;margin-right:4px}
+.rhead .s-btn.primary{width:104px;margin-left:4px}
+.draft{flex:none;align-items:center;margin:0 24px 12px;padding:8px 8px 8px 14px}
+.draft p{flex:1;margin:0;font-size:var(--body-sm)}.draft>.s-ic{margin-top:0}
+.turns{position:relative;flex:1;min-height:0;padding:0 2px 24px 12px;overflow:auto;scrollbar-gutter:stable}
+.rev.many .turns{padding-bottom:80px}
+.turns .s-turn{position:relative;grid-template-columns:56px 160px minmax(0,1fr) auto;scroll-margin:16px 0 80px}
+.turns .s-time{min-height:24px}
+.turns .on .s-time{color:var(--accent);font-weight:500}
+.turns .on:not(.sel){background:var(--hover)}
+.turns .s-who{min-width:0;margin:0 -6px;padding:0 6px;border-radius:var(--radius-item)}
+.turns .s-who:hover,.turns .s-who[aria-expanded="true"]{background:var(--hover)}
+.turns .s-who span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.turns .s-who i{flex:none}
+/* текст правится на месте: рамка снаружи, слова не сдвигаются */
+.turns .s-say{position:relative;isolation:isolate;margin:0 -6px;padding:0 6px;border-radius:var(--radius-element);outline:none;cursor:text;white-space:pre-wrap;text-wrap:wrap}
+.turns .s-say:focus{background:var(--background);box-shadow:0 0 0 1px var(--accent)}
+.unsure{text-decoration:underline dotted color-mix(in srgb,var(--warning) 80%,transparent);text-underline-offset:4px}
+.turns .s-ops .s-btn{color:var(--text3);opacity:.6}
+.turns .s-turn:is(:hover,:focus-within,.sel) .s-ops .s-btn{opacity:1}
+.turns .s-ops .s-btn:hover{color:var(--text1)}
+.turns .flag [data-op=flag]{color:var(--warning);opacity:1}
+.turns .flag [data-op=flag] .s-ic{fill:currentColor}
+.turns .first [data-op=up]{visibility:hidden}
+/* зажат Ctrl или Shift: вся строка – одна кнопка «выделить», её части не нажимаются; реплика, где стоит курсор, остаётся текстом */
+.picking .s-turn:not(:has(.s-say:focus)){cursor:pointer;user-select:none}
+.picking .s-turn:not(:has(.s-say:focus))>*{pointer-events:none}
+.picking .s-turn:not(:has(.s-say:focus)):hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.picking .s-turn:not(:has(.s-say:focus)) .s-ops{opacity:.3}
+/* цель перетаскивания участника */
+.s-turn.aim,.voice.aim{background:var(--accent-subtle);box-shadow:inset 0 0 0 1px var(--accent)}
+.holding,.holding *{cursor:grabbing!important;user-select:none!important}
+.held{position:fixed;z-index:70;left:0;top:0;pointer-events:none;box-shadow:var(--shadow2)}
+/* выделенные реплики: полоса над плеером, текст под ней не двигается */
+.bulk{position:absolute;z-index:5;left:24px;right:24px;bottom:88px;display:flex;justify-content:center;pointer-events:none}
+.bulk>div{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:5px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);box-shadow:var(--shadow2);pointer-events:auto}
+.bulk b{padding:0 8px;font-weight:500;white-space:nowrap}
+.bulk .s-btn{flex:none;gap:8px;border-radius:var(--radius-element)}
+.bulk .s-btn>span{max-width:112px;overflow:hidden;text-overflow:ellipsis}
+.bulk .off{margin-left:4px;color:var(--text2)}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
+/* участники: номер – клавиша, которой реплика отдаётся человеку */
+.voices{position:relative;display:flex;flex-direction:column;gap:2px;margin:0 -8px}
+.voice{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:48px;padding:4px 4px 4px 8px;border-radius:var(--radius-control);cursor:grab;transition:background-color var(--t-fast)}
+.voice:hover{background:var(--hover)}
+.voice .num{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--v);color:var(--background);font-size:var(--caption);font-weight:600;font-variant-numeric:tabular-nums}
+.voice .nm{overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.voice .s-meta{display:block;font-size:var(--caption);line-height:16px;font-variant-numeric:tabular-nums}
+.voice .acts{display:flex}
+.voice .acts .s-btn{width:24px;height:24px;border-radius:var(--radius-item);color:var(--text3)}
+.voice .acts .s-btn:hover{color:var(--text1)}
+.voice .acts .s-ic{width:14px;height:14px}
+.voice.edit{grid-template-columns:20px minmax(0,1fr);cursor:default}
+.voice .s-input{height:32px;padding:0 8px}
+.known{position:absolute;z-index:8;left:38px;right:4px;top:44px;padding:4px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);box-shadow:var(--shadow2)}
+.known .s-opt{cursor:pointer}
+/* плеер в правках: вместо имени – лента, кто когда говорит */
+.lane{position:relative;display:none;grid-area:1/2;height:6px;margin:4px 0;border-radius:3px;background:var(--surface3);overflow:hidden;cursor:pointer}
+.lane i{position:absolute;top:0;bottom:0;background:var(--v)}
+.rev .player .lane{display:block}
+.rev .player .mid>:is(.time,input){grid-row:2}
+.rev .player .mid b,.rev #plClose{display:none}
+/* найти и заменить: окно не закрывает текст и не мешает его править, тянется за заголовок */
+.find{position:fixed;z-index:40;top:116px;right:312px;width:384px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);box-shadow:var(--shadow3)}
+.find header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 4px 16px;font-weight:600;cursor:move;user-select:none}
+.find .in{display:flex;flex-direction:column;gap:10px;padding:4px 16px 16px}
+.find .s-seg{align-self:flex-start}
+.find .f{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px}
+.find .opts{display:flex;gap:16px;font-size:var(--body-sm)}
+.find .msg{min-height:18px;color:var(--text3);font-size:var(--body-sm);line-height:18px}
+.find footer{display:flex;justify-content:flex-end;gap:8px}
+.find footer .s-btn:last-child{margin-left:0}
+.find:not(.rep) .rp{display:none}
+::highlight(s-find){background-color:color-mix(in srgb,var(--warning) 28%,transparent)}
+::highlight(s-find-cur){background-color:var(--warning);color:var(--background)}
+/* справка под «?» */
+.help{width:440px;max-width:calc(100vw - 32px);margin:0;padding:16px 20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);color:var(--text2);box-shadow:var(--shadow3);font-size:var(--body-sm);line-height:20px;inset:auto;opacity:0;transform:scale(.95);transform-origin:top right;transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),display var(--t-fast) allow-discrete,overlay var(--t-fast) allow-discrete}
+.help:popover-open{opacity:1;transform:none}
+@starting-style{.help:popover-open{opacity:0;transform:scale(.95)}}
+.help p{margin:0;text-wrap:pretty}.help p+p{margin-top:8px}
+.help .s-kbd{background:var(--surface3)}
+.help b{color:var(--text1);font-weight:600}
+/* «Кто это?» */
+.same{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.same .s-seg{align-self:flex-start}
+.same .s-input[hidden]{display:none}
+.three{flex-wrap:wrap}
+@media (max-width:1180px){.turns .s-turn{grid-template-columns:48px 112px minmax(0,1fr) auto;gap:8px}.find{right:300px}}
 </style>
 </head>
 <body class="s-app">
 <!--SPRITE-->
-<div class="mock" id="mock"><span><b>Макет.</b> Можно перетащить сюда и настоящие файлы: они никуда не отправятся.</span><button class="s-btn sm" id="showDrag">Показать перетаскивание</button><button class="s-btn sm" id="showEmpty">Пустая очередь</button>
+<div class="mock" id="mock"><span><b>Макет.</b> Можно перетащить сюда и настоящие файлы: они никуда не отправятся.</span><button class="s-btn sm" id="showDrag">Показать перетаскивание</button><button class="s-btn sm" id="showStates">Другие состояния записи</button><button class="s-btn sm" id="showEmpty">Пустая очередь</button>
 </div>
 
 <div class="win">
@@ -226,7 +336,7 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
       <input type="file" id="files" multiple hidden>
       <div class="player" id="player" aria-label="Прослушивание" hidden>
         <div><button class="s-btn icon" id="plPlay" data-tip="Слушать, пробел" aria-label="Слушать">[[play:solid]]</button><button class="s-btn ghost sm skip" data-skip="-10" data-tip="Назад на 10 с">−10</button><button class="s-btn ghost sm skip" data-skip="10" data-tip="Вперёд на 10 с">+10</button></div>
-        <div class="mid"><b id="plName"></b><span class="time" id="plPos"></span><input type="range" class="s-range" id="plSeek" min="0" step="1" aria-label="Место в записи"><span class="time" id="plDur"></span></div>
+        <div class="mid"><b id="plName"></b><div class="lane" id="lane"></div><span class="time" id="plPos"></span><input type="range" class="s-range" id="plSeek" min="0" step="1" aria-label="Место в записи"><span class="time" id="plDur"></span></div>
         <div><button class="s-btn ghost icon sm" id="plMute" data-tip="Выключить звук" aria-label="Выключить звук">[[volume-2]]</button><input type="range" class="s-range vol" id="plVol" min="0" max="100" value="80" aria-label="Громкость"><button class="s-btn ghost sm rate" id="plRate" data-tip="Скорость" aria-haspopup="listbox" aria-expanded="false">1×</button><button class="s-btn ghost icon sm" id="plClose" data-tip="Закрыть" aria-label="Закрыть плеер">[[x]]</button></div>
       </div>
       <div class="foot"><button class="s-btn">[[pause]]Пауза</button><button class="s-btn">[[skip-forward]]Остановить после текущей</button><button class="s-btn">[[square]]Стоп</button><span class="s-meta">Осталось около 16 мин</span></div>
@@ -247,30 +357,67 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
         <div class="words s-scroll off" data-s="text" id="words" tabindex="0" aria-label="Текст на ходу"></div>
       </div>
     </section>
+
+    <section class="pane rev" id="rev" aria-label="Правки" hidden>
+      <div class="head rhead"><div class="rname"><h1 id="rvName"></h1><div class="s-meta" id="rvLine"><span class="md" id="rvModel"></span><span id="rvSay" role="status"></span></div></div>
+        <div class="pair"><button class="s-btn ghost icon" id="rvUndo" data-tip="Отменить, Ctrl+Z" aria-label="Отменить">[[undo-2]]</button><button class="s-btn ghost icon" id="rvRedo" data-tip="Вернуть, Ctrl+Y" aria-label="Вернуть">[[redo-2]]</button></div>
+        <button class="s-btn icon" id="rvFind" data-tip="Найти и заменить" aria-label="Найти и заменить">[[search]]</button>
+        <button class="s-btn icon" id="rvFlag" data-tip="К следующей помеченной реплике" aria-label="К следующей помеченной реплике">[[flag]]</button>
+        <button class="s-btn ghost icon" id="rvHelp" aria-label="Справка" popovertarget="help">[[circle-question-mark]]</button>
+        <button class="s-btn ghost icon" id="rvMore" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button>
+        <button class="s-btn primary" id="rvSave" data-tip="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button></div>
+      <div class="s-note draft" id="rvDraft" hidden>[[info]]<p></p><button class="s-btn ghost icon sm" data-tip="Закрыть" aria-label="Закрыть">[[x]]</button></div>
+      <div class="turns s-scroll" id="turns"></div>
+      <div class="bulk" id="bulk" hidden></div>
+      <div id="rvPlayer"></div>
+    </section>
   </main>
 
   <aside class="side">
-    <div class="side-in s-scroll" data-for="0">
-      <h2>Для всей очереди</h2>
+    <div class="side-in s-scroll" data-for="0" role="group" aria-label="Распознавание">
       <div class="s-field"><span class="s-lab">Модель</span><button class="s-select" id="qModel" data-options="GigaAM v4 RNN-T|GigaAM v4 CTC|Whisper medium"><span>GigaAM v4 RNN-T</span>[[chevron-down]]</button></div>
       <div class="s-field"><span class="s-lab">Устройство</span><button class="s-select" data-options="Процессор|Intel Iris Xe"><span>Процессор</span>[[chevron-down]]</button></div>
       <div class="s-field"><span class="s-lab">Язык записи</span><button class="s-select" data-single><span>Определится сам</span></button></div>
-      <label class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" checked><span class="s-help">Делит текст по говорящим.</span></label>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" aria-label="Спикеры" checked><span class="s-help">Делит текст по говорящим.</span></div>
       <hr>
       <h2>Люди</h2>
       <div class="chips" data-people></div>
     </div>
-    <div class="side-in s-scroll" data-for="1" hidden>
-      <h2>Для этой записи</h2>
-      <label class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="live"><span class="s-help">Показывает слова во время записи.</span></label>
-      <label class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" checked><span class="s-help">Делит готовый текст по говорящим.</span></label>
+    <div class="side-in s-scroll" data-for="1" role="group" aria-label="Запись" hidden>
+      <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="live" aria-label="Текст на ходу"><span class="s-help">Показывает слова во время записи.</span></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" aria-label="Спикеры" checked><span class="s-help">Делит готовый текст по говорящим.</span></div>
       <hr>
       <h2>Участники</h2>
       <div class="s-input" style="flex:none">[[user-plus]]<input id="folkAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
       <div class="chips" id="folk"></div>
     </div>
+    <div class="side-in s-scroll" data-for="2" hidden>
+      <h2>Участники</h2>
+      <div class="voices" id="voices"></div>
+      <div class="s-input" style="flex:none">[[user-plus]]<input id="voiceAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
+    </div>
     <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false">[[settings]]Настройки</button></div>
   </aside>
+</div>
+
+<div class="find s-app" id="find" role="dialog" aria-label="Найти и заменить" hidden>
+  <header><span>Найти и заменить</span><button class="s-btn ghost icon sm" data-f="close" data-tip="Закрыть (Esc)" aria-label="Закрыть">[[x]]</button></header>
+  <div class="in"><div class="s-seg" role="group" aria-label="Действие"><i class="s-mark"></i><button aria-pressed="true" data-f="find">Найти</button><button aria-pressed="false" data-f="rep">Заменить</button></div>
+    <label class="f">Найти:<span class="s-input"><input id="fQ" spellcheck="false" autocomplete="off"></span></label>
+    <label class="f rp">Заменить на:<span class="s-input"><input id="fR" spellcheck="false" autocomplete="off"></span></label>
+    <div class="opts"><label class="s-line"><input type="checkbox" class="s-check" id="fW" checked>Слово целиком</label><label class="s-line"><input type="checkbox" class="s-check" id="fC">Учитывать регистр</label></div>
+    <div class="msg" id="fMsg" role="status"></div>
+    <footer><button class="s-btn rp" data-f="one">Заменить</button><button class="s-btn rp" data-f="all">Заменить все</button><button class="s-btn" data-f="next">Найти далее</button></footer></div>
+</div>
+<div class="help" id="help" popover>
+  <p><b>Время</b> у реплики – прослушать её, <kbd class="s-kbd">Пробел</kbd> – пауза</p>
+  <p><b>Имя</b> человека – в карточке справа (настоящее – чтобы потом узнавать его по голосу), говорящий у реплики – в списке рядом со временем</p>
+  <p><b>Текст</b> правится как обычный: <kbd class="s-kbd">Enter</kbd> разрезает реплику у курсора, <kbd class="s-kbd">Backspace</kbd> в начале сливает с предыдущей, <kbd class="s-kbd">Delete</kbd> в конце – со следующей</p>
+  <p><kbd class="s-kbd">Ctrl+Z</kbd> / <kbd class="s-kbd">Ctrl+Y</kbd> – отменить / вернуть</p>
+  <p><b>Выделить реплики</b> – <kbd class="s-kbd">Ctrl</kbd> и щелчок (<kbd class="s-kbd">Shift</kbd> – подряд), цифра <kbd class="s-kbd">1</kbd>–<kbd class="s-kbd">9</kbd> или кнопка в полосе «Выделено» – говорящий у выделенных</p>
+  <p><b>Карточку человека</b> перетащить на другую или стрелки в ней – все его реплики другому; на реплику – она (или выделенные) к этому человеку</p>
+  <p><kbd class="s-kbd">Ctrl+F</kbd> / <kbd class="s-kbd">Ctrl+H</kbd> – найти и заменить</p>
+  <p><b>Флажок</b> у реплики – пометить «проверить», флажок наверху – к следующей помеченной</p>
 </div>
 
 <dialog class="s-dialog s-app set" id="set" aria-labelledby="setT">
@@ -297,7 +444,7 @@ dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transfor
             <label class="look"><input type="radio" name="look" value="auto" checked><span class="mini" aria-hidden="true"><i data-theme="light"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span>[[monitor]]Как в Windows</span></label>
           </fieldset></li>
         <li><div class="it">[[type]]<div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="inter" style="font-family:Inter">Inter</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
-        <li><label class="it">[[hand]]<div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm"></div></label></li>
+        <li><div class="it">[[hand]]<div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
       </ul></div>
       <div class="card"><ul>
         <li><div class="it">[[languages]]<div><b>Язык программы</b><div class="s-help">Меню, кнопки и подсказки.</div></div><div class="ctl"><button class="s-select" data-single aria-label="Язык программы"><span>Русский</span></button></div></div></li>
@@ -340,27 +487,41 @@ const people = [{ name: "Анна Котова", n: 14, me: true }, { name: "И�
 
 // ---- записи. by – чем запись уже распознана: [модель, когда, подробность]
 const recs = [
-  { name: "Созвон с подрядчиком по монтажу, этап 2.m4a", dur: 3725, who: "3 участника", run: 42, by: [] },
-  { name: "Интервью с кандидатом.m4a", dur: 2710, who: "число участников определится само", by: [] },
-  { name: "Лекция про акустику помещений.mp3", dur: 5540, who: "1 участник", by: [["Whisper medium", "13 декабря, 10:05", ""]] },
-  { name: "Планёрка, понедельник.m4a", dur: 2284, who: "Анна Котова, Игорь Лесин", open: true, by: [["GigaAM v4 RNN-T", "сегодня, 12:40", "правки применены"], ["Whisper medium", "вчера, 18:20", ""], ["GigaAM v4 CTC", "12 декабря, 9:15", ""]] },
-  { name: "Заметки по дороге.m4a", dur: 372, who: "Анна Котова", by: [["GigaAM v4 RNN-T", "11 декабря, 20:02", ""]] },
+  { name: "Созвон с подрядчиком по монтажу, этап 2.m4a", dur: 3725, who: ["Спикер 1", "Спикер 2", "Спикер 3"], run: 42, by: [] },
+  { name: "Интервью с кандидатом.m4a", dur: 2710, who: [], by: [] },
+  { name: "Лекция про акустику помещений.mp3", dur: 5540, who: ["Спикер 1"], by: [["Whisper medium", "13 декабря, 10:05", ""]] },
+  { name: "Планёрка, понедельник.m4a", dur: 2284, who: ["Анна Котова", "Игорь Лесин", "Спикер 3"], open: true, by: [["GigaAM v4 RNN-T", "сегодня, 12:40", "правки применены"], ["Whisper medium", "вчера, 18:20", ""], ["GigaAM v4 CTC", "12 декабря, 9:15", ""]] },
+  { name: "Заметки по дороге.m4a", dur: 372, who: ["Анна Котова"], by: [["GigaAM v4 RNN-T", "11 декабря, 20:02", ""]] },
 ];
 let cur = -1, playing = false, pos = 0, rate = 1;
 const long = n => { const h = n / 3600 | 0, m = Math.round(n % 3600 / 60); return n < 60 ? `${n} с` : (h ? `${h} ч ` : "") + `${m} мин`; };
 const stem = n => { const k = n.lastIndexOf("."); return k > 0 ? [n.slice(0, k), n.slice(k)] : [n, ""]; };
 const fan = (i, r, n, sel) => `<button class="fan" data-more="${i}" data-n="${Math.min(n, 2)}" aria-expanded="${!!r.open}" data-tip="Есть и в ${esc(r.by.map(b => b[0]).filter(m => m !== sel).join(", "))}" aria-label="Другие расшифровки"><i></i><i></i><i>${I("chevron-down")}</i></button>`;
+// у кого есть имя – цвет свой, без имени – серая точка
+const chip = (n, lost) => { const k = people.findIndex(p => p.name === n); return `<span class="s-person" style="--v:var(${k < 0 ? "--text4" : "--v" + k % 8})"><i></i><span>${esc(n)}${lost ? " · не найден" : ""}</span></span>`; };
+function fitPeople() {   // плашки в один ряд; кто не поместился – под «+N», имена в подсказке
+  $$(".about").forEach(a => {
+    if (!a.clientWidth) return;
+    const all = [...a.querySelectorAll(".s-person:not(.rest)")], old = a.querySelector(".rest"), over = () => a.scrollWidth > a.clientWidth;
+    if (old) old.remove();
+    all.forEach(c => { c.hidden = false; c.style.flexShrink = 0; });
+    if (!over()) return;
+    const m = document.createElement("span"), gone = []; m.className = "s-person rest"; m.tabIndex = 0;
+    while (all.length > 1 && over()) { const c = all.pop(); c.hidden = true; gone.unshift(c.textContent); m.textContent = "+" + gone.length; m.dataset.tip = gone.join(", "); a.append(m); }
+    all[0].style.flexShrink = 1;
+  });
+}
 function row(r, i) {
   const sel = $("#qModel span").textContent, mine = r.by.some(b => b[0] === sel), rest = r.by.length - (mine ? 1 : 0);
-  const st = r.run ? `<span class="s-state run">${I("loader-circle", "s-spin")}Распознаётся, ${r.run} %</span>` : mine ? `<span class="s-state ok">${I("circle-check")}Готово</span>` : `<span class="s-state">${I("clock")}В очереди</span>`;
-  const by = !r.run && mine ? `<div class="by"><span>${esc(sel)}</span></div>` : "";
-  const vers = r.by.length ? `<ul class="vers">${r.by.map(([m, when, note], k) => `<li style="--i:${k}"><b>${esc(m)}${m === sel ? '<span class="s-tag">выбрана</span>' : ""}</b><span class="s-meta">${note ? note + " · " : ""}${when}</span><span class="s-row-end"><button class="s-btn ghost sm" data-open="${esc(m)}">Открыть</button><button class="s-btn ghost icon sm" data-ver="${i}|${esc(m)}" data-tip="Ещё" aria-label="Ещё, ${esc(m)}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
-  const inside = r.run ? `<div class="s-bar live"><i style="transform:scaleX(${r.run / 100})"></i></div><div class="s-meta">Распознано 26 мин из 1 ч 2 мин · осталось около 4 мин</div>` : vers;
-  return `<div class="s-row${r.run || r.open ? " open" : ""}" data-rec="${i}"${r.gone ? " hidden" : ""}><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm row-play${i === cur ? " on" : ""}" data-hear="${i}" data-tip="Слушать" aria-label="Слушать ${esc(r.name)}">${I(i === cur && playing ? "pause" : "play", i === cur ? "solid" : "")}</button><div style="min-width:0"><div class="title">${r.edit ? `<div class="s-input"><input value="${esc(stem(r.name)[0])}" aria-label="Имя записи" maxlength="200" spellcheck="false"><span>${esc(stem(r.name)[1])}</span></div>` : `<div class="s-name"><span>${esc(r.name.slice(0, -9))}</span><span>${esc(r.name.slice(-9))}</span></div><button class="pen" data-pen="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(r.name)}">${I("pencil")}</button>`}</div><div class="s-meta">${r.dur ? long(r.dur) : "длительность определяется"} · ${esc(r.who)}</div></div><div style="min-width:0">${st}${by}</div><div>${rest ? fan(i, r, rest, sel) : ""}</div><div class="s-row-end">${mine && !r.run ? `<button class="s-btn sm" data-open="${esc(sel)}">Открыть</button>` : ""}<button class="s-btn ghost icon sm" data-menu="${i}" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button></div></div>${inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : ""}</div>`;
+  const st = r.st === "paused" ? `<span class="s-state warn">${I("pause")}На паузе</span>` : r.st === "missing" ? `<span class="s-state warn">${I("triangle-alert")}Нет файла</span>` : r.st === "error" ? `<span class="s-state err">${I("circle-x")}Ошибка</span>` : r.run ? `<span class="s-state run">${I("loader-circle", "s-spin")}Распознаётся, ${r.run} %</span>` : mine ? `<span class="s-state ok">${I("circle-check")}Готово</span>` : `<span class="s-state">${I("clock")}В очереди</span>`;
+  const by = !r.run && mine && r.by.length > 1 ? `<div class="by"><span>${esc(sel)}</span></div>` : "";
+  const vers = r.by.length ? `<ul class="vers">${r.by.map(([m, when, note], k) => `<li style="--i:${k}"><b>${esc(m)}${m === sel ? '<span class="s-tag">выбрана</span>' : ""}</b><span class="s-meta">${when}</span><span class="s-row-end"><button class="s-btn ghost sm" data-open="${esc(m)}">Открыть</button><button class="s-btn ghost icon sm" data-ver="${i}|${esc(m)}" data-tip="Ещё" aria-label="Ещё, ${esc(m)}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
+  const inside = r.st === "error" ? `<div class="s-meta err">${esc(r.why)}</div>` : r.st === "paused" ? `<div class="s-bar warn"><i style="transform:scaleX(${r.part / 100})"></i></div>` : r.run ? `<div class="s-bar live"><i style="transform:scaleX(${r.run / 100})"></i></div>` : vers;
+  return `<div class="s-row${r.run || r.open || r.part || r.why ? " open" : ""}" data-rec="${i}"${r.gone ? " hidden" : ""}><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm row-play${i === cur ? " on" : ""}" data-hear="${i}"${r.st === "missing" ? " disabled" : ""} data-tip="Слушать" aria-label="Слушать ${esc(r.name)}">${I(i === cur && playing ? "pause" : "play", i === cur ? "solid" : "")}</button><div style="min-width:0"><div class="title">${r.edit ? `<div class="s-input"><input value="${esc(stem(r.name)[0])}" aria-label="Имя записи" maxlength="200" spellcheck="false"><span>${esc(stem(r.name)[1])}</span></div>` : `<div class="s-name"><span>${esc(r.name.slice(0, -9))}</span><span>${esc(r.name.slice(-9))}</span></div><button class="pen" data-pen="${i}" data-tip="Переименовать" aria-label="Переименовать ${esc(r.name)}">${I("pencil")}</button>`}</div><div class="about">${r.dur ? `<span class="s-meta">${long(r.dur)}</span>` : ""}${r.who.map(n => chip(n, (r.lost || []).includes(n))).join("")}</div></div><div style="min-width:0">${st}${by}</div><div>${rest ? fan(i, r, rest, sel) : ""}</div><div class="s-row-end">${mine && !r.run ? `<button class="s-btn sm" data-open="${esc(sel)}">Открыть</button>` : ""}<button class="s-btn ghost icon sm" data-menu="${i}" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button></div></div>${inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : ""}</div>`;
 }
 const empty = () => { const no = recs.every(r => r.gone); $("#queue").hidden = no; $("#none").hidden = !no; };
-function drawQueue() { $("#queue").innerHTML = recs.map(row).join(""); empty(); }
-function drawRow(i) { const t = document.createElement("template"); t.innerHTML = row(recs[i], i); $(`[data-rec="${i}"]`).replaceWith(t.content); return $(`[data-rec="${i}"]`); }
+function drawQueue() { $("#queue").innerHTML = recs.map(row).join(""); empty(); fitPeople(); }
+function drawRow(i) { const t = document.createElement("template"); t.innerHTML = row(recs[i], i); $(`[data-rec="${i}"]`).replaceWith(t.content); fitPeople(); return $(`[data-rec="${i}"]`); }
 function rename(i) {
   const r = recs[i]; r.edit = true; const f = drawRow(i).querySelector(".title input"); f.focus(); f.select(); let over = false;
   const end = (ok, back) => { if (over) return; over = true; r.edit = false; const v = f.value.trim(); if (ok && v) r.name = v + stem(r.name)[1]; const el = drawRow(i); if (i === cur) $("#plName").textContent = r.name; if (back) el.querySelector(".pen").focus(); };
@@ -373,9 +534,9 @@ const plural = (n, a, b, c) => n % 10 === 1 && n % 100 !== 11 ? a : n % 10 > 1 &
 function addFiles(list, x, y) {
   const fresh = [], twice = [], odd = [];
   for (const f of list) (!MEDIA.test(f.name) ? odd : recs.some(r => !r.gone && r.name === f.name) ? twice : fresh).push(f);
-  const at = recs.length; fresh.forEach(f => { const r = { name: f.name, dur: f.dur || 0, who: "число участников определится само", by: [] }; recs.push(r); if (f.size) measure(f, r); });
+  const at = recs.length; fresh.forEach(f => { const r = { name: f.name, dur: f.dur || 0, who: [], by: [] }; recs.push(r); if (f.size) measure(f, r); });
   if (fresh.length) {
-    empty(); $("#queue").insertAdjacentHTML("beforeend", recs.slice(at).map((r, k) => row(r, at + k)).join(""));
+    empty(); $("#queue").insertAdjacentHTML("beforeend", recs.slice(at).map((r, k) => row(r, at + k)).join("")); fitPeople();
     const rows = recs.slice(at).map((r, k) => $(`[data-rec="${at + k}"]`)), box = $("#list"); box.scrollTo({ top: box.scrollHeight });
     rows.forEach((el, k) => {
       const to = el.getBoundingClientRect(); if (x !== undefined) fly(x, y, to, k);
@@ -415,7 +576,7 @@ async function showDrag() {
   const t = showDrag.n = (showDrag.n || 0) + 1, s = t > 1 ? ` ${t}` : "";
   addFiles([{ name: `Встреча с заказчиком${s}.m4a`, dur: 2940 }, { name: `Обзвон поставщиков${s}.mp3`, dur: 1260 }, { name: "Смета.xlsx" }], x, y); b.disabled = false;
 }
-drawQueue();
+drawQueue(); new ResizeObserver(fitPeople).observe($("#list"));
 $("[data-people]").innerHTML = people.map((p, i) => `<span class="s-person" style="--v:var(--v${i})"><i></i>${esc(p.name)}</span>`).join("");
 
 // ---- плеер: звука в макете нет, время идёт по-настоящему
@@ -427,17 +588,17 @@ function markPl() {
   $$("[data-hear]").forEach(x => { const me = +x.dataset.hear === cur; x.classList.toggle("on", me); saysoUI.swap(x, me && playing ? "pause" : "play", me ? "solid" : ""); x.querySelector(".s-ic:not(.was)").classList.toggle("solid", me); x.dataset.tip = me && playing ? "Пауза" : "Слушать"; });
 }
 function openPl(i) {
-  if (i !== cur) { cur = i; pos = i === 3 ? 754 : 0; $("#plName").textContent = recs[i].name; $("#plSeek").max = recs[i].dur; $("#plDur").textContent = clockOf(recs[i].dur); }
+  if (i !== cur) { cur = i; pos = i === 3 ? 96 : 0; stopAt = null; $("#plName").textContent = recs[i].name; $("#plSeek").max = recs[i].dur; $("#plDur").textContent = clockOf(recs[i].dur); }
   if (pl.hidden) { pl.getAnimations().forEach(a => a.cancel()); pl.hidden = false; saysoUI.move(pl, { transform: ["translateY(100%)", "none"], opacity: [0, 1] }, { duration: 350, easing: saysoUI.ease("spring") }); }
   drawPl(); markPl();
 }
 function hearRec(i) { playing = i === cur ? !playing : true; openPl(i); }
 function closePl() { playing = false; cur = -1; markPl(); saysoUI.move(pl, { transform: ["none", "translateY(100%)"], opacity: [1, 0] }, { duration: 180, easing: saysoUI.ease("ease-out") }).finished.then(() => { if (cur < 0) pl.hidden = true; }, () => {}); }
-setInterval(() => { if (!playing) return; pos = Math.min(recs[cur].dur, pos + .25 * rate); if (pos >= recs[cur].dur) { playing = false; markPl(); } drawPl(); }, 250);
-$("#plPlay").onclick = () => hearRec(cur);
+setInterval(() => { if (!playing) return; pos = Math.min(recs[cur].dur, pos + .1 * rate); if (stopAt !== null && pos >= stopAt) { pos = stopAt; stopAt = null; playing = false; markPl(); } else if (pos >= recs[cur].dur) { playing = false; markPl(); } drawPl(); track(); }, 100);
+$("#plPlay").onclick = () => { stopAt = null; hearRec(cur); };
 $("#plClose").onclick = closePl;
-$$("[data-skip]").forEach(b => b.onclick = () => { pos = Math.max(0, Math.min(recs[cur].dur, pos + +b.dataset.skip)); drawPl(); });
-$("#plSeek").addEventListener("input", e => { pos = +e.target.value; drawPl(); });
+$$("[data-skip]").forEach(b => b.onclick = () => { pos = Math.max(0, Math.min(recs[cur].dur, pos + +b.dataset.skip)); stopAt = null; drawPl(); track(); });
+$("#plSeek").addEventListener("input", e => { pos = +e.target.value; stopAt = null; drawPl(); track(); });
 let loud = 80;
 const vol = v => { const k = $("#plVol"), b = $("#plMute"), off = v === 0; k.value = v; k.style.setProperty("--p", v + "%"); if (!off) loud = v; saysoUI.swap(b, off ? "volume-x" : "volume-2"); b.dataset.tip = off ? "Включить звук" : "Выключить звук"; b.setAttribute("aria-label", b.dataset.tip); };
 $("#plVol").addEventListener("input", e => vol(+e.target.value));
@@ -453,14 +614,12 @@ $("#plRate").onclick = e => {   // список частых скоростей,
   k.oninput = () => { set(k.value); show(); box.querySelectorAll(".s-opt").forEach(o => o.setAttribute("aria-selected", String(o.textContent === rateText(k.value)))); };
   const on = document.activeElement; on.blur(); on.focus({ preventScroll: true });
 };
-document.addEventListener("keydown", e => { if (e.key === " " && cur >= 0 && !dlg.open && !e.target.closest("button,input,[tabindex='0']")) { e.preventDefault(); hearRec(cur); } });
+document.addEventListener("keydown", e => { if (e.key === " " && cur >= 0 && !dlg.open && !e.target.closest("button,input,[contenteditable],[tabindex='0']")) { e.preventDefault(); stopAt = null; hearRec(cur); } });
 
 // ---- шапка и боковая колонка
 const tabs = $$("#tabs button");
-function openTab(i) {
-  saysoUI.choose(tabs[i]); saysoUI.slide($("#main"), i);
-  $$(".side-in").forEach(s => { const on = +s.dataset.for === i; if (on && s.hidden) saysoUI.move(s, { opacity: [0, 1] }, { duration: 200 }); s.hidden = !on; });
-}
+const sideShow = i => $$(".side-in").forEach(s => { const on = +s.dataset.for === i; if (on && s.hidden) saysoUI.move(s, { opacity: [0, 1] }, { duration: 200 }); s.hidden = !on; });
+function openTab(i) { if (!rev.hidden) leaveEdit(); saysoUI.choose(tabs[i]); saysoUI.slide($("#main"), i); sideShow(i); }
 tabs.forEach((b, i) => b.onclick = () => openTab(i));
 const placeAll = () => $$(".s-tabs,.s-seg").forEach(g => saysoUI.place(g, true));
 
@@ -485,7 +644,7 @@ let wave = 0;
 const level = () => { wave++; $$(".src").forEach((s, i) => { const talk = Math.sin(wave / 9 + i * 2.6) > -.35, v = talk ? .34 + .34 * Math.abs(Math.sin(wave * .55 + i)) + Math.random() * .16 : .05 + Math.random() * .04; saysoUI.level(s.querySelector(".s-level"), recOn() && s.firstElementChild.getAttribute("aria-pressed") === "true" ? v : 0); }); };
 function sources() {   // оба выключены: до записи начать нельзя, во время записи – сказать, что пишется тишина
   const none = !$(".src [aria-pressed='true']"), on = recOn(), d = $("#deckSay"); $("#rec").disabled = none && !on;
-  if (none) d.textContent = on ? "Оба источника выключены, пишется тишина" : "Включите микрофон или звук компьютера"; else if (on) d.textContent = "Идёт запись"; else if (!d.querySelector("button")) d.textContent = "Готов к записи";
+  if (none) d.textContent = on ? "Оба источника выключены, пишется тишина" : "Включите микрофон или звук компьютера"; else if (on) d.textContent = "Идёт запись"; else if (d.textContent !== "Сохранено") d.textContent = "Готов к записи";
 }
 $$("[data-src]").forEach(b => b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.dataset.tip = (on ? "Выключить " : "Включить ") + b.getAttribute("aria-label").toLowerCase(); saysoUI.swap(b, b.dataset.src.split("|")[on ? 0 : 1]); sources(); });
 saysoUI.roll($("#clock"), "0:00:00");
@@ -496,8 +655,8 @@ $("#rec").onclick = () => {
     sec = 0; said = 0; $("#words").innerHTML = ""; folk = folk.filter(p => p.me); drawFolk(); paper(); saysoUI.roll($("#clock"), hms(0)); sources();
     tSec = setInterval(() => saysoUI.roll($("#clock"), hms(++sec)), 1000); tLine = setInterval(line, 2400); tLev = setInterval(level, 100);
   } else {
-    $("#deckSay").innerHTML = `Сохранено <button class="link">Показать в папке</button>`;
-    const k = recs.findIndex(r => r.run) + 1; recs.splice(k, 0, { name: "Запись 15 декабря, 14-32.m4a", dur: Math.max(1, sec), who: "из диктофона", by: [] }); if (cur >= k) cur++; drawQueue();
+    $("#deckSay").innerHTML = "Сохранено";
+    const k = recs.findIndex(r => r.run) + 1; recs.splice(k, 0, { name: "Запись 15 декабря, 14-32.m4a", dur: Math.max(1, sec), who: folk.length > 1 ? folk.map(p => p.name) : [], by: [] }); if (cur >= k) cur++; drawQueue();
   }
 };
 $("#live").onchange = paper;
@@ -584,29 +743,360 @@ $("#folks").onclick = async e => {
 };
 drawPeople();
 
+// ---- правки. Поведение – как в ui/review.js: реплики не меняют, а заменяют, шаг отмены – копия списка
+// [кто, текст]: ! в начале – помечена, * у слова – распознано неуверенно
+const MEET = [
+  [0, "Добрый день, коллеги. Давайте начнём с переезда, времени до первого числа мало."], [1, "Я вчера был на новом этаже. Электрику закончили, интернет обещают подключить в четверг."],
+  [0, "В четверг какого числа, этого или следующего?"], [1, "Этого. Монтажники подтвердили, но просили продублировать заявку письмом."], [0, "Продублируй, пожалуйста, сегодня, чтобы не потерялось."], [1, "Хорошо, после встречи отправлю."],
+  [2, "У меня вопрос по столам. Их *сорок или сорок два? В смете одно, в заказе другое."], [1, "Сорок два. В смете старая цифра, ещё до того, как к нам присоединился отдел *сопровождения."], [2, "Тогда надо поправить смету, иначе бухгалтерия завернёт."],
+  [0, "!Марина обещала прислать новую версию к *среде, но я её пока не видела."], [2, "Я ей напишу."], [0, "Спасибо. Что с переговорными?"],
+  [1, "Две готовы полностью, в третьей нет экрана. Поставщик говорит, что привезёт до конца недели."], [0, "А если не привезёт?"], [1, "Тогда перевесим экран из старого офиса. Он рабочий, только *крепление другое."], [2, "Крепление я могу купить, это недорого."], [0, "Давайте так и сделаем. Если в пятницу экрана нет, снимаем старый."],
+  [1, "Принято. Ещё момент: пропуска. Список нужно сдать за три дня до переезда."], [0, "Кто собирает список?"], [2, "Обычно это делает секретарь, но она в отпуске до понедельника."], [0, "Тогда возьмите на себя, хорошо? Там всего пятьдесят человек."], [2, "Возьму. Только пришлите мне фамилии подрядчиков, у меня их нет."], [1, "Подрядчиков шестеро, пришлю сегодня вместе с заявкой."],
+  [0, "Теперь про сам день. Грузчики приезжают в девять?"], [1, "В восемь тридцать. Попросили, чтобы к их приезду коробки уже стояли у лифта."], [2, "!Лифт грузовой согласован? В прошлый раз нас не пустили без *наряда."], [1, "Согласован с восьми до двух. Наряд у охраны, копия у меня."], [0, "Отлично. Значит, упаковаться нужно накануне."],
+  [2, "Коробки и скотч привезут во вторник. Раздам по отделам сама."], [0, "А маркировка? Чтобы потом не искать, где чьё."], [2, "Сделаю наклейки: этаж, комната, фамилия."], [1, "И отдельно пометьте технику, её повезут первой машиной."], [0, "Серверы тоже первой?"], [1, "Нет, серверы вечером, когда все закончат работать. Их перевозит *Павел со своей командой."], [0, "Сколько мы будем без связи?"], [1, "По плану два часа, с восьми до десяти вечера."], [0, "Предупредите всех заранее, пожалуйста. Лучше письмом и ещё раз в день переезда."], [2, "Напишу текст и пришлю вам на проверку."],
+  [0, "Хорошо. Остался бюджет. Мы укладываемся?"], [1, "Почти. Перерасход около трёх процентов, в основном из-за второй машины."], [0, "!Это *терпимо. Зафиксируйте в итогах, чтобы не было вопросов."], [2, "Итоги разошлю до вечера."], [0, "Тогда на сегодня всё. Встречаемся в четверг в это же время."], [1, "Спасибо, до четверга."],
+];
+const NOTES = [[0, "Мысли по дороге, пока не забыл."], [0, "Первое: попросить у арендодателя план вентиляции, без него не согласуют *перегородки."], [0, "Второе: забрать ключи от склада до пятницы."], [0, "!Третье: узнать, можно ли перенести *поверку счётчиков на январь."], [0, "И не забыть позвонить в сервис, у них короткий день."]];
+let uid = 0;
+const build = src => { let t = .6; return src.map(([v, s]) => { const words = s.replace(/^!/, "").split(" ").map(w => ({ w: w.replace(/^\*/, ""), u: w[0] === "*" })), a = t, b = a + words.reduce((n, x) => n + .14 + x.w.length * .058, 0); t = b + .5; return { id: ++uid, v, a, b, words, flag: s[0] === "!" }; }); };
+recs[3].turns = build(MEET); recs[4].turns = build(NOTES); recs[2].turns = build(MEET.filter(x => x[0] === 1).map(x => [0, x[1]]));
+[2, 3, 4].forEach(i => { recs[i].dur = Math.ceil(recs[i].turns.at(-1).b + 1); }); drawQueue();
+const NAMES = { 2: ["Спикер 1"], 3: ["Анна Котова", "Игорь Лесин", "Спикер 3"], 4: ["Анна Котова"] };
+
+const eds = [], drafts = [], rev = $("#rev"), box = $("#turns"), rows = new Map(), cards = new Map();
+let ed = null, picked = new Set(), anchor = 0, heardId = 0, stopAt = null, lastFlag = 0, was = { tab: 0, player: false };
+const words = s => s.replace(/\s+/g, " ").trim().split(" ").filter(Boolean), plain = t => t.words.map(w => w.w).join(" ");
+const turnAt = id => ed.turns.findIndex(t => t.id === id), voice = id => ed.spk.find(s => s.id === id), hm = () => new Date().toLocaleTimeString("ru", { hour: "2-digit", minute: "2-digit" });
+// «Применить» доступна, только если текст, люди или пометки отличаются от применённых; отмена до них тоже считается
+const sig = e => JSON.stringify([e.turns.map(t => [t.v, t.a, !!t.flag, plain(t)]), e.spk]), dirty = e => sig(e) !== e.applied, say = t => { ed.say = t; $("#rvSay").textContent = t; $("#rvModel").textContent = ed.model + (t ? " · " : ""); };
+
+let busy = false;
+function drawSave() { const a = document.activeElement, typed = a && (a.matches(".s-say") && a._html !== undefined && words(a.textContent).join(" ") !== plain(a.closest(".s-turn")._t) || nameEdit >= 0 && voice(nameEdit) && a.matches(".voice.edit input") && a.value.trim() && a.value.trim() !== voice(nameEdit).name); $("#rvSave").disabled = busy || !ed || !(typed || dirty(ed)); }
+["input", "focusout"].forEach(n => document.addEventListener(n, e => { if (e.target.matches(".s-say,.voice.edit input")) drawSave(); }));
+
+// ---- вкладки правок
+function drawTabs() {
+  $$(".etab").forEach(e => { if (!eds.includes(e._ed)) e.remove(); });
+  eds.forEach(e => {
+    let t = $$(".etab").find(x => x._ed === e), fresh = !t;
+    if (fresh) { t = document.createElement("span"); t.className = "etab"; t._ed = e; t.innerHTML = `<button role="tab" aria-selected="false">${I("pencil")}<span></span></button><button class="s-tab-x" data-tip="Закрыть правки" aria-label="Закрыть правки">${I("x")}</button>`; $("#tabs").append(t); }
+    const many = eds.some(x => x !== e && x.rec === e.rec); t.querySelector("[role=tab] span").textContent = stem(e.rec.name)[0] + (many ? " · " + e.model : "");
+    if (fresh) saysoUI.move(t, { opacity: [0, 1], transform: ["translateX(-12px)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") });
+  });
+}
+function openEdit(rec, model) {
+  let e = eds.find(x => x.rec === rec && x.model === model);
+  if (!e) {
+    const k = drafts.findIndex(x => x.rec === rec && x.model === model);
+    if (k >= 0) { e = drafts.splice(k, 1)[0]; e.note = e.saved; }
+    else { const names = NAMES[recs.indexOf(rec)] || ["Спикер 1"], base = (rec.turns || build(NOTES)).map(t => ({ ...t })); e = { rec, model, base, turns: base.slice(), names, spk: names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, say: "", top: 0 }; e.applied = sig(e); }
+    eds.push(e);
+  }
+  drawTabs(); showEdit(e);
+}
+function showEdit(e) {
+  if (ed === e && !rev.hidden) return;
+  const inside = !rev.hidden; if (ed) ed.top = box.scrollTop;
+  ed = e; picked.clear(); anchor = 0; heardId = 0; lastFlag = 0; saysoUI.hear(null); stopAt = null;
+  if (!inside) { was = { tab: tabs.findIndex(b => b.getAttribute("aria-selected") === "true"), player: !pl.hidden }; }
+  saysoUI.choose($$(".etab").find(t => t._ed === e).firstElementChild); sideShow(2); movePlayer(true); saysoUI.slide($("#main"), 2);
+  $("#rvName").textContent = stem(e.rec.name)[0]; say(e.say);
+  $("#rvDraft").hidden = !e.note; $("#rvDraft p").textContent = `Подхвачен черновик правок от ${e.note}. «Сбросить правки» вернёт исходную расшифровку.`;
+  rows.clear(); cards.clear(); box.innerHTML = ""; $("#voices").innerHTML = ""; sync(true); box.scrollTop = e.top;
+  const i = recs.indexOf(e.rec); if (i !== cur) playing = false; openPl(i); if (!pos) pos = 0; lane(); track();
+  if (inside) saysoUI.move(box, { opacity: [0, 1] }, { duration: 200 }); if (findOn()) findRun();
+}
+function leaveEdit() { if (ed) ed.top = box.scrollTop; saysoUI.hear(null); findClose(); movePlayer(false); if (!was.player && !playing) { pl.hidden = true; cur = -1; markPl(); } }
+function movePlayer(here) { const to = here ? $("#rvPlayer") : $(".pane"); if (pl.parentNode === to) return; here ? to.append(pl) : $(".foot").before(pl); if (here) pl.hidden = false; }
+async function closeEdit(e) {
+  if (dirty(e)) {
+    showEdit(e); const v = await choice3(); if (!v) return; if (v === "save") { if (!await apply()) return; } else { e.saved = new Date().toLocaleString("ru").slice(0, 17); drafts.push(e); }
+  }
+  const k = eds.indexOf(e), here = ed === e && !rev.hidden; eds.splice(k, 1); drawTabs();
+  if (here) { const next = eds[k] || eds[k - 1]; if (next) showEdit(next); else openTab(was.tab < 2 ? Math.max(0, was.tab) : 0); }
+  if (ed === e) ed = eds[0] || null; saysoUI.place($("#tabs"));
+}
+function choice3() {
+  return new Promise(res => {
+    const d = document.createElement("dialog"); d.className = "s-dialog s-app"; d.innerHTML = `<h3>Применить правки?</h3><p>Черновик подхватится, когда снова откроете «Правки»</p><footer class="three"><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn" value="draft">Оставить черновиком</button><button class="s-btn primary" value="save">Применить</button></footer>`;
+    document.body.append(d); d.onclick = e => { const b = e.target.closest("button"); if (b) d.close(b.value); else if (e.target === d) d.close(""); }; d.onclose = () => { res(d.returnValue); setTimeout(() => d.remove(), 220); }; d.showModal();
+  });
+}
+
+// ---- изменение – шаг отмены
+const snap = () => ({ turns: ed.turns.slice(), spk: ed.spk.map(s => ({ ...s })) });
+function touched() { ed.edits++; say(`правок: ${ed.edits} · черновик сохранён ${hm()}`); drawTabs(); drawSave(); }
+function change(fn, after) { const old = snap(); if (!fn()) return false; ed.undo.push(old); ed.redo = []; touched(); sync(); if (after) after(); return true; }
+function step(from, to) { if (!from.length) return; to.push(snap()); const s = from.pop(); ed.turns = s.turns; ed.spk = s.spk; touched(); sync(); }
+const put = (id, patch) => { const i = turnAt(id); ed.turns[i] = { ...ed.turns[i], ...patch }; };
+// время слова внутри реплики – по длине слов
+const weight = w => w.w.length + 2.4;
+function timeOf(t, n) { const all = t.words.reduce((s, w) => s + weight(w), 0), to = t.words.slice(0, n).reduce((s, w) => s + weight(w), 0); return t.a + (t.b - t.a) * to / (all || 1); }
+function wordAt(t, at) { const all = t.words.reduce((s, w) => s + weight(w), 0); let left = (at - t.a) / (t.b - t.a) * all; for (let i = 0; i < t.words.length; i++) { left -= weight(t.words[i]); if (left < 0) return i; } return t.words.length - 1; }
+function setText(id, text) {   // у нетронутых слов остаются их отметки; пустая реплика исчезает
+  const i = turnAt(id), t = ed.turns[i], now = words(text); if (i < 0 || now.join(" ") === plain(t)) return false;
+  if (!now.length) { ed.turns.splice(i, 1); return true; }
+  let a = 0, z = 0; const old = t.words; while (a < now.length && a < old.length && now[a] === old[a].w) a++; while (z < now.length - a && z < old.length - a && now.at(-1 - z) === old.at(-1 - z).w) z++;
+  put(id, { words: [...old.slice(0, a), ...now.slice(a, now.length - z).map(w => ({ w })), ...old.slice(old.length - z)] }); return true;
+}
+function split(id, n) {
+  const i = turnAt(id), t = ed.turns[i]; if (i < 0 || n <= 0 || n >= t.words.length) return 0; const at = timeOf(t, n), next = { ...t, id: ++uid, a: at, words: t.words.slice(n), flag: false };
+  ed.turns.splice(i, 1, { ...t, b: at, words: t.words.slice(0, n) }, next); return next.id;
+}
+function glue(id) { const i = turnAt(id); if (i < 1) return false; const a = ed.turns[i - 1], b = ed.turns[i]; ed.turns.splice(i - 1, 2, { ...a, b: b.b, words: a.words.concat(b.words), flag: a.flag || b.flag }); return true; }
+function give(ids, to) {
+  let n = 0; const name = voice(to).name; change(() => { ids.forEach(id => { const i = turnAt(id); if (i >= 0 && ed.turns[i].v !== to) { put(id, { v: to }); n++; } }); return n; });
+  const one = ids.length === 1; say(n ? `${one ? "Реплика" : `Реплики (${ids.length})`} → «${name}»` : `${one ? "Реплика уже" : "Реплики уже"} у «${name}»`);
+}
+function giveAll(from, to) { const a = voice(from).name, b = voice(to).name; change(() => { ed.turns = ed.turns.map(t => t.v === from ? { ...t, v: to } : t); ed.spk = ed.spk.filter(s => s.id !== from); return true; }); say(`Реплики «${a}» → «${b}», номера спикеров обновлены`); }
+function newVoice(name) { const id = Math.max(-1, ...ed.spk.map(s => s.id), ...ed.undo.flatMap(u => u.spk.map(s => s.id))) + 1; ed.spk.push({ id, name: name || `Спикер ${ed.spk.length + 1}` }); return id; }
+
+// ---- отрисовка: строка живёт, пока жива реплика; меняются только её части
+function rowOf(t) {
+  const e = document.createElement("div"); e.className = "s-turn"; e.dataset.id = t.id;
+  const op = (k, icon, tip, name) => `<button class="s-btn ghost icon sm" data-op="${k}" data-tip="${tip}" aria-label="${name}">${I(icon)}</button>`;
+  e.innerHTML = `<button class="s-time" aria-label="Слушать реплику"></button><button class="s-who" aria-haspopup="listbox"><i></i><span></span></button><p class="s-say" spellcheck="false" role="textbox" aria-label="Текст реплики"></p><div class="s-ops">${op("up", "arrow-up-to-line", "Слить с предыдущей репликой (говорящий остаётся от предыдущей)", "Слить с предыдущей")}${op("flag", "flag", "Пометить: нужно проверить", "Пометить")}${op("cut", "trash-2", "Удалить реплику (шум, не речь)", "Удалить реплику")}</div>`;
+  e.querySelector(".s-say").contentEditable = "plaintext-only"; return e;
+}
+function fillRow(e, t, first) {
+  const s = voice(t.v); e.classList.toggle("flag", t.flag); e.classList.toggle("first", first); e.querySelector("[data-op=flag]").setAttribute("aria-pressed", String(!!t.flag));
+  const w = e.querySelector(".s-who"); if (w.dataset.v !== String(s.id) || w.lastChild.textContent !== s.name) { const moved = w.dataset.v !== undefined && w.dataset.v !== String(s.id); w.dataset.v = s.id; w.style.setProperty("--v", `var(--v${s.id % 8})`); w.lastChild.textContent = s.name; s.name.length > 14 ? w.dataset.tip = s.name : delete w.dataset.tip; if (moved) saysoUI.move(w, { opacity: [0, 1], transform: ["translateX(-8px)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); }
+  if (e._t === t) return; e._t = t; e.querySelector(".s-time").textContent = clockOf(t.a);
+  const p = e.querySelector(".s-say"), html = t.words.map(x => `<span${x.u ? ' class="unsure"' : ""}>${esc(x.w)}</span>`).join(" "); if (p._html !== html || p.textContent !== plain(t)) { p.innerHTML = html; p._html = html; }
+}
+function sync(still) {
+  const live = new Set(ed.turns.map(t => t.id)); let prev = null;
+  for (const [id, e] of rows) if (!live.has(id)) { rows.delete(id); picked.delete(id); e.inert = true; delete e.dataset.id; still ? e.remove() : saysoUI.leave(e).then(() => e.remove()); }
+  ed.turns.forEach((t, i) => {
+    let e = rows.get(t.id); const fresh = !e; if (fresh) rows.set(t.id, e = rowOf(t)); fillRow(e, t, !i);
+    if (fresh) { prev ? prev.after(e) : box.prepend(e); if (!still) { e.hidden = true; saysoUI.back(e); } } prev = e;
+  });
+  $("#rvUndo").disabled = !ed.undo.length; $("#rvRedo").disabled = !ed.redo.length;
+  drawVoices(still); marks(); drawSave(); if (!still) lane(); if (findOn()) findSoon();
+}
+function marks() {
+  for (const [id, e] of rows) { const on = picked.has(id); e.classList.toggle("sel", on); e.classList.toggle("on", id === heardId); }
+  const b = $("#bulk"), n = picked.size, key = n ? ed.spk.map(s => s.id + s.name).join() : "";
+  if (n && b.hidden) { b.hidden = false; saysoUI.move(b, { opacity: [0, 1], transform: ["translateY(16px) scale(.96)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); }
+  rev.classList.toggle("many", !!n); if (!n) { b.hidden = true; b._key = ""; return; }
+  if (b._key !== key) { b._key = key; b.innerHTML = `<div><b>Выделено: <span></span></b>${ed.spk.slice(0, 9).map((s, k) => `<button class="s-btn sm" data-to="${s.id}" style="--v:var(--v${s.id % 8})"><i class="dot"></i><span>${esc(s.name)}</span><kbd class="s-kbd">${k + 1}</kbd></button>`).join("")}<button class="s-btn icon sm" data-to="more" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">Снять</button></div>`; b.querySelector("b span").textContent = n;
+    const bar = b.firstElementChild, more = bar.querySelector("[data-to=more]"), l = [...bar.querySelectorAll("[style]")], over = () => bar.scrollWidth > bar.clientWidth; more.style.display = "none";   // кто не поместился – под «…»
+    if (ed.spk.length > 9 || over()) { more.style.display = ""; while (l.length && over()) l.pop().remove(); } }
+  b.querySelector("b span").textContent = n;
+}
+addEventListener("resize", () => { if (ed && picked.size) { $("#bulk")._key = ""; marks(); } });
+// участники
+let nameEdit = -1;
+function drawVoices(still) {
+  const list = $("#voices"), live = new Set(ed.spk.map(s => s.id)); let prev = null;
+  for (const [id, e] of cards) if (!live.has(id)) { cards.delete(id); delete e.dataset.k; still ? e.remove() : saysoUI.leave(e).then(() => e.remove()); }
+  ed.spk.forEach((s, k) => {
+    let e = cards.get(s.id); const fresh = !e; if (fresh) { e = document.createElement("div"); cards.set(s.id, e); e.className = "voice"; e.style.setProperty("--v", `var(--v${s.id % 8})`); }
+    e.dataset.k = s.id; const time = clockOf(ed.turns.filter(t => t.v === s.id).reduce((n, t) => n + t.b - t.a, 0)), edit = nameEdit === s.id, html = `${s.name}|${edit}|${ed.spk.length > 1}`;
+    if (e._html !== html) {
+      e._html = html; e.classList.toggle("edit", edit);
+      e.innerHTML = `<span class="num"></span>` + (edit ? `<div class="s-input"><input value="${esc(s.name)}" aria-label="Имя" maxlength="200" spellcheck="false"></div>`
+        : `<div style="min-width:0"><div class="nm">${esc(s.name)}</div><span class="s-meta"></span></div><div class="acts"><button class="s-btn ghost icon" data-v-ren data-tip="Переименовать" aria-label="Переименовать ${esc(s.name)}">${I("pencil")}</button>${ed.spk.length > 1 ? `<button class="s-btn ghost icon" data-v-give data-tip="Все реплики – другому человеку" aria-label="Все реплики – другому человеку">${I("arrow-right-left")}</button>` : ""}</div>`);
+    }
+    e.querySelector(".num").textContent = k < 9 ? k + 1 : ""; const m = e.querySelector(".s-meta"); if (m) m.textContent = time;
+    if (fresh) { prev ? prev.after(e) : list.prepend(e); if (!still) { e.hidden = true; saysoUI.back(e); } } prev = e;
+  });
+}
+function rename2(id) {   // имя человека: под полем – сохранённые голоса, которых здесь ещё нет
+  nameEdit = id; drawVoices(); const card = cards.get(id), f = card.querySelector("input"); f.focus(); f.select(); let over = false, at = -1;
+  const sug = document.createElement("div"); sug.className = "known"; card.append(sug);
+  const show = () => { const q = f.value.trim().toLowerCase(), own = voice(id).name.toLowerCase(), l = people.filter(p => !ed.spk.some(s => s.name === p.name) && (q === own || p.name.toLowerCase().includes(q))); at = -1; sug.hidden = !l.length; sug.innerHTML = l.map(p => `<button class="s-opt" tabindex="-1"><span>${esc(p.name)}</span></button>`).join(""); };
+  const end = (ok, v = f.value) => { if (over) return; over = true; nameEdit = -1; v = v.trim(); if (!(ok && v && v !== voice(id).name && change(() => { ed.spk = ed.spk.map(s => s.id === id ? { ...s, name: v } : s); return true; }))) drawVoices(); };
+  f.oninput = show; f.onblur = () => end(true); sug.onmousedown = e => { e.preventDefault(); const b = e.target.closest("button"); if (b) end(true, b.textContent); };
+  f.onkeydown = e => {
+    const l = [...sug.children]; e.stopPropagation();
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); if (!l.length) return; at = (at + (e.key === "ArrowDown" ? 1 : l.length - (at < 0 ? 0 : 1))) % l.length; l.forEach((b, i) => b.classList.toggle("is-hover", i === at)); }
+    else if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); end(e.key === "Enter", at >= 0 ? l[at].textContent : undefined); cards.get(id).querySelector("[data-v-ren]").focus(); }
+  };
+  show();
+}
+$("#voices").addEventListener("click", e => {
+  const card = e.target.closest(".voice"); if (!card || card.dataset.k === undefined) return; const id = +card.dataset.k; let b;
+  if (e.target.closest("[data-v-ren]")) rename2(id);
+  else if ((b = e.target.closest("[data-v-give]"))) saysoUI.pop(b, ed.spk.filter(s => s.id !== id).map(s => ({ text: s.name, dot: s.id % 8, id: s.id })), { pick: (t, it) => giveAll(id, it.id) });
+});
+$("#voices").addEventListener("dblclick", e => { const c = e.target.closest(".voice:not(.edit)"); if (c && e.target.closest(".nm")) rename2(+c.dataset.k); });
+$("#voiceAdd").onkeydown = e => { const v = e.target.value.trim(); if (e.key === "Enter" && v) { change(() => { newVoice(v); return true; }); e.target.value = ""; } };
+// карточку тянут мышью сами: встроенное перетаскивание в WebView2 тормозит
+let hold = null;
+$("#voices").addEventListener("pointerdown", e => { const c = e.target.closest(".voice:not(.edit)"); if (!c || e.button || e.target.closest("button") || c.dataset.k === undefined) return; e.preventDefault(); if (document.activeElement) document.activeElement.blur(); hold = { id: +c.dataset.k, x: e.clientX, y: e.clientY }; });
+addEventListener("pointermove", e => {
+  if (!hold) return; if (!(e.buttons & 1)) return holdEnd(true);
+  if (!hold.el) { if (Math.abs(e.clientX - hold.x) + Math.abs(e.clientY - hold.y) < 5) return; hold.el = document.createElement("div"); hold.el.className = "s-person held s-app"; hold.el.style.setProperty("--v", `var(--v${hold.id % 8})`); hold.el.innerHTML = "<i></i><span></span>"; document.body.append(hold.el); document.body.classList.add("holding"); }
+  const u = document.elementFromPoint(e.clientX, e.clientY), card = u && u.closest(".voice[data-k]"), row = u && u.closest("#turns .s-turn[data-id]"), to = card ? (+card.dataset.k === hold.id ? null : card) : row;
+  if (hold.to !== to) { if (hold.to) hold.to.classList.remove("aim"); hold.to = to; if (to) to.classList.add("aim"); }
+  const name = voice(hold.id).name; hold.el.lastChild.textContent = !to ? name : to === card ? `Все реплики «${name}» → «${voice(+to.dataset.k).name}»` : picked.has(+to.dataset.id) && picked.size > 1 ? `Выделенные (${picked.size}) → «${name}»` : `Реплика → «${name}»`;
+  hold.el.style.transform = `translate(${Math.min(e.clientX + 14, innerWidth - hold.el.offsetWidth - 8)}px,${e.clientY + 10}px)`;
+  const r = box.getBoundingClientRect(); if (to === row && row) { if (e.clientY < r.top + 40) box.scrollTop -= 12; else if (e.clientY > r.bottom - 40) box.scrollTop += 12; }
+});
+function holdEnd(cancel) {
+  const h = hold; hold = null; if (!h || !h.el) return; h.el.remove(); document.body.classList.remove("holding"); if (h.to) h.to.classList.remove("aim"); if (cancel === true || !h.to) return;
+  if (h.to.dataset.k !== undefined) giveAll(h.id, +h.to.dataset.k); else { const id = +h.to.dataset.id; give(picked.has(id) ? [...picked] : [id], h.id); }
+}
+addEventListener("pointerup", () => holdEnd()); addEventListener("pointercancel", () => holdEnd(true)); addEventListener("blur", () => holdEnd(true));
+
+// ---- действия у реплики
+function pick(id, how) {
+  if (how === "range" && anchor && turnAt(anchor) >= 0) { picked.clear(); const [a, b] = [turnAt(anchor), turnAt(id)].sort((x, y) => x - y); ed.turns.slice(a, b + 1).forEach(t => picked.add(t.id)); }
+  else { picked.has(id) ? picked.delete(id) : picked.add(id); anchor = id; } marks();
+}
+const people2 = (value, done) => [ed.spk.map((s, k) => ({ text: s.name, dot: s.id % 8, key: k < 9 ? k + 1 : "", id: s.id })).concat("-", { icon: "user-plus", text: "новый человек", id: -1 }), { role: "listbox", value, pick: (t, it) => { if (it.id >= 0) return done(it.id); let id; change(() => { id = newVoice(); return true; }); done(id); ed.undo.pop(); } }];
+// Ctrl и Shift превращают всю строку в зону выделения: кнопки в ней и текст в это время не нажимаются
+const picking = e => { const row = (e.ctrlKey || e.metaKey || e.shiftKey) && e.target.closest(".s-turn[data-id]"); return row && !row.querySelector(".s-say:focus") ? row : null; };
+const pickMode = on => rev.classList.toggle("picking", on);
+box.addEventListener("mousedown", e => { if (!e.button && picking(e)) { e.preventDefault(); e.stopPropagation(); } }, true);
+box.addEventListener("click", e => { const row = picking(e); if (!row) return; e.preventDefault(); e.stopPropagation(); const id = +row.dataset.id, a = document.activeElement; if (a && a !== document.body) a.blur(); if (turnAt(id) >= 0) pick(id, e.shiftKey ? "range" : "one"); }, true);
+box.addEventListener("pointermove", e => pickMode(e.ctrlKey || e.metaKey || e.shiftKey)); box.addEventListener("pointerleave", () => pickMode(false));
+addEventListener("keydown", e => { if ((e.key === "Control" || e.key === "Shift") && !document.activeElement.matches(".s-say,input") && box.matches(":hover")) pickMode(true); });   // при наборе заглавных строки не мигают
+addEventListener("keyup", e => { if (e.key === "Control" || e.key === "Shift") pickMode(e.ctrlKey || e.shiftKey); }); addEventListener("blur", () => pickMode(false));
+box.addEventListener("click", e => {
+  const row = e.target.closest(".s-turn[data-id]"); if (!row) return; const id = +row.dataset.id; let b;
+  anchor = id; if (picked.size && !e.target.closest("button")) { picked.clear(); marks(); }   // обычный щелчок снимает выделение; кнопки его не трогают
+  if (e.target.closest(".s-time")) playTurn(id);
+  else if ((b = e.target.closest(".s-who"))) saysoUI.pop(b, ...people2(voice(row._t.v).name, to => give(picked.has(id) ? [...picked] : [id], to)));
+  else if ((b = e.target.closest("[data-op]"))) {
+    const op = b.dataset.op;
+    if (op === "up") change(() => glue(id));
+    else if (op === "flag") change(() => { put(id, { flag: !row._t.flag }); return true; });
+    else { const t = row._t; change(() => { ed.turns.splice(turnAt(id), 1); return true; }); const e0 = ed; saysoUI.toast("Реплика удалена", { undo: () => { if (ed === e0 && turnAt(t.id) < 0) change(() => { const i = ed.turns.findIndex(x => x.a > t.a); ed.turns.splice(i < 0 ? ed.turns.length : i, 0, t); if (!voice(t.v)) t.v = ed.spk[0].id; return true; }); } }); }
+  }
+});
+$("#bulk").addEventListener("click", e => { const b = e.target.closest("[data-to]"); if (!b) return; const k = b.dataset.to; if (k === "off") { picked.clear(); marks(); } else if (k === "more") saysoUI.pop(b, ...people2("", to => give([...picked], to))); else give([...picked], +k); });
+
+// ---- текст
+const caret = p => { const s = getSelection(); if (!s.rangeCount || !p.contains(s.anchorNode)) return ""; const r = document.createRange(); r.selectNodeContents(p); r.setEnd(s.anchorNode, s.anchorOffset); return r.toString(); };
+function focusAt(id, n) {
+  const e = rows.get(id); if (!e) return; const p = e.querySelector(".s-say"); p.focus({ preventScroll: true }); e.scrollIntoView({ block: "nearest" });
+  const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let x; while ((x = w.nextNode())) { if (n <= x.length) return getSelection().collapse(x, n); n -= x.length; } getSelection().selectAllChildren(p); getSelection().collapseToEnd();
+}
+let quiet = false;
+box.addEventListener("focusin", e => { if (e.target.matches(".s-say") && e.target.querySelector(".s-now")) saysoUI.hear(null); });
+box.addEventListener("focusout", e => { const row = e.target.matches(".s-say") && e.target.closest(".s-turn[data-id]"); if (row && !quiet) change(() => setText(+row.dataset.id, e.target.textContent)); });
+box.addEventListener("keydown", e => {
+  const p = e.target; if (!p.matches(".s-say")) return; const id = +p.closest(".s-turn").dataset.id, i = turnAt(id), s = getSelection();
+  if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.innerHTML = p._html; quiet = true; p.blur(); quiet = false; }
+  else if (e.key === "Enter") { e.preventDefault(); if (e.isComposing) return; const n = words(caret(p)).length; let next = 0; change(() => { const c = setText(id, p.textContent); if (turnAt(id) >= 0) next = split(id, n); return c || next; }, () => next && focusAt(next, 0)); if (!next) p.blur(); }
+  else if (s.isCollapsed && e.key === "Backspace" && i > 0 && !caret(p).length) { e.preventDefault(); const up = ed.turns[i - 1], n = plain(up).length + 1; change(() => { setText(id, p.textContent); return turnAt(id) < 0 || glue(id); }, () => focusAt(up.id, n)); }
+  else if (s.isCollapsed && e.key === "Delete" && i < ed.turns.length - 1 && caret(p).length === p.textContent.length) { e.preventDefault(); const n = p.textContent.trim().length + 1, down = ed.turns[i + 1].id; change(() => { setText(id, p.textContent); return turnAt(id) < 0 || glue(down); }, () => focusAt(id, n)); }
+});
+
+// ---- звук: время у реплики играет её до конца; звучащее слово подсвечено
+function lane() { if (!ed) return; const d = ed.rec.dur; $("#lane").innerHTML = ed.turns.map((t, i) => [t, ed.turns[i + 1] && ed.turns[i + 1].a - t.b < 1 ? ed.turns[i + 1].a : t.b]).map(([t, b]) => `<i style="left:${t.a / d * 100}%;width:${(b - t.a) / d * 100}%;--v:var(--v${t.v % 8})"></i>`).join(""); }
+function playTurn(id) { const t = ed.turns[turnAt(id)]; if (heardId === id && playing) { playing = false; markPl(); return; } if (!(heardId === id && pos > t.a && pos < t.b - .2)) pos = t.a; stopAt = t.b; playing = true; markPl(); drawPl(); track(); }
+let saw = 0; ["wheel", "pointerdown"].forEach(n => box.addEventListener(n, () => { saw = performance.now(); }, { passive: true }));
+function track() {
+  if (rev.hidden || !ed || recs[cur] !== ed.rec) return; const inside = t => t && pos >= t.a && pos <= t.b + .35; let t = ed.turns[turnAt(heardId)];
+  if (!inside(t)) { t = ed.turns.find(inside); const id = t ? t.id : 0; if (id && id !== heardId) { heardId = id; marks(); if (playing && performance.now() - saw > 3000) rows.get(id).scrollIntoView({ block: "nearest", behavior: root.dataset.motion === "less" ? "auto" : "smooth" }); } }
+  const p = t && rows.get(t.id).querySelector(".s-say"); if (!p || document.activeElement === p) return; if (playing) { const w = p.querySelectorAll("span")[wordAt(t, pos)]; if (w) saysoUI.hear(w); }
+}
+$("#lane").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); stopAt = null; pos = (e.clientX - r.left) / r.width * ed.rec.dur; saw = 0; drawPl(); track(); const x = rows.get(heardId); if (x) x.scrollIntoView({ block: "center" }); };
+
+// ---- полоса сверху
+function nextFlag() {
+  const all = ed.turns.filter(t => t.flag); if (!all.length) return say("Помеченных реплик нет"); const from = turnAt(lastFlag), t = all.find(x => turnAt(x.id) > from) || all[0], e = rows.get(t.id); lastFlag = t.id;
+  e.scrollIntoView({ block: "center", behavior: root.dataset.motion === "less" ? "auto" : "smooth" }); e.animate({ backgroundColor: ["var(--warning-bg)", "var(--warning-bg)", "transparent"] }, { duration: 1400, easing: "ease-out" }); say(`⚑ ${all.indexOf(t) + 1} из ${all.length}`);
+}
+async function apply() {
+  const b = $("#rvSave"), e = ed; if (document.activeElement && document.activeElement.matches(".s-say,.voice.edit input")) document.activeElement.blur(); if (busy || !dirty(e)) return false;
+  busy = true; drawSave(); b.innerHTML = I("loader-circle", "s-spin"); b.setAttribute("aria-label", "Применяю правки"); say("Применяю правки…"); await new Promise(r => setTimeout(r, 1100));
+  busy = false; b.textContent = "Применить"; b.removeAttribute("aria-label"); e.applied = sig(e); drawSave(); e.note = ""; $("#rvDraft").hidden = true; const v = e.rec.by.find(x => x[0] === e.model); if (v) { v[1] = `сегодня, ${hm()}`; v[2] = "правки применены"; }
+  e.rec.who = e.spk.filter(s => e.turns.some(t => t.v === s.id)).map(s => s.name);
+  drawTabs(); drawQueue(); const odd = e.spk.find(s => /^Спикер/.test(e.names[s.id] || "") && people.some(p => p.name === s.name) && !e.sure);
+  if (odd) { e.sure = true; say("Сохранено. Голоса не записаны: уточните, кто это"); whoIs(odd.name); } else say(`Сохранено и применено ${hm()}`);
+  return true;
+}
+function whoIs(name) {
+  const d = document.createElement("dialog"); d.className = "s-dialog s-app"; d.innerHTML = `<h3>Кто это?</h3><p>Голос «${esc(name)}» не похож на сохранённый голос с этим именем</p><div class="same"><div class="s-seg" role="group" aria-label="Кто это"><i class="s-mark" style="opacity:0"></i><button aria-pressed="false" data-a="same">Тот же человек</button><button aria-pressed="false" data-a="other">Другой человек</button></div><div class="s-input" hidden><input placeholder="Имя" aria-label="Имя" maxlength="200" spellcheck="false"></div><div class="s-help err" role="alert" style="min-height:16px"></div></div><footer><button class="s-btn" data-x>Позже</button><button class="s-btn primary" data-ok>Готово</button></footer>`;
+  document.body.append(d); const f = d.querySelector("input"), err = d.querySelector(".err"); let a = "";
+  d.onclick = e => {
+    const b = e.target.closest("button"); if (!b) return; if (b.dataset.a) { a = b.dataset.a; const m = d.querySelector(".s-mark"); saysoUI.choose(b); m.style.opacity = 1; f.parentNode.hidden = a !== "other"; err.textContent = ""; if (a === "other") f.focus(); return; }
+    if (b.dataset.x !== undefined) return d.close(); const v = f.value.trim(); if (!a) return err.textContent = `«${name}»: тот же человек или другой?`; if (a === "other" && (!v || v === name)) return err.textContent = `Другое имя для «${name}»`;
+    if (a === "other") { ed.spk = ed.spk.map(s => s.name === name ? { ...s, name: v } : s); ed.applied = sig(ed); sync(); } say(`Сохранено и применено ${hm()}`); d.close();
+  };
+  d.onclose = () => setTimeout(() => d.remove(), 220); d.showModal();
+}
+$("#rvSave").onclick = apply; $("#rvFlag").onclick = nextFlag; $("#rvUndo").onclick = () => step(ed.undo, ed.redo); $("#rvRedo").onclick = () => step(ed.redo, ed.undo); $("#rvFind").onclick = () => findOpen("find");
+$("#rvDraft button").onclick = () => { ed.note = ""; $("#rvDraft").hidden = true; };
+$("#rvMore").onclick = e => saysoUI.pop(e.currentTarget, [{ icon: "file-text", text: "Текст" }, { icon: "folder-open", text: "Папка" }, "-", { icon: "rotate-ccw", text: "Сбросить правки", danger: true }], { pick: async t => { if (!t.startsWith("Сбросить") || !await saysoUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить")) return; Object.assign(ed, { turns: ed.base.slice(), spk: ed.names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, note: "" }); $("#rvDraft").hidden = true; picked.clear(); sync(); say(""); drawTabs(); } });
+$("#help").addEventListener("beforetoggle", e => { if (e.newState === "open") { const r = $("#rvHelp").getBoundingClientRect(); e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 440) + "px"; } });
+$("#tabs").addEventListener("click", e => { const t = e.target.closest(".etab"); if (t) e.target.closest(".s-tab-x") ? closeEdit(t._ed) : showEdit(t._ed); });
+$("#tabs").addEventListener("auxclick", e => { const t = e.target.closest(".etab"); if (t && e.button === 1) closeEdit(t._ed); });
+
+// ---- найти и заменить
+const fnd = $("#find"), HL = window.CSS && CSS.highlights; let hits = [], hit = -1, fSoon = 0, fFrom = 0;
+const findOn = () => !fnd.hidden, textOf = id => rows.get(id).querySelector(".s-say").textContent, tell = t => { $("#fMsg").textContent = t; };
+function findRe() { const q = words($("#fQ").value).join(" "); if (!q) return null; const b = q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/ /g, "\\s+"); return new RegExp($("#fW").checked ? `(?<![\\p{L}\\p{N}_])${b}(?![\\p{L}\\p{N}_])` : b, "gu" + ($("#fC").checked ? "" : "i")); }
+function rangeOf(m) { const w = document.createTreeWalker(rows.get(m.id).querySelector(".s-say"), NodeFilter.SHOW_TEXT), r = document.createRange(); let at = 0, x, on = false; while ((x = w.nextNode())) { const z = at + x.length; if (!on && m.a < z) { r.setStart(x, m.a - at); on = true; } if (on && m.b <= z) { r.setEnd(x, m.b - at); return r; } at = z; } return null; }
+function paintHits() { if (!HL) return; const all = new Highlight(), one = new Highlight(); hits.forEach((m, k) => { const r = rangeOf(m); if (r) (k === hit ? one : all).add(r); }); CSS.highlights.set("s-find", all); CSS.highlights.set("s-find-cur", one); }
+function findRun() { cancelAnimationFrame(fSoon); fSoon = 0; if (!findOn()) return; const keep = hits[hit], re = findRe(); hits = []; if (re) ed.turns.forEach(t => { for (const m of textOf(t.id).matchAll(re)) hits.push({ id: t.id, a: m.index, b: m.index + m[0].length }); }); hit = keep ? hits.findIndex(m => m.id === keep.id && m.a === keep.a) : -1; paintHits(); tell(!re ? "" : !hits.length ? "Не найдено" : hit < 0 ? `Найдено: ${hits.length}` : `Найдено: ${hit + 1} из ${hits.length}`); }
+function findSoon() { if (!fSoon) fSoon = requestAnimationFrame(() => { fSoon = 0; findRun(); }); }
+function showHit(k, note) { hit = k; paintHits(); const e = rows.get(hits[k].id); e.scrollIntoView({ block: "center" }); const r = e.getBoundingClientRect(), f = fnd.getBoundingClientRect(); if (r.bottom > f.top && r.top < f.bottom && r.right > f.left) box.scrollTop += r.top - (box.getBoundingClientRect().bottom - f.bottom > r.height + 24 ? f.bottom + 12 : f.top - r.height - 12); tell(`Найдено: ${k + 1} из ${hits.length}` + (note ? ` · ${note}` : "")); }
+function findNext(d = 1) { findRun(); const n = hits.length; if (!n) return; let k = hit >= 0 ? hit + d : hits.findIndex(m => turnAt(m.id) >= fFrom), note = ""; if (hit < 0 && d < 0) k = (k < 0 ? n : k) - 1; else if (hit < 0 && k < 0) k = n; if (k >= n) { k = 0; note = "дошли до конца, продолжили с начала"; } if (k < 0) { k = n - 1; note = "дошли до начала, продолжили с конца"; } showHit(k, note); }
+const caseLike = (f, r) => $("#fC").checked || !r || f[0] === f[0].toLowerCase() ? r : r[0].toUpperCase() + r.slice(1);
+function replaceOne() { findRun(); if (hit < 0) return findNext(); const m = hits[hit], t = textOf(m.id), r = caseLike(t.slice(m.a, m.b), words($("#fR").value).join(" ")), at = turnAt(m.id); change(() => setText(m.id, t.slice(0, m.a) + r + t.slice(m.b))); hit = -1; findRun(); if (!hits.length) return tell("Заменено. Больше не найдено"); const k = hits.findIndex(x => turnAt(x.id) > at || x.id === m.id && x.a >= m.a + r.length); showHit(k < 0 ? 0 : k, k < 0 ? "заменено, дошли до конца, продолжили с начала" : "заменено"); }
+function replaceAll() { const re = findRe(); if (!re) return; const r = words($("#fR").value).join(" "); let n = 0, k = 0; change(() => { ed.turns.slice().forEach(t => { let c = 0; const s = textOf(t.id).replace(re, f => { c++; return caseLike(f, r); }); if (c && setText(t.id, s)) { n += c; k++; } }); return n; }); hit = -1; findRun(); tell(n ? `Заменено: ${n} в ${k} ${k % 10 === 1 && k % 100 !== 11 ? "реплике" : "репликах"} (Ctrl+Z – вернуть)` : "Не найдено"); }
+function findTab(t) { fnd.classList.toggle("rep", t === "rep"); saysoUI.choose(fnd.querySelector(`[data-f="${t}"]`)); const f = t === "rep" && $("#fQ").value ? $("#fR") : $("#fQ"); f.focus(); f.select(); }
+function findOpen(t) { const s = getSelection(), inText = s.rangeCount && box.contains(s.anchorNode), w = inText ? words(s.toString()).join(" ") : "", row = inText && s.anchorNode.parentElement.closest(".s-turn[data-id]"); if (w && w.length <= 60) $("#fQ").value = w; fFrom = row ? Math.max(0, turnAt(+row.dataset.id)) : 0; hit = -1; const fresh = fnd.hidden; fnd.hidden = false; if (fresh) { saysoUI.place(fnd.querySelector(".s-seg"), true); saysoUI.move(fnd, { opacity: [0, 1], transform: ["translateY(-8px) scale(.96)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); } findTab(t); findRun(); }
+function findClose() { if (fnd.hidden) return; fnd.hidden = true; hits = []; hit = -1; if (HL) { CSS.highlights.delete("s-find"); CSS.highlights.delete("s-find-cur"); } }
+fnd.addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (b) ({ close: findClose, find: () => findTab("find"), rep: () => findTab("rep"), one: replaceOne, all: replaceAll, next: () => findNext() })[b.dataset.f](); });
+fnd.addEventListener("input", e => { if (e.target.id !== "fR") { hit = -1; findRun(); } });
+fnd.addEventListener("keydown", e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); findClose(); } else if (e.key === "Enter" && e.target.matches("#fQ,#fR")) { e.preventDefault(); findNext(e.shiftKey ? -1 : 1); } });
+fnd.querySelector("header").addEventListener("pointerdown", e => { if (e.button || e.target.closest("button")) return; e.preventDefault(); const r = fnd.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top, go = m => { fnd.style.left = Math.max(0, Math.min(innerWidth - r.width, m.clientX - dx)) + "px"; fnd.style.top = Math.max(0, Math.min(innerHeight - 48, m.clientY - dy)) + "px"; fnd.style.right = "auto"; }, off = () => { removeEventListener("pointermove", go); removeEventListener("pointerup", off); }; addEventListener("pointermove", go); addEventListener("pointerup", off); });
+
+// ---- клавиши
+document.addEventListener("keydown", e => {
+  if (rev.hidden || $("dialog[open]")) return; const t = e.target, typing = t.isContentEditable || t.matches("input:not([type=checkbox]):not([type=range])"), ctrl = e.ctrlKey || e.metaKey;
+  if (hold) { if (e.key === "Escape") holdEnd(true); return; }
+  if (!ctrl && !typing && !e.altKey) {
+    const n = /^(Digit|Numpad)([1-9])$/.exec(e.code), s = n && ed.spk[+n[2] - 1]; if (s) { const l = picked.size ? [...picked] : heardId ? [heardId] : []; if (l.length) { e.preventDefault(); give(l, s.id); } return; }
+    if (e.key === "Escape" && picked.size) { picked.clear(); marks(); }
+    if (e.key === " " && t.matches(".s-time")) return;
+  }
+  if (!ctrl) return;
+  if (e.code === "KeyS") { e.preventDefault(); apply(); } else if (e.code === "KeyF" || e.code === "KeyH") { e.preventDefault(); findOpen(e.code === "KeyH" ? "rep" : "find"); }
+  else if (e.code === "KeyZ" || e.code === "KeyY") {
+    if (t.matches(".s-say")) { if (words(t.textContent).join(" ") !== plain(t.closest(".s-turn")._t)) return; quiet = true; t.blur(); quiet = false; } else if (typing) return;
+    e.preventDefault(); e.code === "KeyY" || e.shiftKey ? step(ed.redo, ed.undo) : step(ed.undo, ed.redo);
+  }
+});
+
 // ---- общее
 $("#showDrag").onclick = showDrag;
 $("#showEmpty").onclick = () => { closePl(); recs.length = 0; drawQueue(); };
 document.addEventListener("click", e => {
   let b; if ((b = e.target.closest("[data-options]"))) saysoUI.pop(b, b.dataset.options.split("|").map(text => ({ text })), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; if (b.id === "qModel") drawQueue(); } });
-  else if ((b = e.target.closest("[data-open]"))) saysoUI.toast(`Откроется расшифровка ${b.dataset.open}. Этот экран – следующий макет`);
+  else if ((b = e.target.closest("[data-open]"))) openEdit(recs[b.closest("[data-rec]").dataset.rec], b.dataset.open);
   else if ((b = e.target.closest("[data-ver]"))) { const [i, m] = b.dataset.ver.split("|"), r = recs[i]; saysoUI.pop(b, [{ icon: "file-text", text: "Текстовый файл" }, { icon: "folder-open", text: "Открыть папку" }, "-", { icon: "trash-2", text: "Удалить расшифровку", danger: true }], { pick: async v => { if (v.startsWith("Удалить") && await saysoUI.ask(`Удалить расшифровку ${m}?`, "Запись и расшифровки других моделей останутся.", "Удалить")) { r.by = r.by.filter(x => x[0] !== m); if (r.by.length < 2) r.open = false; drawQueue(); } } }); }
   else if ((b = e.target.closest("[data-more]"))) { const r = recs[b.dataset.more]; r.open = !r.open; b.closest(".s-row").classList.toggle("open", r.open); b.setAttribute("aria-expanded", String(r.open)); }
   else if ((b = e.target.closest("[data-hear]"))) hearRec(+b.dataset.hear);
   else if ((b = e.target.closest("[data-pen]"))) rename(+b.dataset.pen);
   else if ((b = e.target.closest("[data-pick]"))) $("#files").click();
-  else if ((b = e.target.closest("[data-menu]"))) { const r = b.closest(".s-row"), rec = recs[b.dataset.menu]; saysoUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, ...(rec.by.length ? [{ icon: "rotate-ccw", text: "Распознать заново" }] : []), "-", { icon: "trash-2", text: "Убрать из списка", danger: true }], { pick: v => { if (v.startsWith("Убрать")) { rec.gone = true; saysoUI.leave(r).then(empty); if (cur === recs.indexOf(rec)) closePl(); saysoUI.toast("Запись убрана из списка", { undo: () => { rec.gone = false; empty(); const now = $(`[data-rec="${recs.indexOf(rec)}"]`); saysoUI.back(now); } }); } } }); }
+  else if ((b = e.target.closest("[data-menu]"))) { const r = b.closest(".s-row"), rec = recs[b.dataset.menu]; saysoUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, ...(rec.by.length || rec.st === "paused" || rec.st === "error" ? [{ icon: "rotate-ccw", text: "Распознать заново" }] : []), "-", { icon: "trash-2", text: "Убрать из списка", danger: true }], { pick: v => { if (v.startsWith("Убрать")) { rec.gone = true; saysoUI.leave(r).then(empty); if (cur === recs.indexOf(rec)) closePl(); saysoUI.toast("Запись убрана из списка", { undo: () => { rec.gone = false; empty(); const now = $(`[data-rec="${recs.indexOf(rec)}"]`); saysoUI.back(now); } }); } } }); }
 });
 const fill = r => { r.style.setProperty("--p", (r.value - r.min) / (r.max - r.min) * 100 + "%"); const o = r.nextElementSibling; if (o && o.tagName === "OUTPUT" && !o.id) o.textContent = String(+r.value).replace(".", ","); };
 $$(".s-range").forEach(r => { fill(r); r.oninput = () => fill(r); });
 document.addEventListener("change", e => { const r = e.target.matches(".s-check") && e.target.closest(".s-row"); if (r) r.classList.toggle("sel", e.target.checked); });
 
-const q = new URLSearchParams(location.search); // ?theme=dark&tab=1&set=models&clean&quiet (без плеера и раскрытой записи)
+const q = new URLSearchParams(location.search); // ?theme=dark&tab=1&edit=3&set=models&clean&quiet (без плеера и раскрытой записи)
+function showStates() {
+  if (recs.some(r => r.st)) return; const at = recs.length;
+  recs.push({ name: "Обзвон поставщиков.mp3", dur: 1980, who: ["Анна Котова"], st: "paused", part: 38, by: [] }, { name: "Старая запись совещания.m4a", dur: 3120, who: [], st: "missing", by: [] },
+    { name: "Видео с площадки.mp4", dur: 0, who: [], st: "error", why: "ffmpeg не смог прочитать звук из Видео с площадки.mp4: Invalid data found when processing input", by: [] },
+    { name: "Встреча по складу.m4a", dur: 2460, who: ["Анна Котова", "Павел Дроздов"], lost: ["Павел Дроздов"], by: [["GigaAM v4 RNN-T", "14 декабря, 17:30", ""]] });
+  drawQueue(); $(`[data-rec="${at}"]`).scrollIntoView({ block: "start", behavior: "smooth" });
+}
+$("#showStates").onclick = showStates;
 if (q.has("clean")) $("#mock").remove();
 if (q.get("theme")) $(`[name=look][value="${q.get("theme")}"]`).checked = true;
 setTone(tone(look()));
 if (q.has("quiet")) { recs[3].open = false; drawQueue(); } else openPl(3);
 if (q.get("tab")) openTab(+q.get("tab"));
+if (q.has("edit")) openEdit(recs[q.get("edit") || 3], recs[q.get("edit") || 3].by[0][0]);
 if (q.has("set")) { part = q.get("set") || part; opener.click(); }
 placeAll(); document.fonts.ready.then(() => { placeAll(); if (dlg.open) go(part, true); }); addEventListener("resize", placeAll);
 </script>

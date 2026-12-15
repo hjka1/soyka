@@ -182,12 +182,12 @@ const saysoUI = (() => {
     if (!on) { g.style.opacity = 0; return; }
     if (g.style.opacity !== "1") still = true;
     if (still) g.style.transition = "none";
-    if (box.classList.contains("s-tabs")) { g.style.width = on.offsetWidth + "px"; g.style.transform = `translateX(${on.offsetLeft}px)`; }
+    if (box.classList.contains("s-tabs")) { g.style.width = on.offsetWidth + "px"; g.style.transform = `translateX(${leftIn(box, on)}px)`; }
     else { g.style.height = on.offsetHeight + "px"; g.style.transform = `translateY(${on.offsetTop}px)`; g.classList.toggle("danger", on.classList.contains("danger")); }
     if (still) { g.offsetWidth; g.style.transition = ""; }
     g.style.opacity = 1;
   }
-  document.addEventListener("mouseover", e => { const b = e.target.closest(".s-tabs button"); if (b) glide(b.parentNode, b); });
+  document.addEventListener("mouseover", e => { const b = e.target.closest(".s-tabs [role=tab]"); if (b) glide(b.closest(".s-tabs"), b); });
   document.addEventListener("mouseout", e => { const t = e.target.closest(".s-tabs"); if (t && !t.contains(e.relatedTarget)) glide(t, null); });
 
   // ---- список и меню: стрелки, Home/End, первая буква, Enter, Esc; у нижнего края открывается вверх
@@ -199,10 +199,10 @@ const saysoUI = (() => {
     const box = el("div", "s-pop s-app s-scroll"); paint(box, anchor); box.setAttribute("role", role);
     for (const it of items) {
       if (it === "-") { box.append(el("div", "s-sep")); continue; }
-      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : "") + `<span>${esc(it.text)}</span>` + (role === "listbox" ? icon("check", "s-tick") : ""));
+      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
       b.type = "button"; b.setAttribute("role", role === "listbox" ? "option" : "menuitem");
       if (role === "listbox") b.setAttribute("aria-selected", String(it.text === value));
-      b.onclick = () => { closePop(true); pick && pick(it.text); };
+      b.onclick = () => { closePop(true); pick && pick(it.text, it); };
       box.append(b);
     }
     [...box.children].forEach((x, i) => x.style.setProperty("--i", Math.min(i, 8)));
@@ -231,17 +231,18 @@ const saysoUI = (() => {
   addEventListener("resize", () => closePop());
 
   // ---- вкладки и сегменты: метка едет к выбранному
+  const leftIn = (g, e) => { let x = 0; for (; e && e !== g; e = e.offsetParent) x += e.offsetLeft; return x; };   // вкладка с крестиком лежит в обёртке
   function place(group, still) {
     const on = group.querySelector('[aria-selected="true"],[aria-pressed="true"]'), m = group.querySelector(".s-mark");
     if (!on || !m || !on.offsetWidth) return;
     if (still) m.style.transition = "none";
-    if (group.classList.contains("s-tabs")) m.style.transform = `translateX(${on.offsetLeft + 10}px) scaleX(${(on.offsetWidth - 20) / 100})`;
+    if (group.classList.contains("s-tabs")) m.style.transform = `translateX(${leftIn(group, on) + 10}px) scaleX(${(on.offsetWidth - 20) / 100})`;
     else { m.style.width = on.offsetWidth + "px"; m.style.transform = `translateX(${on.offsetLeft}px)`; }
     if (still) { m.offsetWidth; m.style.transition = ""; }
   }
   function choose(btn) {
     const g = btn.closest(".s-tabs,.s-seg"), a = g.classList.contains("s-tabs") ? "aria-selected" : "aria-pressed";
-    g.querySelectorAll("button").forEach(b => b.setAttribute(a, String(b === btn))); place(g);
+    g.querySelectorAll("button:not(.s-tab-x)").forEach(b => b.setAttribute(a, String(b === btn))); place(g);
   }
 
   // ---- подсказка: через полсекунды; к соседней кнопке переезжает
