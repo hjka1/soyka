@@ -150,7 +150,7 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    If the system disk is nearly full, set `set PIP_CACHE_DIR=D:\pip-cache` first.
 4. **Models** download themselves when first needed, with resume and a sha256 check: GigaAM (250 MB) on the first run, the diarization models (47 MB from the sherpa-onnx releases on GitHub) on the first `--speakers`, Whisper the first time `--asr whisper` is chosen. To fetch them in advance, before working offline for instance: `get_models.bat` (with `--asr gigaam-v4-rnnt`, the recognition model too). The models folder can move to another disk: `settings.json` in the program folder, `{"models_dir": "D:/sayso-models"}`.
    Intel integrated graphics (Iris Xe, Arc) run GigaAM twice as fast as the CPU, but experimentally: on Iris Xe with an old driver a test meeting had 3 points more word errors. To enable: download OpenVINO in the window (Settings → Models, 87 MB, unpacked into `models\openvino`) or with `get_models.bat --device intel`, then `--device intel` (the first run downloads the fp16 build of the model, 466 MB).
-   An NVIDIA card runs Whisper only, and this has not been tried on a real card yet. It needs the cuBLAS library: the window (Settings → Models, 568 MB) or `get_models.bat --device cuda`, then `--asr whisper --device cuda`.
+   An NVIDIA card runs Whisper only (works on an RTX 4070 and an RTX 5050). It needs the cuBLAS library: the window (Settings → Models, 568 MB) or `get_models.bat --device cuda`, then `--asr whisper --device cuda`.
    What this machine can use and why: `transcribe.bat --list-devices`.
 5. **First run.** Cut two minutes of a recording, `ffmpeg -i meeting.mp4 -t 120 -c copy cut.mp4`, and run
    ```

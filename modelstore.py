@@ -35,6 +35,7 @@ class ModelStore:
         self.downloading = ""  # какая модель сейчас скачивается
         self._lock = threading.Lock()  # «Скачать» и «Начать»: проверка и запуск – вместе
         self._info: dict | None = None
+        self._why: dict[str, str] = {}  # видеокарта есть, модель с ней умеет, а не работает: почему (для настроек)
         self._info_lock = threading.Lock()
 
     # ---------------------------------------------------------------- что есть
@@ -44,16 +45,18 @@ class ModelStore:
             if self._info is None:
                 from asr import devices
 
-                seen, models = {}, []
+                seen, models, why = {}, [], {}
                 titles = {"cpu": "Процессор", **devices.gpu_titles()}
                 for m in catalog.window_models():
                     cls = asr.backend_class(m.asr)
                     dk = (cls.devices, cls.cuda_runtime)
                     if dk not in seen:
                         seen[dk] = devices.detect(cls.devices, cls.cuda_runtime)
+                        why.update({d.key: d.why for d in seen[dk] if d.key in cls.devices and not (d.ok or d.setup)})
                     models.append({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title,
                                    "languages": ["auto"] if cls.language_free else list(cls.languages) if cls.languages else None,
                                    "devices": [_device(d, titles) for d in seen[dk]]})
+                self._why = why
                 self._info = {"models": models, "cpu_threads": devices.cpu_threads(),
                               "cpu_hybrid": devices.cpu_hybrid(), "cpu_total": os.cpu_count() or 0}
             return self._info
@@ -79,7 +82,10 @@ class ModelStore:
 
         intel = any("intel" in a.lower() for a in devices._windows_adapters())  # без неё OpenVINO не нужен
         nvidia = bool(devices._nvidia()) or any("nvidia" in a.lower() for a in devices._windows_adapters())
-        return {"rows": catalog.rows(d, intel=intel, nvidia=nvidia), "downloading": self.downloading}
+        rows = catalog.rows(d, intel=intel, nvidia=nvidia)
+        # недоступных видеокарт в списке устройств нет – причина видна у её библиотеки
+        why = {"openvino": self._why.get("intel", ""), "cublas": self._why.get("cuda", "")} if self._info else {}
+        return {"rows": [{**r, "problem": why.get(r["key"], "")} for r in rows], "downloading": self.downloading}
 
     def missing(self, with_speakers: bool | None = None) -> list[dict]:
         """Что надо скачать для очереди: модели разметки – если спикеры нужны хоть одной ждущей записи."""

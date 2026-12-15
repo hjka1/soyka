@@ -695,3 +695,23 @@ def test_closing_hides_the_window_while_the_place_is_saved(api, monkeypatch):
     monkeypatch.setattr(a._worker, "wait", lambda t: did.append(a._worker.stopping))
     a._on_closing()
     assert did == ["rec", "hide", True] and a._window is None
+
+
+def test_why_a_present_card_does_not_work_is_shown_in_settings(api, monkeypatch):
+    a, tmp = api
+    from asr import devices
+
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    monkeypatch.setattr(devices, "_windows_adapters", lambda: ["Intel(R) UHD Graphics"])
+    monkeypatch.setattr(devices, "_nvidia", lambda: [])
+    intel = devices.Device("intel", "x", False, "обновите драйвер")
+    monkeypatch.setattr(devices, "intel_gpu", lambda: intel)
+    monkeypatch.setattr(devices, "nvidia_gpu", lambda need: devices.Device("cuda", "x", False, "нет"))
+    problems = lambda: {r["key"]: r["problem"] for r in a.models()["rows"] if r["problem"]}  # noqa: E731
+    assert problems() == {}  # устройства ещё не проверены
+    a.info()
+    assert problems() == {"openvino": "обновите драйвер"}
+    intel.setup = "openvino"  # просто не скачан – это и так видно
+    a._models._forget_devices()
+    a.info()
+    assert problems() == {}

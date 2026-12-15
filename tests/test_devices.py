@@ -159,3 +159,20 @@ def test_pin_sets_and_releases_this_process(monkeypatch):
         assert mask()[0] == 0b100
     finally:
         k.SetProcessAffinityMask(me, ctypes.c_size_t(was))
+
+
+def test_cards_come_from_dxgi_and_powershell_is_the_fallback(monkeypatch):
+    monkeypatch.setattr(devices.sys, "platform", "win32")
+    ran = []
+    monkeypatch.setattr(devices.subprocess, "run", lambda *a, **kw: ran.append(a) or type("R", (), {"stdout": "Card A\nCard B\n"}))
+    cards = devices._windows_adapters.__wrapped__
+    monkeypatch.setattr(devices, "_dxgi_adapters", lambda: ["Intel(R) UHD Graphics", "NVIDIA GeForce RTX 5050 Laptop GPU"])
+    assert len(cards()) == 2 and not ran
+    monkeypatch.setattr(devices, "_dxgi_adapters", lambda: [])
+    assert cards() == ["Card A", "Card B"] and ran
+    assert devices.gpu_titles(["Intel(R) UHD Graphics", "NVIDIA GeForce RTX 5050 Laptop GPU"], True)["intel"].endswith("Intel")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="DXGI – только Windows")
+def test_dxgi_lists_real_cards_without_the_software_one():
+    assert not [n for n in devices._dxgi_adapters() if "Basic Render" in n]

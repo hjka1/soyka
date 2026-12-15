@@ -151,7 +151,7 @@ class GigaAMBackend(Backend):
             raise SaysoError(f"Ключ --model только для Whisper, у {self.title} размер один")
         super().__init__(device, models_dir or default_models(), None, threads)
         self.cache = self.models_dir / "openvino-cache"
-        status.say(f"Загрузка модели {self.title}...")
+        status.say(f"Загрузка модели {self.title} в память...")
         self.load()
 
     def load(self) -> None:

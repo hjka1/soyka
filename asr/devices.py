@@ -185,11 +185,50 @@ def _nvidia() -> list[tuple[str, int, float]]:
     return out
 
 
+def _dxgi_adapters() -> list[str]:
+    """Названия видеокарт из DXGI – напрямую, без программной «Microsoft Basic Render Driver»."""
+    ptr, u32 = ctypes.c_void_p, ctypes.c_uint32
+
+    class Guid(ctypes.Structure):
+        _fields_ = [("a", u32), ("b", ctypes.c_uint16), ("c", ctypes.c_uint16), ("d", ctypes.c_uint8 * 8)]
+
+    class Desc(ctypes.Structure):  # DXGI_ADAPTER_DESC1
+        _fields_ = [("name", ctypes.c_wchar * 128), ("ids", u32 * 4), ("memory", ctypes.c_size_t * 3),
+                    ("luid", ctypes.c_int64), ("flags", u32)]
+
+    def call(obj, index: int, *types):  # метод COM-объекта по номеру в таблице
+        table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ptr))).contents
+        return ctypes.WINFUNCTYPE(ctypes.c_long, ptr, *types)(table[index])
+
+    iid = Guid(0x770AAE78, 0xF26F, 0x4DBA, (ctypes.c_uint8 * 8)(0xA8, 0x29, 0x25, 0x3C, 0x83, 0xD1, 0xB3, 0x87))
+    factory = ptr()
+    if ctypes.WinDLL("dxgi").CreateDXGIFactory1(ctypes.byref(iid), ctypes.byref(factory)):
+        return []
+    out: list[str] = []
+    for i in range(32):
+        card, d = ptr(), Desc()
+        if call(factory, 12, u32, ctypes.POINTER(ptr))(factory, i, ctypes.byref(card)):  # EnumAdapters1: кончились
+            break
+        ok = not call(card, 10, ctypes.POINTER(Desc))(card, ctypes.byref(d))  # GetDesc1
+        call(card, 2)(card)  # Release
+        if ok and not d.flags & 2 and d.name.strip() not in out:  # 2 – программная
+            out.append(d.name.strip())
+    call(factory, 2)(factory)
+    return out
+
+
 @functools.lru_cache(maxsize=1)
 def _windows_adapters() -> list[str]:
-    """Названия видеоадаптеров Windows (для объяснения, почему устройство недоступно)."""
+    """Названия видеокарт Windows: какие показывать и почему устройство недоступно. PowerShell – запасной
+    путь: он медленный, и на рабочих компьютерах его бывает нельзя запускать."""
     if sys.platform != "win32":
         return []
+    try:
+        found = _dxgi_adapters()
+        if found:
+            return found
+    except (OSError, AttributeError, ValueError):
+        pass
     try:
         r = subprocess.run(["powershell", "-NoProfile", "-Command",
                             "(Get-CimInstance Win32_VideoController).Name"],

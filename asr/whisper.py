@@ -95,7 +95,7 @@ class WhisperBackend(Backend):
             self.fetch_files(models_dir, self.model)  # сам faster-whisper качает молча, без процентов
         if device == "cuda" and _broken:
             raise SaysoError(_broken[0])
-        status.say(f"Загрузка модели {self.model}...")
+        status.say(f"Загрузка модели {self.model} в память...")
         compute = "int8"
         if device == "cuda":
             from . import cudalibs

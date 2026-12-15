@@ -45,7 +45,7 @@ window.sayso = {
       case "stage": if (live[id]) Object.assign(live[id], {index: e.index, frac: 0, what: ""}); renderRunning(); break;
       case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
       case "status": statusText = e.text; renderStatus(); break;
-      case "loading": fatalText = ""; statusText = "Загрузка модели…"; renderStatus(); refresh(); break;
+      case "loading": fatalText = ""; statusText = "Загрузка модели в память…"; renderStatus(); refresh(); break;
       case "loaded": statusText = ""; renderStatus(); break;
       case "done": delete live[id]; refresh(); loadPeople(); break;   // распознавание могло пополнить голоса
       case "skipped": delete live[id]; refresh(); break;
@@ -137,7 +137,7 @@ function itemEl(it) {
   el.dataset.id = it.id;
   const roles = speakersOf(it), can = editable(it);
   const opts = [`<option value="-1" ${it.clusters === -1 ? "selected" : ""}>Авто</option>`, ...Array.from({length: 10}, (_, i) => i + 1).map(n =>
-    `<option value="${n}" ${it.clusters === n ? "selected" : ""} ${n < it.people.length ? "disabled" : ""}>${n}${n === 1 ? " – один" : ""}</option>`)].join("");
+    `<option value="${n}" ${it.clusters === n ? "selected" : ""} ${n < it.people.length ? "disabled" : ""}>${n}</option>`)].join("");
   const fresh = it.clusters > 0 ? it.clusters - it.people.length : 0;
   // спикеры: у готовой – кто говорит в расшифровке, у остальных – кого положили на запись
   const who = it.state === "done" ? (it.found || []).map(p => `<span class="pchip found" title="Говорит в расшифровке">${esc(p)}</span>`).join("")
@@ -533,7 +533,7 @@ function renderNow() {
   if (bad) now.textContent = fatalText;
   else if (it) now.innerHTML = `<b>${esc(it.name)}</b>` + (snap.stopping ? " – закончу начатый кусок и сохраню место"
       : (snap.paused ? " – на паузе" : "") + (snap.stop_after ? " · очередь остановится после неё" : ""));
-  else now.textContent = snap && snap.busy ? (snap.stopping ? "Останавливаю…" : "Готовлю модель…") : "";
+  else now.textContent = snap && snap.busy ? (snap.stopping ? "Останавливаю…" : "Загружаю модель в память…") : "";
 }
 function renderStatus() {
   $("status").textContent = statusText; $("status").title = statusText; renderNow();
@@ -579,20 +579,20 @@ function renderOptions() {
   setNote($("deviceNote"), nd ? needHtml(nd) : esc(dev && dev.note ? dev.note : ""), !!(nd || (dev && dev.note)));
   const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
   choice("lang", langs.map(c => [c, LANG_NAMES[c] || c]), langs.includes(o.lang) ? o.lang : langs[0], busy);   // GigaAM v4: только «Автоматически»
-  $("langHint").hidden = langs.length < 2;   // «выбор вручную ускоряет» – когда есть из чего выбирать
+  $("langHint").dataset.tip = langs.length < 2 ? "tip-lang-auto" : "tip-lang";
+  $("langHint").setAttribute("aria-describedby", $("langHint").dataset.tip);
 }
 async function goSettings(rowId) {   // в настройки, к строке модели, которую надо скачать
   document.querySelector("nav button[data-tab=t-settings]").click();
   await loadModels();   // строки моделей приходят не сразу
   const r = $(rowId); if (r) r.scrollIntoView({block: "center"});
 }
-// список из одного варианта – не список: показывается просто текстом
+// один вариант: поле остаётся на месте и того же вида, но без стрелки и не нажимается – выбирать не из чего
 function choice(id, opts, value, disabled) {   // opts: [[значение, название]]
-  const sel = $(id), one = $(id + "One");
+  const sel = $(id), one = opts.length < 2;
   fill(sel, opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join(""));
   sel.value = value; sel.disabled = disabled;
-  sel.hidden = opts.length < 2; one.hidden = !sel.hidden;
-  one.textContent = opts.length ? opts[0][1] : "";
+  sel.classList.toggle("single", one); sel.tabIndex = one ? -1 : 0;
 }
 // варианты списка – только если они другие: перестройка сбивает набор названия с клавиатуры и фокус
 function fill(sel, html) { if (sel._html !== html) { sel.innerHTML = html; sel._html = html; } }
@@ -912,7 +912,7 @@ function modelRow(r) {   // как таблица в Проводнике: со�
   const btn = r.key === downloading || r.pending ? "" :
     (r.downloaded ? "" : `<button class="small" data-get="${r.key}" ${downloading ? "disabled" : ""}>Скачать</button>`) +
     (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
-  return `<div class="srow mrow" id="row-${r.key}"><div>${esc(r.title)}</div><div class="mute small">${state}</div>` +
+  return `<div class="srow mrow" id="row-${r.key}"><div>${esc(r.title)}</div><div class="mute small">${state}${r.problem ? `<div class="warn-text">${esc(r.problem)}</div>` : ""}</div>` +
     `<div class="mute small size">${size}</div><div class="mbtn">${btn}</div></div>`;
 }
 async function getModel(key) {
