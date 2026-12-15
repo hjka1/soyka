@@ -1,0 +1,350 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>sayso-ui – образец стиля</title>
+<style>
+/*CSS*/
+html{scroll-behavior:smooth;scroll-padding-top:76px}
+body{margin:0}
+.p-top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:16px;height:60px;padding:0 24px;border-bottom:1px solid var(--border);background:var(--background)}
+.p-top strong{font-size:var(--subheading);font-weight:600}
+.p-gap{flex:1}
+.p-top label{font-size:var(--body-sm);color:var(--text2)}
+.p-grid{display:grid;grid-template-columns:184px minmax(0,1fr);gap:40px;max-width:1440px;margin:0 auto;padding:0 24px}
+.p-toc{position:sticky;top:60px;align-self:start;display:flex;flex-direction:column;gap:2px;height:calc(100vh - 60px);padding:24px 0;overflow:auto}
+.p-toc a{padding:5px 8px;border-radius:var(--radius-element);color:var(--text2);font-size:var(--body-sm);text-decoration:none}
+.p-toc a:hover{background:var(--hover);color:var(--text1)}
+.p-toc a.part{margin-top:12px;color:var(--text1);font-weight:600}
+.p-main{padding:32px 0 96px;min-width:0}
+.p-main h1{margin:0 0 8px;font-size:28px;line-height:36px;font-weight:600;letter-spacing:-.01em}
+.p-main h2{margin:64px 0 4px;font-size:var(--heading);line-height:26px;font-weight:600}
+.p-main h3[id]{margin:32px 0 4px;font-size:var(--subheading);line-height:22px;font-weight:600}
+.p-sub{max-width:680px;margin:0 0 16px;color:var(--text2);text-wrap:pretty}
+.duo{display:grid;gap:12px;grid-template-columns:minmax(0,1fr)}
+.both .duo:not(.wide){grid-template-columns:repeat(2,minmax(0,1fr))}
+.canvas{min-width:0;overflow:hidden;padding:24px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--background)}
+.canvas.flush{padding:0}
+.line{display:flex;flex-wrap:wrap;align-items:center;gap:12px}
+.canvas>.line+.line{margin-top:16px}
+.stack{display:flex;flex-direction:column;gap:16px}
+.stack .line{margin:0}
+.cap{flex:none;width:88px;color:var(--text3);font-size:var(--caption)}
+.cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:20px}
+.sw{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:12px}
+.sw div{font-size:var(--caption);line-height:16px;color:var(--text2)}
+.sw i{display:block;height:44px;margin-bottom:6px;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--c)}
+.ty{display:grid;grid-template-columns:88px 1fr;align-items:baseline;gap:8px 0}
+.ic-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(40px,1fr));gap:8px;color:var(--text2)}
+.ic-grid span{display:grid;place-items:center;height:40px;border-radius:var(--radius-control)}
+.ic-grid span:hover{background:var(--hover);color:var(--text1)}
+.sizes{display:flex;flex-wrap:wrap;align-items:flex-end;gap:16px;font-size:var(--caption);color:var(--text3)}
+.sizes i{display:block;margin-bottom:6px;background:var(--text4)}
+.sizes .r i{width:56px;height:56px;border:1px solid var(--border-visible);background:var(--surface1)}
+.sizes .sh i{width:88px;height:56px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover)}
+.bar-head{display:flex;align-items:center;gap:8px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.bar-head b{font-size:var(--subheading);font-weight:600}
+.flush .s-list{border:0;border-radius:0}
+.foot{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--border);background:var(--surface1)}
+.foot .s-range{flex:1}
+.turns{padding:8px}
+.recbox{display:flex;flex-direction:column;align-items:center;gap:20px;padding:16px 0}
+.src{display:grid;grid-template-columns:auto 1fr 130px;align-items:center;gap:10px 12px;width:340px;max-width:100%}
+.demo-scroll{height:96px;overflow:auto;padding-right:8px}
+.demo-scroll .s-say{max-width:560px}
+.mo{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:1px;background:var(--border)}
+.mo>div{display:flex;flex-direction:column;padding:20px;background:var(--background)}
+.mo>div.two{grid-column:span 2}
+.mo b{font-weight:500}.mo .s-roll b{font-weight:inherit}
+.mo p:not(.s-say){margin:2px 0 0;color:var(--text2);font-size:var(--body-sm)}
+.mo-do{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-height:72px;margin-top:8px}
+.m-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:12px;padding:8px 8px 8px 16px}
+.mo .s-list{overflow:clip}
+.pane{padding:16px 10px 20px}
+.pane p{margin:0;color:var(--text2)}
+</style>
+</head>
+<body class="s-app both">
+<!--SPRITE-->
+<header class="p-top">
+  <strong>sayso-ui</strong><span class="p-gap"></span>
+  <label>Движение</label>
+  <div class="s-seg" data-set="speed"><i class="s-mark"></i><button aria-pressed="true" data-v="1">Обычно</button><button aria-pressed="false" data-v="0.2">Медленно</button></div>
+  <label>Шрифт</label>
+  <div class="s-seg" data-set="font"><i class="s-mark"></i><button aria-pressed="true" data-v="inter">Inter</button><button aria-pressed="false" data-v="segoe">Segoe UI</button></div>
+  <label>Тема</label>
+  <div class="s-seg" data-set="theme"><i class="s-mark"></i><button aria-pressed="false" data-v="light">[[sun]]Светлая</button><button aria-pressed="true" data-v="dark">[[moon]]Тёмная</button><button aria-pressed="false" data-v="both">Рядом</button></div>
+</header>
+<div class="p-grid">
+<nav class="p-toc s-scroll" aria-label="Разделы"></nav>
+<main class="p-main">
+<h1>Образец стиля sayso</h1>
+<p class="p-sub">Всё на странице живое: нажимайте, открывайте списки, ходите клавишей Tab. Названия записей и людей вымышленные. Расположение экранов здесь не решается, это следующий шаг.</p>
+
+<h2 id="use">В деле</h2>
+<h3 id="use-queue">Записи</h3>
+<p class="p-sub">Строка 60 px вместо 115–150. Раскрыта только та, что в работе. Причина ошибки видна целиком, имя сокращается посередине. Нажмите «Начать», чтобы первая запись дошла до конца.</p>
+<div class="duo wide"><div class="canvas flush">
+  <div class="bar-head"><b>Записи</b><span class="s-meta">5 записей, осталось около 21 минуты</span><span class="p-gap"></span><button class="s-btn sm" data-add>[[plus]]Добавить файлы</button><button class="s-btn primary sm" data-run>[[play]]Начать</button></div>
+  <div class="s-list">
+    <div class="s-row open" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Созвон с подрядчиком по монтажу, этап 2 – согласование</span><span> сроков.m4a</span></div><div class="s-meta">1 ч 2 мин · 3 участника · готова в GigaAM</div></div><span class="s-state run" data-live>[[loader-circle:s-spin]]Распознаётся, <span data-pct>42 %</span></span><div class="s-row-end"><button class="s-btn ghost icon sm" aria-expanded="true" data-more data-tip="Подробности" aria-label="Подробности">[[chevron-down]]</button></div></div>
+      <div class="s-more"><div><div class="s-more-in"><div class="s-bar live"><i style="transform:scaleX(.42)"></i></div><div class="s-meta s-num" data-left>Whisper medium · распознано 26 мин из 1 ч 2 мин · осталось около 9 мин</div></div></div></div></div>
+    <div class="s-row" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Интервью с кандидатом</span><span> 12.12.m4a</span></div><div class="s-meta">45 мин · число участников определится само</div></div><span class="s-state">[[clock]]В очереди, около 7 мин</span><div class="s-row-end"><button class="s-btn ghost icon sm" data-menu="users:Участники|pencil:Переименовать|folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+    <div class="s-row sel" data-row><div class="s-row-main"><input type="checkbox" class="s-check" checked aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Планёрка</span><span> понедельник.m4a</span></div><div class="s-meta">1 ч 2 мин · 4 участника</div></div><span class="s-state warn">[[pause]]На паузе, готово 40 %</span><div class="s-row-end"><button class="s-btn sm">Продолжить</button><button class="s-btn ghost icon sm" data-menu="rotate-ccw:Распознать заново|pencil:Переименовать|folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+    <div class="s-row" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" disabled aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Лекция про акустику</span><span> помещений.mp3</span></div><div class="s-meta err">Не удалось прочитать файл: повреждён заголовок mp3. Попробуйте сохранить запись заново.</div></div><span class="s-state err">[[circle-x]]Ошибка</span><div class="s-row-end"><button class="s-btn sm">Повторить</button><button class="s-btn ghost icon sm" data-menu="folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+    <div class="s-row" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Созвон с подрядчиком по монтажу,</span><span> этап 1.m4a</span></div><div class="s-meta">1 ч 2 мин · Анна Котова, Игорь, Спикер 3 · GigaAM, Whisper medium</div></div><span class="s-state ok">[[circle-check]]Готово</span><div class="s-row-end"><button class="s-btn sm">Открыть</button><button class="s-btn ghost icon sm" data-menu="file-text:Текстовый файл|folder-open:Открыть папку|rotate-ccw:Распознать заново|pencil:Переименовать|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+  </div>
+</div></div>
+
+<h3 id="use-text">Расшифровка</h3>
+<p class="p-sub">Текст главный: 15 px, строка 24 px. Цвет принадлежит говорящему, голубой отмечает выделенное и звучащее слово. Нажмите «Слушать» внизу: подсветка едет по словам.</p>
+<div class="duo wide"><div class="canvas flush">
+  <div class="bar-head"><b>Созвон с подрядчиком, этап 1</b><span class="s-tag">GigaAM v4 RNN-T</span><span class="p-gap"></span><button class="s-btn ghost icon sm" data-tip="Отменить, Ctrl+Z" aria-label="Отменить">[[undo-2]]</button><button class="s-btn ghost icon sm" data-tip="Найти, Ctrl+F" aria-label="Найти">[[search]]</button><button class="s-btn primary sm">Сохранить</button></div>
+  <div class="turns">
+    <div class="s-turn"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-time">0:00:00</button><button class="s-who" style="--v:var(--v0)"><i></i>Анна Котова</button><p class="s-say">Добрый день, коллеги. Давайте начнём с графика работ.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+    <div class="s-turn"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-time">0:00:09</button><button class="s-who" style="--v:var(--v1)"><i></i>Игорь</button><p class="s-say">Да, у нас сдвинулась поставка кабеля, ориентировочно на четверг. Остальное идёт по плану, бригада выходит в понедельник, материалы для третьего этажа уже на складе.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+    <div class="s-turn sel"><input type="checkbox" class="s-check" checked aria-label="Выбрать"><button class="s-time">0:00:18</button><button class="s-who" style="--v:var(--v0)"><i></i>Анна Котова</button><p class="s-say">Тогда монтаж лотков переносим на следующую неделю?</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+    <div class="s-turn"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-time">0:00:27</button><button class="s-who" style="--v:var(--v2)"><i></i>Спикер 3</button><p class="s-say">Я бы предложил начать с третьего этажа, там всё уже готово.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+  </div>
+  <div class="foot"><button class="s-btn icon" data-play data-tip="Слушать, пробел" aria-label="Слушать">[[play:solid]]</button><span class="s-roll" data-pos>0:00:12</span><input type="range" class="s-range" value="20" style="--p:20%" aria-label="Место в записи"><span class="s-num s-meta">1:02:05</span><button class="s-btn ghost sm" data-menu="0,75×|1×|1,25×|1,5×|2×">1×</button><button class="s-btn ghost icon sm" data-tip="Громкость" aria-label="Громкость">[[volume-2]]</button></div>
+</div></div>
+
+<h3 id="use-rec">Диктофон</h3>
+<p class="p-sub">Красный здесь только у записи. Нажмите кнопку: круг превращается в квадрат, вокруг расходится кольцо, цифры перелистываются.</p>
+<div class="duo"><div class="canvas"><div class="recbox">
+  <div class="s-clock s-roll" data-clock>0:01:15</div>
+  <button class="s-rec" aria-pressed="false" aria-label="Запись" data-rec data-tip="Записать"><i></i></button>
+  <div class="src"><input type="checkbox" class="s-switch" role="switch" checked aria-label="Микрофон"><span class="s-line">[[mic]]Микрофон</span><span class="s-level" data-level="14"></span><input type="checkbox" class="s-switch" role="switch" checked aria-label="Звук компьютера"><span class="s-line">[[volume-2]]Звук компьютера</span><span class="s-level" data-level="9"></span></div>
+</div></div></div>
+
+<h2 id="motion">Движение</h2>
+<p class="p-sub" style="margin-top:4px">Приёмы Animate UI, переписанные без библиотек. Чтобы рассмотреть, включите «Медленно» вверху. Если в Windows выключены эффекты, движения почти нет.</p>
+<div class="duo wide"><div class="canvas flush mo">
+  <div><b>Смена темы</b><p>Новая тема открывается кругом от места нажатия</p><div class="mo-do"><button class="s-btn" data-flip-theme>[[moon]]Сменить тему</button></div></div>
+  <div><b>Главная кнопка</b><p>Волна от места нажатия, сжатие и пружина обратно</p><div class="mo-do"><button class="s-btn primary">[[play]]Начать</button><button class="s-btn danger">Удалить</button></div></div>
+  <div><b>Иконки</b><p>Оживают, когда указатель над кнопкой</p><div class="mo-do" style="gap:2px"><button class="s-btn ghost icon" aria-label="Удалить">[[trash-2]]</button><button class="s-btn ghost icon" aria-label="Настройки">[[settings]]</button><button class="s-btn ghost icon" aria-label="Скачать">[[download]]</button><button class="s-btn ghost icon" aria-label="Найти">[[search]]</button><button class="s-btn ghost icon" aria-label="Громкость">[[volume-2]]</button><button class="s-btn ghost icon" aria-label="Заново">[[rotate-ccw]]</button><button class="s-btn ghost icon" aria-label="Ещё">[[ellipsis]]</button></div></div>
+  <div><b>Пуск и пауза</b><p>Одна иконка сменяется другой с поворотом</p><div class="mo-do"><button class="s-btn icon" data-swap="play|pause" aria-label="Слушать">[[play:solid]]</button><button class="s-btn icon" data-swap="volume-2|volume-x" aria-label="Звук">[[volume-2]]</button><button class="s-btn icon" data-swap="mic|mic-off" aria-label="Микрофон">[[mic]]</button></div></div>
+  <div><b>Меню</b><p>Вырастает из кнопки, подсветка едет за указателем</p><div class="mo-do"><button class="s-btn" data-menu="file-text:Текстовый файл|folder-open:Открыть папку|pencil:Переименовать|rotate-ccw:Распознать заново|-|!trash-2:Убрать из списка">Действия[[chevron-down]]</button></div></div>
+  <div><b>Окно</b><p>Встаёт из наклона, уходит быстрее, чем пришло</p><div class="mo-do"><button class="s-btn" data-ask="Whisper medium">Открыть окно</button></div></div>
+  <div><b>Сообщения</b><p>Выскакивают снизу, прежние подвигаются</p><div class="mo-do"><button class="s-btn" data-toast="undo">Показать ещё одно</button></div></div>
+  <div><b>Цифры</b><p>Перелистываются только изменившиеся</p><div class="mo-do"><span class="s-clock s-roll" data-roll-demo>42 %</span><button class="s-btn sm" data-roll>Дальше</button></div></div>
+  <div><b>Запись готова</b><p>Галочка рисуется, вокруг разлетаются точки</p><div class="mo-do"><span class="s-state run" data-done-demo>[[loader-circle:s-spin]]Распознаётся, 98 %</span><button class="s-btn sm" data-done>Закончить</button></div></div>
+  <div><b>Текст на ходу</b><p>Новые слова проявляются по одному</p><div class="mo-do" style="align-items:flex-start;flex-direction:column"><p class="s-say" data-say style="min-height:72px;color:var(--text1)">Давайте начнём с графика работ. </p><button class="s-btn sm" data-more-text>Ещё фраза</button></div></div>
+  <div class="two"><b>Список</b><p>Порядок меняется на глазах, удалённая строка уходит и возвращается на своё место</p>
+    <div class="line" style="margin:12px 0"><div class="s-seg" data-sort><i class="s-mark"></i><button aria-pressed="true">По имени</button><button aria-pressed="false">По длине</button></div></div>
+    <div class="s-list" data-sorted><div class="s-row"><div class="m-row"><span>Интервью с кандидатом</span><span class="s-meta s-num" data-n="45">45 мин</span><button class="s-btn ghost icon sm" data-kill aria-label="Убрать">[[trash-2]]</button></div></div><div class="s-row"><div class="m-row"><span>Лекция про акустику</span><span class="s-meta s-num" data-n="92">1 ч 32 мин</span><button class="s-btn ghost icon sm" data-kill aria-label="Убрать">[[trash-2]]</button></div></div><div class="s-row"><div class="m-row"><span>Планёрка, понедельник</span><span class="s-meta s-num" data-n="18">18 мин</span><button class="s-btn ghost icon sm" data-kill aria-label="Убрать">[[trash-2]]</button></div></div><div class="s-row"><div class="m-row"><span>Созвон с подрядчиком</span><span class="s-meta s-num" data-n="62">1 ч 2 мин</span><button class="s-btn ghost icon sm" data-kill aria-label="Убрать">[[trash-2]]</button></div></div></div>
+  </div>
+</div></div>
+
+<h2 id="base">Основа</h2>
+<h3 id="base-color">Цвета</h3>
+<p class="p-sub">Серые с лёгким холодным оттенком, как сейчас в sayso. Голубой означает одно из двух: «нажмите сюда» или «выбрано, идёт». В светлой теме он темнее, иначе белая надпись не читается.</p>
+<div class="duo"><div class="canvas"><div class="sw">
+  <div><i style="--c:var(--background)"></i>Фон</div><div><i style="--c:var(--surface1)"></i>Панель</div><div><i style="--c:var(--surface2)"></i>Подложка</div><div><i style="--c:var(--surface3)"></i>Дорожка</div>
+  <div><i style="--c:var(--text1)"></i>Текст</div><div><i style="--c:var(--text2)"></i>Второй</div><div><i style="--c:var(--text3)"></i>Подписи</div><div><i style="--c:var(--text4)"></i>Выключено</div>
+  <div><i style="--c:var(--accent)"></i>Голубой</div><div><i style="--c:var(--accent-subtle)"></i>Выбранная строка</div><div><i style="--c:var(--danger)"></i>Запись, удаление</div><div><i style="--c:var(--success)"></i>Готово</div><div><i style="--c:var(--warning)"></i>Пауза</div><div><i style="--c:var(--error)"></i>Ошибка</div>
+</div></div></div>
+<h3 id="base-voice">Говорящие</h3>
+<p class="p-sub">Восемь цветов одной яркости. Голубого среди них нет, чтобы первый говорящий не выглядел кнопкой. Рядом всегда имя.</p>
+<div class="duo"><div class="canvas"><div class="line" data-voices></div></div></div>
+<h3 id="base-type">Шрифт</h3>
+<p class="p-sub">Inter лежит в программе двумя файлами, 67 КБ, интернет не нужен. Сравните с Segoe UI переключателем вверху.</p>
+<div class="duo"><div class="canvas"><div class="ty">
+  <span class="cap">40 / 500</span><span class="s-clock">1:02:05</span>
+  <span class="cap">18 / 600</span><span style="font-size:18px;line-height:26px;font-weight:600">Модели распознавания</span>
+  <span class="cap">15 / 600</span><span style="font-size:15px;font-weight:600">Заголовок группы или окна</span>
+  <span class="cap">15 / 400</span><span style="font-size:15px;line-height:24px">Текст расшифровки: поставка сдвинулась на четверг</span>
+  <span class="cap">14 / 400</span><span>Основной текст и поля</span>
+  <span class="cap">14 / 500</span><span style="font-weight:500">Кнопки и имена записей</span>
+  <span class="cap">13 / 400</span><span style="font-size:13px;color:var(--text2)">Подробности под именем: 1 ч 2 мин, 3 участника</span>
+  <span class="cap">12 / 400</span><span style="font-size:12px;color:var(--text3)">Пояснения и метки</span>
+</div></div></div>
+<h3 id="base-size">Отступы, скругления, тени</h3>
+<p class="p-sub">Восемь отступов вместо 18, семь скруглений вместо 14, три тени вместо 11. У вложенных углов общий центр: пункт меню 5 = 10 − рамка 1 − отступ 4.</p>
+<div class="duo"><div class="canvas stack">
+  <div class="sizes"><span><i style="width:2px;height:24px"></i>2</span><span><i style="width:4px;height:24px"></i>4</span><span><i style="width:8px;height:24px"></i>8</span><span><i style="width:12px;height:24px"></i>12</span><span><i style="width:16px;height:24px"></i>16</span><span><i style="width:24px;height:24px"></i>24</span><span><i style="width:32px;height:24px"></i>32</span><span><i style="width:48px;height:24px"></i>48</span></div>
+  <div class="sizes"><span class="r"><i style="border-radius:4px"></i>4 галочка</span><span class="r"><i style="border-radius:5px"></i>5 пункт</span><span class="r"><i style="border-radius:6px"></i>6 малая кнопка</span><span class="r"><i style="border-radius:8px"></i>8 кнопка</span><span class="r"><i style="border-radius:10px"></i>10 меню</span><span class="r"><i style="border-radius:14px"></i>14 окно</span><span class="r"><i style="border-radius:999px"></i>круг</span></div>
+  <div class="sizes"><span class="sh"><i style="box-shadow:var(--shadow1)"></i>кнопка</span><span class="sh"><i style="box-shadow:var(--shadow2)"></i>меню</span><span class="sh"><i style="box-shadow:var(--shadow3)"></i>окно</span></div>
+</div></div>
+<h3 id="base-icons">Иконки</h3>
+<p class="p-sub">Lucide, 16 px, линия 1,75. Заменяют символы и эмодзи. У каждой кнопки без слов есть подсказка.</p>
+<div class="duo"><div class="canvas"><div class="ic-grid"><!--ICONS--></div></div></div>
+
+<h2 id="act">Действия</h2>
+<h3 id="act-btn">Кнопки</h3>
+<p class="p-sub">Голубая одна на экран. При нажатии любая кнопка сжимается до 95 % и пружинит обратно. Голубая и красная чуть растут при наведении и пускают волну.</p>
+<div class="duo"><div class="canvas">
+  <div class="line"><span class="cap">Виды</span><button class="s-btn primary">[[play]]Начать</button><button class="s-btn">Открыть папку</button><button class="s-btn ghost">Отмена</button><button class="s-btn danger">Удалить</button></div>
+  <div class="line"><span class="cap">Наведение</span><button class="s-btn primary is-hover">[[play]]Начать</button><button class="s-btn is-hover">Открыть папку</button><button class="s-btn ghost is-hover">Отмена</button><button class="s-btn danger is-hover">Удалить</button></div>
+  <div class="line"><span class="cap">Нажатие</span><button class="s-btn primary is-active">[[play]]Начать</button><button class="s-btn is-active">Открыть папку</button></div>
+  <div class="line"><span class="cap">Клавиатура</span><button class="s-btn primary s-focus">[[play]]Начать</button><button class="s-btn s-focus">Открыть папку</button></div>
+  <div class="line"><span class="cap">Выключены</span><button class="s-btn primary" disabled>[[play]]Начать</button><button class="s-btn" disabled>Открыть папку</button></div>
+  <div class="line"><span class="cap">Заняты</span><button class="s-btn primary" disabled>[[loader-circle:s-spin]]Запускается</button><button class="s-btn" data-busy>[[download]]Скачать</button></div>
+  <div class="line"><span class="cap">Размеры</span><button class="s-btn lg">Высота 40</button><button class="s-btn">32</button><button class="s-btn sm">28</button><button class="s-btn icon" aria-label="Настройки" data-tip="Настройки">[[settings]]</button><button class="s-btn ghost icon sm" aria-label="Ещё" data-tip="Ещё">[[ellipsis]]</button></div>
+</div></div>
+<h3 id="act-menu">Меню</h3>
+<p class="p-sub">В строке не больше двух кнопок, остальное здесь. Опасное внизу и отделено.</p>
+<div class="duo"><div class="canvas line" style="align-items:flex-start"><button class="s-btn" data-menu="file-text:Текстовый файл|folder-open:Открыть папку|rotate-ccw:Распознать заново|-|!trash-2:Убрать из списка">Действия[[chevron-down]]</button>
+  <div class="s-pop static"><button class="s-opt">[[file-text]]<span>Текстовый файл</span></button><button class="s-opt is-hover">[[folder-open]]<span>Открыть папку</span></button><button class="s-opt">[[rotate-ccw]]<span>Распознать заново</span></button><div class="s-sep"></div><button class="s-opt danger">[[trash-2]]<span>Убрать из списка</span><kbd class="s-kbd">Del</kbd></button></div></div></div>
+<h3 id="act-seg">Выбор из двух-трёх</h3>
+<p class="p-sub">Подложка едет к выбранному. Так будет выбираться тема в настройках, здесь она меняется по-настоящему.</p>
+<div class="duo"><div class="canvas"><div class="s-seg" data-choose><i class="s-mark"></i><button aria-pressed="true" data-theme-to="auto">[[monitor]]Как в Windows</button><button aria-pressed="false" data-theme-to="light">[[sun]]Светлая</button><button aria-pressed="false" data-theme-to="dark">[[moon]]Тёмная</button></div></div></div>
+
+<h2 id="inp">Ввод</h2>
+<h3 id="inp-text">Поля</h3>
+<p class="p-sub">Подпись над полем, пояснение под ним. Ошибка говорит, что исправить.</p>
+<div class="duo"><div class="canvas cols">
+  <div class="s-field"><span class="s-lab">Имя участника</span><div class="s-input"><input value="Анна Котова" aria-label="Имя участника"></div></div>
+  <div class="s-field"><span class="s-lab">Поиск по записям</span><div class="s-input">[[search]]<input placeholder="Название или участник" aria-label="Поиск"></div></div>
+  <div class="s-field"><span class="s-lab">В фокусе</span><div class="s-input is-focus"><input value="Планёрка" aria-label="Название"></div></div>
+  <div class="s-field"><span class="s-lab">С ошибкой</span><div class="s-input bad"><input value="Игорь" aria-label="Имя"></div><span class="s-help err">Такое имя уже есть. Добавьте фамилию.</span></div>
+</div></div>
+<h3 id="inp-select">Список</h3>
+<p class="p-sub">Свой вместо системного. Стрелки, первая буква, Enter и Esc работают, у нижнего края открывается вверх. Если вариант один, поле остаётся на месте без стрелки.</p>
+<div class="duo"><div class="canvas cols">
+  <div class="s-field"><span class="s-lab">Модель</span><button class="s-select" data-options="GigaAM v4 RNN-T|GigaAM v4 CTC|GigaAM Multilingual|Whisper small|Whisper medium|Whisper large-v3"><span>Whisper medium</span>[[chevron-down]]</button></div>
+  <div class="s-field"><span class="s-lab">Участников</span><button class="s-select" data-options="Определить|1 участник|2 участника|3 участника|4 участника|5 участников"><span>Определить</span>[[chevron-down]]</button></div>
+  <div class="s-field"><span class="s-lab">Устройство, один вариант</span><div class="s-select" data-single><span>Процессор, 8 потоков</span></div></div>
+  <div class="s-field"><span class="s-lab">Выключено</span><button class="s-select" disabled><span>Автоматически</span>[[chevron-down]]</button></div>
+</div></div>
+<h3 id="inp-check">Галочка, переключатель, ползунок</h3>
+<p class="p-sub">Переключатель действует сразу, галочка выбирает из списка.</p>
+<div class="duo"><div class="canvas stack">
+  <div class="line"><label class="s-line"><input type="checkbox" class="s-check">Слово целиком</label><label class="s-line"><input type="checkbox" class="s-check" checked>Учитывать регистр</label><label class="s-line"><input type="checkbox" class="s-check" data-mixed>Часть</label><label class="s-line"><input type="checkbox" class="s-check" checked disabled>Выключена</label></div>
+  <div class="line"><label class="s-line"><input type="checkbox" class="s-switch" role="switch" checked>Текст на ходу</label><label class="s-line"><input type="checkbox" class="s-switch" role="switch">Разделять говорящих</label><label class="s-line"><input type="checkbox" class="s-switch" role="switch" disabled>Выключен</label></div>
+  <div class="line">[[volume-2]]<input type="range" class="s-range" value="60" style="--p:60%;max-width:200px" aria-label="Громкость"></div>
+</div></div>
+
+<h2 id="data">Данные</h2>
+<h3 id="data-state">Состояния и метки</h3>
+<p class="p-sub">Иконка, слово и цвет вместе: без цвета смысл не теряется. Модели пишутся нейтрально.</p>
+<div class="duo"><div class="canvas stack">
+  <div class="line" style="gap:12px 20px"><span class="s-state">[[clock]]В очереди</span><span class="s-state run">[[loader-circle:s-spin]]Распознаётся, 42 %</span><span class="s-state warn">[[pause]]На паузе</span><span class="s-state ok">[[circle-check]]Готово</span><span class="s-state err">[[circle-x]]Ошибка</span></div>
+  <div class="line"><span class="s-tag">GigaAM v4 RNN-T</span><span class="s-tag">Whisper medium</span><kbd class="s-kbd">Ctrl</kbd><kbd class="s-kbd">F</kbd></div>
+</div></div>
+<h3 id="data-people">Участники</h3>
+<p class="p-sub">Обычная рамка у всех, цвет только у точки.</p>
+<div class="duo"><div class="canvas line"><span class="s-person" style="--v:var(--v0)"><i></i>Анна Котова<button aria-label="Убрать Анну Котову" data-drop="Анна Котова">[[x]]</button></span><span class="s-person" style="--v:var(--v1)"><i></i>Игорь<button aria-label="Убрать Игоря" data-drop="Игорь">[[x]]</button></span><span class="s-person" style="--v:var(--v2)"><i></i>Марина, это вы</span><button class="s-btn ghost sm">[[user-plus]]Добавить</button></div></div>
+<h3 id="data-bar">Ход работы и уровень звука</h3>
+<p class="p-sub">Полоска показывает тот же процент, что и подпись.</p>
+<div class="duo"><div class="canvas stack"><div class="s-bar"><i data-bar style="transform:scaleX(.42)"></i></div><div class="s-bar warn"><i style="transform:scaleX(.4)"></i></div><div class="line"><button class="s-btn sm" data-step>Прибавить 15 %</button><span class="s-level" data-level="22"></span></div></div></div>
+<h3 id="data-set">Строки настроек</h3>
+<p class="p-sub">Размер и действие всегда на одном месте.</p>
+<div class="duo"><div class="canvas" style="padding-block:8px">
+  <div class="s-set"><div><div style="font-weight:500">GigaAM v4 RNN-T</div><div class="s-meta">Быстрая, русский язык</div></div><span class="s-meta s-num">255 МБ</span><button class="s-btn ghost icon sm" data-tip="Удалить" data-ask="GigaAM v4 RNN-T" aria-label="Удалить">[[trash-2]]</button></div>
+  <div class="s-set"><div><div style="font-weight:500">Whisper large-v3</div><div class="s-meta">Точнее на английских названиях</div></div><span class="s-meta s-num">3,1 ГБ</span><button class="s-btn ghost icon sm" data-tip="Скачать" aria-label="Скачать">[[download]]</button></div>
+</div></div>
+
+<h2 id="nav">Навигация</h2>
+<h3 id="nav-tabs">Вкладки</h3>
+<p class="p-sub">Черта переезжает к новой вкладке, под указателем едет подсветка. Экран вправо приходит справа, назад – слева.</p>
+<div class="duo"><div class="canvas" style="padding-block:0"><div class="s-tabs" role="tablist" data-choose><i class="s-mark"></i><button role="tab" aria-selected="true">[[list-music]]Записи</button><button role="tab" aria-selected="false">[[mic]]Диктофон</button><button role="tab" aria-selected="false">[[settings]]Настройки</button></div><div class="s-panes" data-panes><div class="pane"><p>Записи: очередь, ход работы, готовые расшифровки.</p></div><div class="pane" hidden><p>Диктофон: время, кнопка записи, источники звука.</p><p>Текст появляется сразу, если включён «Текст на ходу».</p></div><div class="pane" hidden><p>Настройки: тема, папка, модели.</p></div></div></div></div>
+<h3 id="nav-scroll">Прокрутка</h3>
+<p class="p-sub">Тонкая полоса в цвет темы вместо белой системной.</p>
+<div class="duo"><div class="canvas"><div class="demo-scroll s-scroll" tabindex="0"><p class="s-say">Добрый день, коллеги. Давайте начнём с графика работ. Да, у нас сдвинулась поставка кабеля, ориентировочно на четверг. Тогда монтаж лотков переносим на следующую неделю? Я бы предложил начать с третьего этажа, там всё уже готово. Хорошо, пришлите, пожалуйста, обновлённый план до конца дня. Пришлю. Нужно ещё согласовать пропуска для бригады и проверить, что лифт работает в выходные.</p></div></div></div>
+
+<h2 id="msg">Сообщения</h2>
+<h3 id="msg-toast">Всплывающие</h3>
+<p class="p-sub">С «Вернуть» держится 6 секунд, ошибка висит, пока не закроют. Под указателем не гаснет.</p>
+<div class="duo"><div class="canvas stack" style="align-items:flex-start"><div class="s-toast"><span>Запись убрана из списка</span><button class="s-btn ghost sm">Вернуть</button></div><div class="s-toast err">[[circle-x]]<span>Папка с записью не найдена</span><button class="s-btn ghost icon sm" aria-label="Закрыть">[[x]]</button></div><div class="line"><button class="s-btn" data-toast="undo">Показать с «Вернуть»</button><button class="s-btn" data-toast="err">Показать ошибку</button></div></div></div>
+<h3 id="msg-note">Пояснение на экране</h3>
+<p class="p-sub">Для того, что важно, пока человек на этом экране.</p>
+<div class="duo"><div class="canvas stack"><div class="s-note">[[info]]<div><b>Подхвачен черновик от 14:20</b><p>Правки сохраняются сами, их можно сбросить.</p></div></div><div class="s-note warn">[[triangle-alert]]<div><b>Микрофон отключился на 12-й минуте</b><p>Дальше пишется только звук компьютера.</p></div></div></div></div>
+<h3 id="msg-dialog">Вопрос</h3>
+<p class="p-sub">Опасное действие красное, фокус стоит на «Отмена», Esc закрывает.</p>
+<div class="duo"><div class="canvas stack" style="align-items:center"><div class="s-dialog"><h3>Распознать заново?</h3><p>Готовые 25 минут пропадут, работа начнётся с начала.</p><footer><button class="s-btn">Отмена</button><button class="s-btn danger">Начать с начала</button></footer></div><button class="s-btn" data-ask="Whisper medium">Открыть настоящее окно</button></div></div>
+<h3 id="msg-tip">Подсказка</h3>
+<p class="p-sub">Появляется через полсекунды, соседняя сразу. Видна и с клавиатуры.</p>
+<div class="duo"><div class="canvas line"><span class="s-tip static">Соединить с предыдущей</span><button class="s-btn ghost icon" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon" data-tip="Удалить реплику" aria-label="Удалить">[[trash-2]]</button></div></div>
+<h3 id="msg-empty">Пустой экран</h3>
+<p class="p-sub">Говорит, что сюда положить и куда лягут результаты. Когда файл тащат над окном, подсвечивается весь.</p>
+<div class="duo"><div class="canvas"><div class="s-empty" data-dropzone>[[file-audio]]<b>Перетащите сюда записи</b><p>m4a, mp3, wav, mp4 и другие. Расшифровка появится в папке рядом с записью.</p><button class="s-btn primary">[[plus]]Выбрать файлы</button></div></div></div>
+</main></div>
+<script>
+/*JS*/
+// ---- только для страницы-образца
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+$$("[data-voices]").forEach(b => b.innerHTML = ["Анна Котова", "Игорь", "Марина", "Павел", "Спикер 5", "Спикер 6", "Спикер 7", "Спикер 8"].map((n, i) => `<span class="s-who" style="--v:var(--v${i})"><i></i>${n}</span>`).join(""));
+$$("[data-level]").forEach(l => { for (let i = 0; i < 26; i++) { const x = document.createElement("i"); if (i < l.dataset.level) { x.classList.add("on"); if (i > 20) x.classList.add("hot"); } l.append(x); } });
+$$(".duo").forEach(d => { const a = d.firstElementChild, b = a.cloneNode(true); a.dataset.theme = "light"; b.dataset.theme = "dark"; a.classList.add("s-app"); b.classList.add("s-app"); d.append(b); });
+$$("[data-clock],[data-pos],[data-roll-demo],[data-pct]").forEach(x => saysoUI.roll(x, x.textContent));
+$$(".turns .s-say").forEach(p => p.innerHTML = p.textContent.split(" ").map(w => `<span>${w}</span>`).join(" "));
+$$(".turns").forEach(t => t._word = t.children[1].querySelectorAll("span:not(.s-now)")[4]);
+$$("[data-mixed]").forEach(c => c.indeterminate = true);
+const toc = document.querySelector(".p-toc");
+$$(".p-main h2,.p-main h3[id]").forEach(h => { const a = document.createElement("a"); a.href = "#" + h.id; a.textContent = h.textContent; if (h.tagName === "H2") a.classList.add("part"); toc.append(a); });
+const placeAll = () => $$(".s-tabs,.s-seg").forEach(g => saysoUI.place(g, true));
+let page = "";
+function setTheme(v) {
+  document.documentElement.dataset.theme = v === "dark" ? "dark" : "light"; document.body.classList.toggle("both", v === "both"); page = v; if (v !== "both") $$(".s-toasts .s-toast").forEach(x => x.dataset.theme = v);
+  $$("[data-flip-theme]").forEach(b => saysoUI.swap(b, v === "dark" ? "sun" : "moon"));
+  $$('[data-set="theme"] button').forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
+  $$(".duo").forEach(d => [...d.children].forEach(c => c.style.display = v === "both" || c.dataset.theme === v ? "" : "none")); placeAll(); $$(".turns").filter(t => t.offsetWidth && t._word).slice(0, 1).forEach(t => saysoUI.hear(t._word));
+}
+function setFont(v) { document.documentElement.style.setProperty("--font-sans", v === "segoe" ? '"Segoe UI",system-ui,sans-serif' : '"Inter","Segoe UI",system-ui,sans-serif'); placeAll(); }
+const items = s => s.split("|").map(x => { if (x === "-") return x; const danger = x[0] === "!", p = (danger ? x.slice(1) : x).split(":"); return p.length > 1 ? { icon: p[0], text: p[1], danger } : { text: p[0] }; });
+document.addEventListener("click", e => {
+  const t = s => e.target.closest(s); let b;
+  if ((b = t("[data-set] button"))) { const s = b.closest("[data-set]").dataset.set, v = b.dataset.v;
+    if (s === "theme") { if (v !== page) saysoUI.theme(() => setTheme(v), e); } else { saysoUI.choose(b); s === "font" ? setFont(v) : setSpeed(+v); } }
+  else if ((b = t("[data-flip-theme]"))) saysoUI.theme(() => setTheme((page === "both" ? b.closest(".canvas").dataset.theme : page) === "dark" ? "light" : "dark"), e);
+  else if ((b = t("[data-theme-to]"))) { const v = b.dataset.themeTo, to = v === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : v;
+    const mark = () => $$(`[data-theme-to="${v}"]`).forEach(x => saysoUI.choose(x)); mark(); if (to !== page) saysoUI.theme(() => setTheme(to), e); }
+  else if ((b = t("[data-sort] button"))) { saysoUI.choose(b); const l = b.closest(".two").querySelector("[data-sorted]"), len = b.textContent.includes("длине");
+    saysoUI.flip(l, () => l.append(...[...l.children].sort((x, y) => len ? y.querySelector("[data-n]").dataset.n - x.querySelector("[data-n]").dataset.n : x.textContent.localeCompare(y.textContent, "ru")))); }
+  else if ((b = t("[data-kill]"))) { const r = b.closest(".s-row"); saysoUI.leave(r); saysoUI.toast("Запись убрана из списка", { from: r.parentNode, undo: () => saysoUI.back(r) }); }
+  else if ((b = t("[data-swap]"))) { const [x, y] = b.dataset.swap.split("|"), on = !!b.querySelector(".i-" + x + ":not(.was)"); saysoUI.swap(b, on ? y : x, x === "play" ? "solid" : ""); }
+  else if ((b = t("[data-roll]"))) { const d = b.parentNode.querySelector("[data-roll-demo]"), n = parseInt(d.dataset.v) + 9; saysoUI.roll(d, (n > 99 ? 12 : n) + " %"); }
+  else if ((b = t("[data-done]"))) { const d = b.parentNode.querySelector("[data-done-demo]"), was = d._was = d._was || d.innerHTML;
+    if (d.classList.contains("ok")) { d.className = "s-state run"; d.innerHTML = was; b.textContent = "Закончить"; } else { saysoUI.done(d); b.textContent = "Ещё раз"; } }
+  else if ((b = t("[data-more-text]"))) { const p = b.parentNode.querySelector("[data-say]"), more = ["Поставка кабеля сдвинулась на четверг. ", "Бригада выходит в понедельник, материалы уже на складе. ", "Начать лучше с третьего этажа. "]; p._n = (p._n || 0); if (p._n === 3) { p.textContent = "Давайте начнём с графика работ. "; p._n = 0; } saysoUI.say(p, more[p._n++]); }
+  else if ((b = t("[data-run]"))) run(b.closest(".canvas"));
+  else if ((b = t("[data-add]"))) { const l = b.closest(".canvas").querySelector(".s-list"), names = ["Обзвон поставщиков", "Заметки к совещанию"];
+    names.forEach((n, i) => { const r = l.children[1].cloneNode(true); r.hidden = false; r.querySelector(".s-name").innerHTML = `<span>${n}</span><span>.m4a</span>`; r.querySelector(".s-check").checked = false; r.hidden = true; l.append(r); saysoUI.back(r, i * 2); }); }
+  else if ((b = t("[data-play]"))) play(b);
+  else if ((b = t("[data-rec]"))) record(b);
+  else if ((b = t("[data-choose] button"))) { saysoUI.choose(b); const p = b.closest(".canvas").querySelector("[data-panes]"); if (p && b.closest(".s-tabs")) saysoUI.slide(p, $$("button", b.parentNode).indexOf(b)); }
+  else if ((b = t("[data-options]"))) saysoUI.pop(b, items(b.dataset.options), { role: "listbox", value: b.textContent.trim(), pick: v => b.querySelector("span").textContent = v });
+  else if ((b = t("[data-menu]"))) saysoUI.pop(b, items(b.dataset.menu), { pick: v => {
+    const row = b.closest("[data-row]");
+    if (b.textContent.includes("×")) b.textContent = v;
+    else if (row && v.startsWith("Убрать")) { saysoUI.leave(row); saysoUI.toast("Запись убрана из списка", { from: row.parentNode, undo: () => saysoUI.back(row) }); }
+  } });
+  else if ((b = t("[data-more]"))) b.setAttribute("aria-expanded", String(b.closest(".s-row").classList.toggle("open")));
+  else if ((b = t("[data-toast]"))) b.dataset.toast === "err" ? saysoUI.toast("Папка с записью не найдена", { error: true, from: b }) : saysoUI.toast("Запись убрана из списка", { from: b, undo: () => saysoUI.toast("Запись вернулась", { from: b }) });
+  else if ((b = t("[data-ask]"))) saysoUI.ask(`Удалить ${b.dataset.ask}?`, "Модель можно будет скачать снова.", "Удалить", { from: b });
+  else if ((b = t("[data-drop]"))) { const p = b.closest(".s-person"); p.style.display = "none"; saysoUI.toast(`${b.dataset.drop}: участник убран`, { from: p.parentNode, undo: () => p.style.display = "" }); }
+  else if ((b = t("[data-step]"))) { const i = b.closest(".stack").querySelector("[data-bar]"), v = (+i.dataset.bar || .42) + .15; i.dataset.bar = v > 1 ? .1 : v; i.style.transform = `scaleX(${i.dataset.bar})`; }
+  else if ((b = t("[data-busy]"))) { const was = b.innerHTML; b.style.minWidth = b.offsetWidth + "px"; b.disabled = true; b.innerHTML = saysoUI.icon("loader-circle", "s-spin"); setTimeout(() => { b.innerHTML = was; b.disabled = false; }, 1400); }
+});
+// ---- показ вживую: первая запись доходит до конца, плеер идёт по словам, диктофон считает время
+function run(c) {
+  const row = c.querySelector(".s-row"), st = row.querySelector("[data-live]"), bar = row.querySelector(".s-bar"), left = row.querySelector("[data-left]"); clearInterval(c._t);
+  if (!c._was) c._was = [st.innerHTML, left.textContent]; st.className = "s-state run"; st.innerHTML = c._was[0]; row.classList.add("open"); bar.classList.add("live");
+  let p = 42; const pct = st.querySelector("[data-pct]"); delete pct.dataset.v; pct.className = ""; pct.textContent = ""; const show = () => { saysoUI.roll(pct, p + " %"); bar.firstChild.style.transform = `scaleX(${p / 100})`; left.textContent = `Whisper medium · распознано ${Math.round(p * .62)} мин из 1 ч 2 мин · осталось около ${Math.ceil((100 - p) * .16)} мин`; };
+  show(); c._t = setInterval(() => { p = Math.min(100, p + 3 + Math.floor(Math.random() * 7)); show();
+    if (p === 100) { clearInterval(c._t); setTimeout(() => { saysoUI.done(st); bar.classList.remove("live"); left.textContent = "Whisper medium · распознано за 10 мин"; setTimeout(() => { row.classList.remove("open"); row.querySelector("[data-more]").setAttribute("aria-expanded", "false"); }, 700); }, 600); } }, 700);
+}
+function play(b) {
+  const c = b.closest(".canvas"), on = !b._t; saysoUI.swap(b, on ? "pause" : "play", "solid"); b.setAttribute("aria-label", on ? "Пауза" : "Слушать"); b.dataset.tip = on ? "Пауза, пробел" : "Слушать, пробел";
+  if (!on) { clearInterval(b._t); b._t = 0; return; }
+  const turns = c.querySelector(".turns"), words = $$(".s-say span", turns), pos = c.querySelector("[data-pos]"), rng = c.querySelector(".foot .s-range"); let i = words.indexOf(turns._word);
+  b._t = setInterval(() => { i = (i + 1) % words.length; turns._word = words[i]; if (c.offsetWidth) saysoUI.hear(words[i]); const s = 7 + Math.round(i * .6); saysoUI.roll(pos, "0:00:" + String(s).padStart(2, "0")); rng.value = 12 + i; rng.style.setProperty("--p", rng.value + "%"); }, 340);
+}
+function record(b) {
+  const c = b.closest(".canvas"), on = b.getAttribute("aria-pressed") !== "true", clock = c.querySelector("[data-clock]"); b.setAttribute("aria-pressed", String(on)); b.dataset.tip = on ? "Остановить" : "Записать";
+  clearInterval(b._t); clearInterval(b._l); if (!on) return;
+  b._t = setInterval(() => { const [h, m, s] = clock.dataset.v.split(":").map(Number), n = h * 3600 + m * 60 + s + 1; saysoUI.roll(clock, `${n / 3600 | 0}:${String((n / 60 | 0) % 60).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`); }, 1000);
+  b._l = setInterval(() => $$(".s-level", c).forEach(l => { const v = 6 + Math.random() * 15; [...l.children].forEach((x, i) => { x.className = i < v ? (i > 20 ? "on hot" : "on") : ""; }); }), 130);
+}
+// «Медленно»: все движения страницы в пять раз медленнее
+let speed = 1; const slow = () => { if (speed === 1) return; document.getAnimations().forEach(a => { if (a.playbackRate !== speed) a.playbackRate = speed; }); requestAnimationFrame(slow); };
+function setSpeed(v) { speed = v; if (v === 1) document.getAnimations().forEach(a => a.playbackRate = 1); else slow(); }
+document.addEventListener("input", e => { if (e.target.matches(".s-range")) e.target.style.setProperty("--p", e.target.value + "%"); });
+document.addEventListener("change", e => { const r = e.target.matches(".s-check") && e.target.closest(".s-row,.s-turn"); if (r) r.classList.toggle("sel", e.target.checked); });
+$$("[data-dropzone]").forEach(z => { z.ondragover = e => { e.preventDefault(); z.classList.add("over"); }; z.ondragleave = z.ondrop = e => { e.preventDefault(); z.classList.remove("over"); }; });
+const q = new URLSearchParams(location.search); // ?theme=dark&font=segoe
+setFont(q.get("font") || "inter"); setTheme(q.get("theme") || "dark");
+document.fonts.ready.then(placeAll); addEventListener("resize", placeAll);
+</script>
+</body></html>
