@@ -345,6 +345,11 @@ def recognized(recording: Path) -> list[str]:
         return []
 
 
+def reviewable(recording: Path, tags: list[str]) -> list[str]:
+    """Какие из расшифровок (метки моделей, recognized) можно открыть в «Правках»: распознанные со спикерами."""
+    return [t for t in tags if results.Result.of(recording, t).path(results.AUTO).exists()]
+
+
 _FOUND: dict[str, tuple[tuple, list[str]]] = {}  # found_speakers: файл -> (размер и время, имена)
 
 
@@ -527,8 +532,8 @@ class Worker:
         runner = runner or self.probe()
         job = item.job()
         if not item.restart and runner.done(job):
-            res = runner.result(job)  # править есть что, только если распознано со спикерами
-            return {"state": "done", "result": res.tag, "review": res.path(results.AUTO).exists(),
+            res = runner.result(job)
+            return {"state": "done", "result": res.tag,
                     "found": found_speakers(res.path(results.SPEAKERS))}
         if item.error:  # раньше места остановки: такую запись очередь сама не берёт
             return {"state": "error", "error": item.error}
@@ -566,9 +571,15 @@ class Worker:
             items = list(self.queue.items)
         return needs_speakers([(i, self.status(i, runner)["state"]) for i in items], self.queue.opts)
 
-    def result_of(self, id: str) -> results.Result | None:
-        """Готовый результат записи при нынешних настройках; None – не готова, её нет или настройки испорчены."""
+    def result_of(self, id: str, tag: str = "") -> results.Result | None:
+        """Готовый результат записи при нынешних настройках; None – не готова, её нет или настройки испорчены.
+        tag – результат этой модели, какая бы ни была выбрана сейчас (есть ли файлы – смотрит вызвавший);
+        None и пока эта модель распознаёт запись: результат вот-вот заменится."""
         try:
+            if tag:
+                item, o = self.queue.get(id), self.queue.opts  # пока очередь идёт, настройки не меняются
+                busy = id == self.running and tag == results.tag(o.asr, o.model)
+                return None if busy else results.Result.of(Path(item.path), tag)
             item, st = self.item_state(id)
             return self.probe().result(item.job()) if st["state"] == "done" else None
         except (KeyError, SaysoError):
@@ -593,7 +604,9 @@ class Worker:
         for it in items:
             st = self.status(it, runner)
             states.append((it, st["state"]))
-            row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st, "recognized": recognized(Path(it.path)),
+            tags = recognized(Path(it.path))
+            row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st,
+                   "recognized": tags, "reviews": reviewable(Path(it.path), tags),
                    "uses_speakers": it.uses_speakers(o), "people_block": people_block(it, st["state"], o),
                    "lost": lost(it, st.get("found") or []) if st["state"] == "done" else []}
             if st["state"] in ("queued", "paused") and it.duration:

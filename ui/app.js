@@ -147,7 +147,7 @@ function itemEl(it) {
     </div>`;
   el.querySelector("[data-a=ppl]").onchange = async e => { toast(await api.set_clusters(it.id, +e.target.value)); refresh(); };
   el.querySelectorAll("[data-rm]").forEach(b => b.onclick = async () => { toast(await api.remove_person(it.id, b.dataset.rm)); refresh(); });
-  el.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(it, b.dataset.act));
+  el.querySelectorAll("[data-act]").forEach(b => b.onclick = () => act(it, b.dataset.act, b));
   const pb = el.querySelector("[data-play]"); if (pb) pb.onclick = () => playItem(it);
   renameHandlers(el, it);
   dragHandlers(el, it);
@@ -155,10 +155,13 @@ function itemEl(it) {
   return el;
 }
 
+const modelTitle = t => ((info && info.models.find(m => m.key === t)) || {}).title || t;
+// распознана другими моделями, а выбранной сейчас – ещё нет: вместо «В очереди» – плашка этой модели пунктиром
+function awaitsModel(it) { const r = it.recognized || []; return it.state === "queued" && r.length > 0 && !r.includes(snap.model_key); }
 function recognizedChips(it) {   // на каких моделях запись уже распознана: плашки справа от состояния
-  const title = t => ((info && info.models.find(m => m.key === t)) || {}).title || t;
   return (it.recognized || []).map(t =>
-    `<span class="badge b-model" title="Уже распознана этой моделью">✓ ${esc(title(t))}</span>`).join("");
+    `<span class="badge b-model" title="Уже распознана этой моделью">✓ ${esc(modelTitle(t))}</span>`).join("")
+    + (awaitsModel(it) ? `<span class="badge b-next" title="Этой моделью ещё не распознана: ${snap.busy ? "ждёт своей очереди" : "нажмите «Начать»"}">${esc(modelTitle(snap.model_key))}</span>` : "");
 }
 function statusHtml(it) {
   const s = it.state, chips = recognizedChips(it);
@@ -175,7 +178,7 @@ function statusHtml(it) {
   }
   if (s === "running") return runningHtml(it);
   const eta = it.eta ? `<div class="sub" title="${it.eta_basis === "prior" ? "Прикидка: на этой машине прогонов этой модели ещё не было" : ""}">~${ms(it.eta)}${it.eta_basis === "prior" ? " (примерно)" : ""}</div>` : "";
-  return line(`<span class="badge b-queued" title="${esc(it.note || "")}">В очереди</span>`) + eta;
+  return line(awaitsModel(it) ? "" : `<span class="badge b-queued" title="${esc(it.note || "")}">В очереди</span>`) + eta;
 }
 
 function runningHtml(it) {
@@ -198,25 +201,54 @@ function renderRunning() {   // только ячейка записи в раб
   renderRecJob();
 }
 
+// «Правки»: расшифровка у каждой модели своя. Одна – открывается сразу, несколько – кнопка покажет список
+function reviewTags(it) {   // какие можно править; выбранной сейчас модели – первой
+  const t = it.reviews || [];
+  return [...t.filter(x => x === snap.model_key), ...t.filter(x => x !== snap.model_key)];
+}
+function pageBtn(it, attr) {
+  const t = reviewTags(it);
+  if (!t.length) return it.state === "done" ? `<button class="small" disabled title="Распознана без спикеров. Включите «Спикеры» и распознайте заново (↻)">Правки</button>` : "";
+  return t.length === 1 ? `<button class="small" ${attr}="page" title="Исправить имена, говорящих, слова в расшифровке ${esc(modelTitle(t[0]))}">Правки</button>`
+    : `<button class="small" ${attr}="page" aria-haspopup="menu" title="Исправить имена, говорящих, слова. Выберите, в расшифровке какой модели">Правки ▾</button>`;
+}
+const menu = document.createElement("div");
+menu.className = "menu"; menu.hidden = true; menu.setAttribute("role", "menu"); document.body.appendChild(menu);
+let menuFor = "";   // id записи, чей список открыт
+function closeMenu() { menu.hidden = true; menuFor = ""; }
+function reviewMenu(it, btn) {
+  if (menuFor === it.id) return closeMenu();   // второй щелчок по кнопке
+  menu.innerHTML = reviewTags(it).map(t => `<button role="menuitem" data-tag="${esc(t)}">${esc(modelTitle(t))}${t === snap.model_key ? `<span class="mute">выбрана</span>` : ""}</button>`).join("");
+  menu.querySelectorAll("[data-tag]").forEach(b => b.onclick = () => { closeMenu(); openReview(it, b.dataset.tag); });
+  menu.hidden = false; menuFor = it.id;
+  const r = btn.getBoundingClientRect(), h = menu.offsetHeight;
+  menu.style.left = Math.max(8, Math.min(r.left, innerWidth - menu.offsetWidth - 8)) + "px";
+  menu.style.top = (r.bottom + 4 + h > innerHeight - 8 ? r.top - 4 - h : r.bottom + 4) + "px";
+  menu.firstElementChild.focus();
+}
+document.addEventListener("mousedown", e => { if (menuFor && !e.target.closest(".menu,[data-act=page],[data-rj=page]")) closeMenu(); });
+document.addEventListener("keydown", e => { if (menuFor && e.key === "Escape") closeMenu(); });
+document.addEventListener("scroll", closeMenu, true);   // кнопка уехала бы из-под списка
+window.addEventListener("resize", closeMenu);
+
 function actsHtml(it) {
   const s = it.state;
   const rm = `<button class="small danger" data-act="remove" title="Убрать из очереди (файлы остаются)">✕</button>`;
-  const page = it.review ? `<button class="small" data-act="page" title="Исправить имена, говорящих, слова">Правки</button>`
-    : `<button class="small" disabled title="Распознана без спикеров. Включите «Спикеры» и распознайте заново (↻)">Правки</button>`;
+  const page = pageBtn(it, "data-act");
   if (s === "done") return `${page}
     <button class="small" data-act="text">Текст</button><button class="small" data-act="folder">Папка</button>
     <button class="small" data-act="restart" title="Распознать заново: прежний результат заменится только полным">↻</button>${rm}`;
   if (s === "running") return "";
-  if (s === "paused") return `<button class="small" data-act="restart" title="Не продолжать с места остановки">Заново</button>${rm}`;
-  if (s === "error") return `<button class="small" data-act="retry">Повторить</button>${rm}`;
-  return rm;
+  if (s === "paused") return `${page}<button class="small" data-act="restart" title="Не продолжать с места остановки">Заново</button>${rm}`;
+  if (s === "error") return `${page}<button class="small" data-act="retry">Повторить</button>${rm}`;
+  return page + rm;
 }
 
-async function act(it, a) {
+async function act(it, a, btn) {
   if (a === "remove") await api.remove(it.id);
   else if (a === "restart") { await api.restart(it.id); toast(it.state === "done" ? "Будет распознана заново" : "Начнётся сначала"); }
   else if (a === "retry") await api.retry(it.id);
-  else if (a === "page") return openReview(it);
+  else if (a === "page") { const t = reviewTags(it); return t.length > 1 ? reviewMenu(it, btn) : openReview(it, t[0]); }
   else if (a === "text") toast(await api.open_text(it.id));
   else if (a === "folder") toast(await api.open_folder(it.id));
   refresh();
@@ -319,8 +351,7 @@ audioEl.addEventListener("loadedmetadata", () => {
 });
 audioEl.addEventListener("timeupdate", () => {
   if (pl.stopAt != null && audioEl.currentTime >= pl.stopAt) { pl.stopAt = null; audioEl.pause(); }
-  const playing = rvs.get(pl.id);   // правки этой записи открыты – подсветить реплику
-  if (playing && playing.onTime) playing.onTime(audioEl.currentTime);
+  for (const x of rvs.values()) if (x.rec === pl.id && x.onTime) x.onTime(audioEl.currentTime);   // правки этой записи открыты – подсветить реплику
   if (pl.seeking) return;
   $("plSeek").value = audioEl.currentTime; $("plCur").textContent = ms(audioEl.currentTime);
 });
@@ -614,13 +645,13 @@ function renderRecJob() {
     const lost = it.lost || [];
     html = `<span class="badge b-done">Готово</span>`
       + (lost.length ? `<span class="pchip lost" title="Отмечены, но в записи их голос не нашёлся">Не найдены: ${esc(lost.join(", "))}</span>` : "")
-      + (it.review ? `<button class="small" data-rj="page" title="Исправить имена, говорящих, слова">Правки</button>`
-        : `<button class="small" disabled title="Распознана без спикеров">Правки</button>`)
+      + pageBtn(it, "data-rj")
       + `<button class="small" data-rj="text">Текст</button><button class="small" data-rj="folder">Папка</button>`;
     if (recFinal !== it.id) showRecFinal(it.id);
   } else if (it && it.state === "error") {
     html = `<span class="badge b-error">Ошибка</span> ${esc(it.error)} <button class="small" data-rj="retry">Повторить</button>`;
-  } else if (it && it.state === "paused") html = "Остановлено";
+  } else if (it && awaitsModel(it)) html = recognizedChips(it) + pageBtn(it, "data-rj");   // потом выбрали другую модель
+  else if (it && it.state === "paused") html = "Остановлено";
   else if (it && it.state === "queued") html = snap.paused ? "В очереди, очередь на паузе" : "В очереди";
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
 }
@@ -628,7 +659,7 @@ $("recJob").onclick = async e => {
   const b = e.target.closest("[data-rj]"), it = b && snap.items.find(x => x.id === recJob);
   if (!it) return;
   if (b.dataset.rj === "retry") { await api.retry(it.id); if (!snap.busy) toast(await api.start()); refresh(); }
-  else act(it, b.dataset.rj);
+  else act(it, b.dataset.rj, b);
 };
 const meterWidth = peak => peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60)) * 100 : 0;   // -60..0 дБ
 function renderRec() {
@@ -698,6 +729,7 @@ $("recBtn").onclick = async () => {
 // ---------------------------------------------------------------- текст на ходу
 // закреплённые фразы – по времени в #liveFinals, черновики (серым, по одному на источник) – под ними
 let liveBusy = false;
+let liveHidden = false;   // «Текст на ходу» выключили сами: вид без текста, пока не включат или не начнут новую запись
 async function setLive(on, quiet = false) {
   liveBusy = true; $("liveOn").disabled = true;
   let r;
@@ -705,6 +737,7 @@ async function setLive(on, quiet = false) {
   catch (e) { r = {on: false, error: String(e.message || e)}; }
   finally { liveBusy = false; $("liveOn").disabled = false; }
   $("liveOn").checked = r.on;
+  if (!on) liveHidden = true; else if (r.on) liveHidden = false;
   localStorage.setItem("sayso-live", r.on ? "1" : "0");
   setNote($("liveNote"), r.need ? `${esc(r.error)} <button class="link" data-go="${r.need}">Перейти в настройки</button>`
     : quiet ? "" : esc(r.error || ""), !!r.error && !quiet);
@@ -714,7 +747,7 @@ async function setLive(on, quiet = false) {
 $("liveOn").onchange = () => setLive($("liveOn").checked);
 $("liveNote").addEventListener("click", e => { const b = e.target.closest("[data-go]"); if (b) goSettings(b.dataset.go); });
 function renderLiveMode() {
-  $("recWrap").classList.toggle("live", $("liveOn").checked || $("liveFinals").children.length > 0);
+  $("recWrap").classList.toggle("live", $("liveOn").checked || ($("liveFinals").children.length > 0 && !liveHidden));
 }
 let voiceLabels = {};   // номер участника -> подпись (после переименования и объединения – новая)
 function lineEl(e, draft) {
@@ -745,7 +778,7 @@ function liveOff(why) {   // текст на ходу выключился са�
   $("liveOn").checked = false; localStorage.setItem("sayso-live", "0");
   setNote($("liveNote"), esc(why), true); dropDrafts(); renderLiveMode();
 }
-function clearLive() { $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
+function clearLive() { liveHidden = false; $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
 
 // ---------------------------------------------------------------- участники записи (панель над текстом)
 // появляются сами (по голосу: из «Людей» с именем, иначе «Спикер N»), их можно добавить заранее,
@@ -1004,9 +1037,9 @@ document.querySelectorAll(".hint").forEach(h => {
 });
 
 // ---------------------------------------------------------------- вкладки «Правки»
-// по вкладке на запись, как в браузере: «Правки» у уже открытой – переход к ней; редактор – ui/review.js,
+// по вкладке на расшифровку (запись и модель), как в браузере: «Правки» у уже открытой – переход к ней; редактор – ui/review.js,
 // черновик – файлом у результата (Python), звук – общим плеером
-const rvs = new Map();   // id записи -> {id, ed, el, tab, title, status, onTime, savedEdits, draftTimer, draftBody}
+const rvs = new Map();   // ключ вкладки (запись и модель) -> {id – этот ключ, rec – id записи, ed, el, tab, title, status, onTime, savedEdits, draftTimer, draftBody}
 let rv = null;   // показанная сейчас
 let rvDraftChain = Promise.resolve();
 function draftOp(id, body) {   // запись и удаление черновика – строго по очереди: удалённый не вернётся
@@ -1015,22 +1048,23 @@ function draftOp(id, body) {   // запись и удаление чернов�
   return op;   // -> записалось ли
 }
 const rvDirty = r => !!r.ed && r.ed.edits > 0 && r.ed.edits !== r.savedEdits;
-async function openReview(it) {
-  if (rvs.has(it.id)) return showReview(it.id);
-  const r = await api.review_open(it.id);
+async function openReview(it, tag) {
+  const open = [...rvs.values()].find(x => x.rec === it.id && x.tag === tag);
+  if (open) return showReview(open.id);
+  const r = await api.review_open(it.id, tag);
   if (r.error) return toast(r.error);
-  if (rvs.has(it.id)) return showReview(it.id);   // пока открывалась, щёлкнули ещё раз
-  const x = {id: it.id, ed: null, el: document.createElement("div"), tab: document.createElement("button"),
-    title: r.title, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
+  if (rvs.has(r.id)) return showReview(r.id);   // пока открывалась, щёлкнули ещё раз
+  const x = {id: r.id, rec: it.id, tag, ed: null, el: document.createElement("div"), tab: document.createElement("button"),
+    title: `${r.title} · ${modelTitle(tag)}`, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
   x.el.className = "rv-ed";
   $("rvEditors").appendChild(x.el);
-  x.tab.className = "rv-tab"; x.tab.dataset.tab = "t-review"; x.tab.dataset.rv = it.id; x.tab.title = r.title;
-  x.tab.innerHTML = `<span class="nm">${esc(r.title.split(" · ")[0])}</span><span class="rv-x" title="Закрыть правки">✕</span>`;
-  x.tab.onclick = e => e.target.classList.contains("rv-x") ? closeReview(it.id) : showReview(it.id);
+  x.tab.className = "rv-tab"; x.tab.dataset.tab = "t-review"; x.tab.dataset.rv = x.id; x.tab.title = x.title;
+  x.tab.innerHTML = `<span class="nm">${esc((it.reviews || []).length > 1 ? x.title : r.title)}</span><span class="rv-x" title="Закрыть правки">✕</span>`;
+  x.tab.onclick = e => e.target.classList.contains("rv-x") ? closeReview(x.id) : showReview(x.id);
   $("rvTabs").appendChild(x.tab);
-  rvs.set(it.id, x);
+  rvs.set(x.id, x);
   mountReview(x, r);
-  showReview(it.id);
+  showReview(x.id);
 }
 function mountReview(x, r) {
   x.onTime = null;
@@ -1038,7 +1072,7 @@ function mountReview(x, r) {
   x.ed = SaysoReview.create(x.el, r.data, {
     draft: r.draft,
     saveDraft: d => draftSoon(x, d),
-    play: (a, b) => playRange(x.id, a, b),
+    play: (a, b) => playRange(x.rec, a, b),
     onTime: cb => { x.onTime = cb; },
     status: t => { x.applyMsg = false; rvStatus(x, t); },
   });
@@ -1106,7 +1140,7 @@ async function reviewEvent(e) {
   // правили, пока применялось (или не применились): черновик – заново, к пересобранной странице
   if (e.done != null && x.ed.edits && x.ed.edits !== x.savedEdits) x.ed.keepDraft();
   if (e.done && x.ed.edits === x.savedEdits) {   // правки применены, после сохранения не правили: расшифровка – заново
-    const r = await api.review_open(x.id);
+    const r = await api.review_open(x.rec, x.tag);
     if (r.error || rvs.get(x.id) !== x) return;
     mountReview(x, r);
     rvStatus(x, e.text);
@@ -1153,7 +1187,7 @@ $("rvFlag").onclick = () => { if (rv) rv.ed.nextFlag(); };
 $("rvReset").onclick = () => { if (rv && confirm("Убрать все правки и вернуть расшифровку как была?")) rv.ed.reset(); };
 
 // голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
-let nsId = "";   // чья запись спрашивает
+let nsId = "";   // чья вкладка правок спрашивает
 function askNamesakes(list, id) {
   nsId = id;
   const box = $("nsList");

@@ -30,8 +30,8 @@ def review(host, b: results.Result, id: str = "x") -> "app.Review":
     """Вкладка правок записи с результатом b (расшифровка со спикерами создаётся, если её нет)."""
     if not b.path(results.AUTO).exists():
         put(b.path(results.AUTO), {"title": b.base, "media": b.stem + ".m4a", "speakers": [], "turns": []})
-    host._result = lambda i, kind: b.path(kind) if i == id and b.path(kind).exists() else None
-    return app.Review(host, id)
+    host._result = lambda i, kind, tag: b.path(kind) if (i, tag) == (id, b.tag) and b.path(kind).exists() else None
+    return app.Review(host, id, b.tag)
 
 
 def recorder_of(a, me: str = "Миша") -> "app.Dictaphone":
@@ -147,7 +147,7 @@ def test_review_save_writes_next_to_recording_and_applies(tmp_path, monkeypatch)
     r._apply = lambda js: applied.append(js)  # без потока
     assert r.save_review("{}")["ok"]
     assert applied == [tmp_path / "встреча" / TAG / results.SERVICE_DIR / "встреча.review.json"]
-    host._result = lambda i, kind: None  # запись убрали из очереди
+    host._result = lambda i, kind, tag: None  # запись убрали из очереди
     assert not r.save_review("{}")["ok"]
 
 
@@ -209,9 +209,30 @@ def test_review_save_drops_draft_and_refuses_a_replaced_transcript(tmp_path):
     assert r.load()[1] is None  # черновик прежней расшифровки к новой не подхватывается
 
 
+def test_review_stays_with_its_model_after_another_is_chosen(api):
+    a, tmp = api
+    a.add_paths([str(tmp / "a.m4a")])
+    it = a._queue.items[0]
+    data = {"title": "a", "media": "a.m4a", "speakers": [], "turns": [{"spk": 0, "words": [{"w": " да", "s": 0, "e": 1}]}]}
+    b, other = res(tmp), results.Result(tmp / "a", "a", "whisper-medium")
+    assert "без спикеров" in a.review_open(it.id, TAG)["error"]
+    put(b.path(results.AUTO), data)
+    put(other.path(results.AUTO), {**data, "turns": [{"spk": 0, "words": [{"w": " нет", "s": 0, "e": 1}]}]})
+    key = a.review_open(it.id, TAG)["id"]
+    a._queue.set_options(asr="whisper", model="medium")  # модель сменили, пока правят
+    assert a.review_draft(key, app.json.dumps(data)) == ""
+    assert b.path(results.DRAFT).exists() and not other.path(results.DRAFT).exists()
+    second = a.review_open(it.id, "whisper-medium")  # вторая расшифровка той же записи – своей вкладкой
+    assert second["id"] != key and second["draft"] is None and len(a._reviews) == 2
+    a._reviews[key]._apply = lambda js: None
+    assert a.review_save(key, app.json.dumps(data))["ok"]
+    assert b.path(results.REVIEW).exists() and not other.path(results.REVIEW).exists()
+    assert "Закройте правки" in a.rename(it.id, "новое")["error"]
+
+
 def test_recording_with_open_review_is_not_renamed(api):
     a, tmp = api
-    a._reviews = {"x": app.Review(a, "x")}
+    a._reviews = {"x": app.Review(a, "x", TAG)}
     assert "Закройте правки" in a.rename("x", "новое")["error"]
     a.review_close("x")
     assert a._reviews == {}
@@ -561,7 +582,7 @@ def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
 def test_result_lines_for_the_recorder_with_and_without_speakers(api, monkeypatch):
     a, tmp = api
     b = res(tmp)
-    monkeypatch.setattr(a._worker, "result_of", lambda id: b if id == "x" else None)
+    monkeypatch.setattr(a._worker, "result_of", lambda id, tag="": b if id == "x" else None)
     assert a.result_lines("x") == {"lines": []}
     results.prepared(b.path(results.TEXT)).write_text("[00:00:01] Привет: как дела\n", encoding="utf-8")
     assert a.result_lines("x")["lines"] == [{"start": 1, "who": "", "text": "Привет: как дела"}]  # без спикеров – весь текст

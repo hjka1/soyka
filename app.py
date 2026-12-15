@@ -93,7 +93,7 @@ class Api:
         self._worker = Worker(self._queue, self._emit)
         self._models = ModelStore(self._worker, self._emit)
         self._dict = Dictaphone(self._queue, self._worker, self._emit, self._me, self.start)
-        self._reviews: dict[str, Review] = {}  # открытые вкладки «Правки»: id записи -> правки
+        self._reviews: dict[str, Review] = {}  # открытые вкладки «Правки»: Review.key -> правки
         self._player = player.Player(self._path_of)
         if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
             self._use_default_model()
@@ -382,7 +382,7 @@ class Api:
         return ""
 
     def rename(self, id: str, name: str) -> dict:
-        if id in self._reviews:  # в правках – прежние имена файлов
+        if any(r.id == id for r in self._reviews.values()):  # в правках – прежние имена файлов
             return {"error": "Закройте правки этой записи, потом переименуйте", "busy": False}
         try:
             return self._worker.rename(id, name)
@@ -426,48 +426,47 @@ class Api:
         return self._player.source(id, bool(convert))
 
     # ---------------------------------------------------------------- открыть
-    def _result(self, id: str, kind: str) -> Path | None:
-        """Файл вида kind готового результата записи; None – не готова, её нет или такого файла нет."""
-        res = self._worker.result_of(id)
+    def _result(self, id: str, kind: str, tag: str = "") -> Path | None:
+        """Файл вида kind готового результата записи (tag – этой модели, иначе выбранной сейчас);
+        None – не готова, её нет или такого файла нет."""
+        res = self._worker.result_of(id, tag)
         p = res.path(kind) if res else None
         return p if p and p.exists() else None
 
     # ---------------------------------------------------------------- вкладка «Правки»
-    def review_open(self, id: str) -> dict:
-        """Правки записи во вкладке: {"id", "title", "data" – действующая расшифровка (transcript.current),
-        "draft" – несохранённые правки прошлого раза или None}. Вкладок может быть несколько."""
-        if not self._result(id, AUTO):
+    def review_open(self, id: str, tag: str) -> dict:
+        """Правки расшифровки записи моделью tag во вкладке: {"id" – ключ вкладки (Review.key), "title",
+        "data" – действующая расшифровка (transcript.current), "draft" – несохранённые правки прошлого раза
+        или None}. Вкладок может быть несколько, и у одной записи – по вкладке на модель."""
+        if not self._result(id, AUTO, tag):
             return {"error": "Править нечего: запись распознана без спикеров"}
-        review = Review(self, id)
+        review = Review(self, id, tag)
         try:
             data, draft = review.load()
             res = review.result()
         except (OSError, ValueError) as e:
             return {"error": f"Правки не открылись: {e}"}
-        self._reviews[id] = review
-        return {"id": id, "title": f"{res.stem} · {res.tag}", "data": data, "draft": draft}
+        self._reviews[review.key] = review
+        return {"id": review.key, "title": res.stem, "data": data, "draft": draft}
 
-    def review_close(self, id: str | None = None) -> None:
-        """Закрыть вкладку правок; без id – все (окно перезагрузилось)."""
-        if id is None:
+    def review_close(self, key: str | None = None) -> None:
+        """Закрыть вкладку правок; без ключа – все (окно перезагрузилось)."""
+        if key is None:
             self._reviews.clear()
         else:
-            self._reviews.pop(id, None)
+            self._reviews.pop(key, None)
 
-    def review_draft(self, id: str, body: str | None) -> str:
-        r = self._review_of(id)
+    def review_draft(self, key: str, body: str | None) -> str:
+        r = self._reviews.get(key)
         return r.draft(body) if r else ""
 
-    def review_save(self, id: str, body: str) -> dict:
-        r = self._review_of(id)
+    def review_save(self, key: str, body: str) -> dict:
+        r = self._reviews.get(key)
         return r.save_review(body) if r else {"ok": False, "text": "Правки закрыты"}
 
-    def review_namesakes(self, id: str, answers: dict) -> dict:
+    def review_namesakes(self, key: str, answers: dict) -> dict:
         """Ответ «Кто это?» – и когда правки этой записи уже закрыты (вопрос пришёл после закрытия)."""
-        return (self._review_of(id) or Review(self, id)).namesakes(answers)
-
-    def _review_of(self, id: str) -> Review | None:
-        return self._reviews.get(id)
+        return (self._reviews.get(key) or Review(self, *key.split(":", 1))).namesakes(answers)
 
     def result_lines(self, id: str) -> dict:
         """Готовый текст записи для диктофона: [{start, who, text}] из .speakers.txt (или .txt без спикеров).
@@ -591,15 +590,17 @@ class Api:
 
 
 class Review:
-    """Вкладка «Правки» одной записи очереди: черновик, «Применить» пишет .review.json у результата и
-    применяет правки. Результат ищется по записи каждый раз: запись могли переименовать."""
+    """Вкладка «Правки» одной расшифровки записи очереди: черновик, «Применить» пишет .review.json у
+    результата и применяет правки. Расшифровка – той модели, с которой вкладку открыли (tag): модель
+    очереди могут сменить, пока правят. Результат ищется по записи каждый раз: её могли переименовать."""
 
-    def __init__(self, app: Api, id: str):
-        self._app, self.id = app, id
+    def __init__(self, app: Api, id: str, tag: str):
+        self._app, self.id, self.tag = app, id, tag
+        self.key = f"{id}:{tag}"  # ключ вкладки в окне
         self.sig = ""  # отпечаток слов открытой расшифровки: черновик и сохранение – только к ней
 
     def result(self) -> results.Result:
-        auto = self._app._result(self.id, AUTO)
+        auto = self._app._result(self.id, AUTO, self.tag)
         if auto is None:
             raise OSError("записи или её расшифровки со спикерами больше нет в очереди")
         parsed = results.parse(auto)
@@ -730,7 +731,7 @@ class Review:
             pass
 
     def _js(self, fn: str, arg) -> None:
-        self._app._emit({"type": "review", "id": self.id, fn: arg})
+        self._app._emit({"type": "review", "id": self.key, fn: arg})
 
     def _status(self, text: str, done: bool | None = None, failed: bool = False) -> None:
         if done is not None:  # действуют сохранённые правки: дальше черновик – к ним
@@ -739,7 +740,7 @@ class Review:
             except (OSError, ValueError):
                 pass
         # failed – не применились: окно вернёт правкам черновик (его убрали при сохранении)
-        self._app._emit({"type": "review", "id": self.id, "text": text, "done": done, "failed": failed})
+        self._app._emit({"type": "review", "id": self.key, "text": text, "done": done, "failed": failed})
 
 
 def _open(p: Path) -> str:

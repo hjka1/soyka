@@ -89,12 +89,12 @@ def test_worker_runs_items_in_order_and_skips_done(env):
     assert [e["id"] for e in events if e["type"] == "done"] == [i.id for i in q.items]
     assert events[-1]["type"] == "idle"
     rows = w.snapshot()["items"]
-    assert [r["review"] for r in rows] == [False] * 3  # без спикеров – править нечего
+    assert [r["reviews"] for r in rows] == [[]] * 3  # без спикеров – править нечего
     assert rows[0]["result"] == "gigaam-v4-rnnt"
     model = recs / "a" / "gigaam-v4-rnnt"
     assert (model / "a – текст.txt").exists()
     results.prepared(model / "служебные" / "a.auto.json").write_text("{}", encoding="utf-8")
-    assert w.snapshot()["items"][0]["review"] is True
+    assert w.snapshot()["items"][0]["reviews"] == ["gigaam-v4-rnnt"]
     events.clear()
     w.start()
     w.wait(10)
@@ -333,6 +333,21 @@ def test_recognized_lists_models_with_finished_text(tmp_path):
     put("заметки", "встреча – текст.txt", "не модель\n")
     assert jobqueue.recognized(rec) == ["gigaam-v4-rnnt"]
     assert jobqueue.recognized(tmp_path / "нет.m4a") == []
+
+
+def test_result_of_a_named_model_whatever_is_chosen_now(env):
+    q, w, events, hooks, recs = env
+    it = q.add([recs / "a.m4a"])[0]
+    old = results.Result.of(Path(it.path), "gigaam-v4-rnnt")
+    results.prepared(old.path(results.TEXT)).write_text("текст\n", encoding="utf-8")
+    results.prepared(old.path(results.AUTO)).write_text("{}", encoding="utf-8")
+    q.set_options(asr="whisper", model="medium")
+    row = w.snapshot()["items"][0]
+    assert row["state"] == "queued" and row["recognized"] == row["reviews"] == ["gigaam-v4-rnnt"]
+    assert w.result_of(it.id) is None and w.result_of(it.id, "gigaam-v4-rnnt") == old
+    w.running = it.id  # Whisper в работе: его результат вот-вот заменится, расшифровка GigaAM – нет
+    assert w.result_of(it.id, "whisper-medium") is None and w.result_of(it.id, "gigaam-v4-rnnt") == old
+    assert w.result_of("нет", "gigaam-v4-rnnt") is None
 
 
 def test_found_speakers_from_the_head_of_speakers_txt(tmp_path):

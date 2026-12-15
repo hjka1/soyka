@@ -98,7 +98,7 @@ The last two rows come from `bench_quality.py --sweep`. A quality number against
 
 ## Corrections
 
-The Review tab («Правки») in the program's window, for a finished recording with speakers. Click a turn's time to play it; the text is edited as plain text, Enter in the middle of a turn splits it, Backspace at its start merges it with the previous one. The people cards at the top: rename, drag onto another card (all its turns go there), drag onto a turn. Checkboxes on turns and the keys 1–9 give several turns to one person; Ctrl+F / Ctrl+H find and replace, ⚑ flags for later, Ctrl+Z / Ctrl+Y undo. A cheat sheet is under "?".
+The Review tab («Правки») in the program's window, for a recording recognised with speakers. Each model's transcript has its own corrections: if several models have recognised the recording, the button asks which one to open. Click a turn's time to play it; the text is edited as plain text, Enter in the middle of a turn splits it, Backspace at its start merges it with the previous one. The people cards at the top: rename, drag onto another card (all its turns go there), drag onto a turn. Checkboxes on turns and the keys 1–9 give several turns to one person; Ctrl+F / Ctrl+H find and replace, ⚑ flags for later, Ctrl+Z / Ctrl+Y undo. A cheat sheet is under "?".
 
 A draft is saved by itself while you edit. Apply («Применить», Ctrl+S) puts the corrections into `служебные\meeting.review.json`, rebuilds `– спикеры.txt` and updates voices:
 
