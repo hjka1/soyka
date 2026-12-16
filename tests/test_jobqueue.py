@@ -343,8 +343,11 @@ def test_result_of_a_named_model_whatever_is_chosen_now(env):
     results.prepared(old.path(results.AUTO)).write_text("{}", encoding="utf-8")
     q.set_options(asr="whisper", model="medium")
     row = w.snapshot()["items"][0]
-    assert row["state"] == "queued" and row["recognized"] == row["reviews"] == ["gigaam-v4-rnnt"]
-    assert w.result_of(it.id) is None and w.result_of(it.id, "gigaam-v4-rnnt") == old
+    assert row["state"] == "done" and row["result"] == "gigaam-v4-rnnt"  # выбор другой модели готовую не отменяет
+    assert row["recognized"] == row["reviews"] == [v["tag"] for v in row["versions"]] == ["gigaam-v4-rnnt"]
+    assert w.result_of(it.id) == w.result_of(it.id, "gigaam-v4-rnnt") == old
+    w.restart(it.id)  # «Распознать заново» – выбранной моделью
+    assert w.snapshot()["items"][0]["state"] == "queued" and w.result_of(it.id) is None
     w.running = it.id  # Whisper в работе: его результат вот-вот заменится, расшифровка GigaAM – нет
     assert w.result_of(it.id, "whisper-medium") is None and w.result_of(it.id, "gigaam-v4-rnnt") == old
     assert w.result_of("нет", "gigaam-v4-rnnt") is None

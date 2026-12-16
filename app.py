@@ -44,6 +44,7 @@ import player
 import rename
 import results
 import status
+import totals
 import transcript
 from dictaphone import HOLD, Dictaphone
 from errors import SaysoError
@@ -94,6 +95,7 @@ class Api:
         self._worker = Worker(self._queue, self._emit)
         self._models = ModelStore(self._worker, self._emit)
         self._dict = Dictaphone(self._queue, self._worker, self._emit, self._me, self.start)
+        self._removed: dict[str, tuple] = {}  # убранные из списка: id -> (запись, её место), чтобы вернуть
         self._reviews: dict[str, Review] = {}  # открытые вкладки «Правки»: Review.key -> правки
         self._player = player.Player(self._path_of)
         if not self._queue.file.exists():  # новая очередь начинает с модели по умолчанию
@@ -108,6 +110,10 @@ class Api:
             w.evaluate_js(f"window.sayso && sayso.event({json.dumps(event, ensure_ascii=False)})")
         except Exception:  # noqa: BLE001 – окно закрывается или страница ещё не готова
             pass
+
+    def _on_status(self, e: dict) -> None:
+        self._models.progress(e)
+        self._emit({"type": "status", **e})
 
     def _bind(self, window: webview.Window) -> None:
         self._window = window
@@ -124,6 +130,8 @@ class Api:
         paths = [f["pywebviewFullPath"] for f in files if f.get("pywebviewFullPath")]
         if paths:
             self.add_paths(paths)
+        else:  # вложение из письма, картинка из браузера: файла на диске у них нет
+            self._emit({"type": "queue", "message": "Перетащите файл из папки: отсюда он не добавится"})
 
     def _on_closing(self) -> None:
         window, self._window = self._window, None  # событие в закрывающееся окно из его же потока повесило бы его
@@ -157,7 +165,8 @@ class Api:
         except SaysoError:  # неизвестная модель в настройках: окно покажет первую, ошибку скажет очередь
             key = ""
         snap = self._worker.snapshot()
-        return {**snap, "model_key": key, "missing": self._models.missing(snap["needs_speakers"])}
+        return {**snap, "model_key": key, "missing": self._models.missing(snap["needs_speakers"]),
+                "downloads": self._models.downloads()}
 
     def people(self) -> list[dict]:
         """Сохранённые люди; «Я» – первым, даже пока его голоса нет."""
@@ -358,12 +367,14 @@ class Api:
 
     def remove(self, id: str) -> None:
         if id != self._worker.running:
-            self._queue.remove(id)
+            gone = self._queue.remove(id)
+            if gone:
+                self._removed[id] = gone
 
-    def clear_done(self) -> None:
-        for row in self.snapshot()["items"]:
-            if row["state"] == "done":
-                self._queue.remove(row["id"])
+    def restore(self, id: str) -> str:
+        """«Вернуть»: убранная запись – на прежнее место."""
+        gone = self._removed.pop(id, None)
+        return "" if gone and self._queue.restore(*gone) else "Запись уже в очереди"
 
     def move(self, id: str, index: int) -> None:
         self._queue.move(id, int(index))
@@ -403,8 +414,9 @@ class Api:
         self._worker.retry(id)
 
     # ---------------------------------------------------------------- кнопки
-    def start(self) -> str:
-        msg = self._models.start()  # не всё скачано или скачивается – скажет
+    def start(self, fetch: bool = False) -> str:
+        """fetch – кнопка в «Записях»: чего не хватает, сначала скачать, потом начать; без него – сказать, что мешает."""
+        msg = self._models.start_or_fetch() if fetch else self._models.start()
         if not msg and self._worker.held:
             self._emit({"type": "queue", "message": HOLD})
         return msg
@@ -418,7 +430,10 @@ class Api:
         return f"{HOLD}: продолжится сама" if self._worker.held and self._worker.busy else ""
 
     def stop_now(self) -> None:
-        self._worker.stop_now()
+        if self._models.auto:
+            self._models.cancel_auto()
+        else:
+            self._worker.stop_now()
 
     def stop_after(self, on: bool) -> None:
         self._worker.set_stop_after(bool(on))
@@ -494,12 +509,32 @@ class Api:
             out.append({"start": int(h) * 3600 + int(mi) * 60 + int(s), "who": who, "text": text})
         return {"lines": out}
 
+    def delete_result(self, id: str, tag: str) -> str:
+        """Удалить расшифровку записи моделью tag; сама запись и расшифровки других моделей остаются."""
+        if f"{id}:{tag}" in self._reviews:
+            return "Закройте правки этой расшифровки"
+        with self._voices_free() as free:  # не во время распознавания и применения правок: они пишут эти файлы
+            if not free:
+                return "Расшифровки удаляются, когда очередь стоит и правки применены"
+            try:
+                results.delete(results.Result.of(Path(self._item(id).path), tag))
+            except (KeyError, OSError) as e:
+                return f"Не удалилась: {e}"
+        return ""
+
+    def totals(self) -> dict:
+        """Секунды распознанных записей по дням (счётчик в углу окна)."""
+        return totals.by_day()
+
     def open_text(self, id: str) -> str:
         p = self._result(id, SPEAKERS) or self._result(id, TEXT)
         return _open(p) if p else "Текста нет"
 
-    def open_folder(self, id: str) -> str:
+    def open_folder(self, id: str, tag: str = "") -> str:
+        """Показать запись в Проводнике; tag – расшифровку этой модели."""
         p = Path(self._item(id).path)
+        if tag:
+            p = self._result(id, SPEAKERS, tag) or self._result(id, TEXT, tag) or p
         if not p.exists():
             return _open(p.parent) if p.parent.exists() else "Папки записи нет"
         subprocess.Popen(["explorer", "/select,", str(p)], creationflags=places.NO_WINDOW)
@@ -581,6 +616,9 @@ class Api:
 
     def download_model(self, key: str) -> str:
         return self._models.download(key)
+
+    def cancel_download(self, key: str) -> None:
+        self._models.cancel(key)
 
     def delete_model(self, key: str) -> dict:
         return self._models.delete(key)
@@ -753,16 +791,28 @@ def _open(p: Path) -> str:
         return f"Не открылось: {e}"
 
 
+def _background() -> str:
+    """Цвет окна, пока страница не показалась: как у её темы, а тема – как в Windows (ui/app.html), чтобы не мигало."""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            dark = winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
+    except (ImportError, OSError):
+        dark = False
+    return "#101316" if dark else "#ffffff"
+
+
 def main() -> int:
     api = Api()
     for name in ("stdout", "stderr"):  # у pythonw их нет, а библиотеки пишут туда без проверки
         if getattr(sys, name) is None:
             setattr(sys, name, open(os.devnull, "w", encoding="utf-8"))  # noqa: SIM115 – до конца программы
-    status.listen(lambda e: api._emit({"type": "status", **e}))  # скачивание и загрузка моделей – в окно
+    status.listen(api._on_status)  # скачивание и загрузка моделей – в окно
     ui = places.resource("ui")
-    ver = max(int(f.stat().st_mtime) for f in [*ui.glob("app.*"), *ui.glob("review.*")])  # иначе WebView2 – прежние из кэша
+    ver = max(int(f.stat().st_mtime) for f in [*ui.glob("*.css"), *ui.glob("*.js"), ui / "app.html"])  # иначе WebView2 – прежние из кэша
     window = webview.create_window("Sayso", url=f"{ui / 'app.html'}?v={ver}", js_api=api,
-                                   width=1320, height=820, min_size=(1040, 620), background_color="#14161a")
+                                   width=1320, height=820, min_size=(1040, 620), background_color=_background())
     api._bind(window)
     try:
         webview.start(private_mode=False)

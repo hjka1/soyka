@@ -111,5 +111,10 @@ def runs() -> Path:
     return calibration() / "runs.jsonl"
 
 
+def recognized() -> Path:
+    """Сколько распознано: строка на каждую готовую запись (счётчик в окне, totals.py)."""
+    return calibration() / "recognized.jsonl"
+
+
 def resource(name: str) -> Path:
     return CODE / name

@@ -233,6 +233,30 @@ def place(recording: Path) -> Path:
     return target
 
 
+def delete(res: Result) -> None:
+    """Удалить расшифровку: только свои файлы этой записи, а папку модели – если в ней больше ничего нет.
+    Всё или ничего: занят один файл (открыт в другой программе) – остаются все, с правками."""
+    moved: list[tuple[Path, Path]] = []
+    try:
+        for kind in KINDS:
+            path = res.path(kind)
+            if path.exists():
+                gone = path.with_name(path.name + ".del")
+                os.replace(path, gone)
+                moved.append((path, gone))
+    except OSError:
+        for path, gone in moved:
+            os.replace(gone, path)
+        raise
+    for _, gone in moved:
+        gone.unlink(missing_ok=True)
+    for d in (res.dir / SERVICE_DIR, res.dir):
+        try:
+            d.rmdir()
+        except OSError:  # в папке есть что-то чужое, или её нет
+            pass
+
+
 def drop_legacy(res: Result) -> None:
     """Убрать файлы старых версий (интонацию, страницу правок): они не к новым спикерам. Занят – не беда."""
     for kind in LEGACY:

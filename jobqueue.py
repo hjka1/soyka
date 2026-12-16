@@ -212,10 +212,22 @@ class Queue:
         self.save()
         return out
 
-    def remove(self, id: str) -> None:
+    def remove(self, id: str) -> tuple[Item, int] | None:
+        """-> (запись, её место) – чтобы вернуть (restore); None – её уже нет."""
         with self.lock:
-            self.items = [i for i in self.items if i.id != id]
+            at = next((k for k, i in enumerate(self.items) if i.id == id), None)
+            gone = None if at is None else (self.items.pop(at), at)
         self.save()
+        return gone
+
+    def restore(self, item: Item, index: int) -> bool:
+        """Вернуть убранную запись на её место; False – эту запись уже добавили снова."""
+        with self.lock:
+            if any(i.id == item.id or _same(Path(i.path), Path(item.path)) for i in self.items):
+                return False
+            self.items.insert(max(0, min(index, len(self.items))), item)
+        self.save()
+        return True
 
     def move(self, id: str, index: int) -> None:
         """Поставить запись на место index (перетаскивание в списке)."""
@@ -343,6 +355,21 @@ def recognized(recording: Path) -> list[str]:
                 if text_complete(r.path(results.TEXT))]
     except (OSError, ValueError):
         return []
+
+
+def versions(recording: Path, tags: list[str]) -> list[dict]:
+    """Готовые расшифровки записи, новые первыми: {"tag", "when" – когда распознана или поправлена (секунды),
+    "review" – можно ли править: распознана со спикерами}."""
+    out = []
+    for t in tags:
+        res, when = results.Result.of(recording, t), 0.0
+        for kind in (results.TEXT, results.SPEAKERS):
+            try:
+                when = max(when, res.path(kind).stat().st_mtime)
+            except OSError:
+                pass
+        out.append({"tag": t, "when": when, "review": res.path(results.AUTO).exists()})
+    return sorted(out, key=lambda v: -v["when"])
 
 
 def reviewable(recording: Path, tags: list[str]) -> list[str]:
@@ -547,6 +574,13 @@ class Worker:
         if state:
             total = state["spans"][-1][1] if state.get("spans") else item.duration or 0
             return {"state": "paused", "pos": state["pos"], "total": total}
+        if not item.restart:  # распознана другой моделью: тоже готова, выбор модели её не отменяет («Распознать заново»)
+            speakers = item.uses_speakers(runner.opts)  # текст без спикеров, когда они нужны, – ещё не готово
+            other = [v for v in versions(path, recognized(path)) if v["review"] or not speakers]
+            if other:
+                tag = next((v["tag"] for v in other if v["tag"] == runner.tag), other[0]["tag"])
+                return {"state": "done", "result": tag,
+                        "found": found_speakers(results.Result.of(path, tag).path(results.SPEAKERS))}
         return {"state": "queued", "note": why}
 
     def item_state(self, id: str) -> tuple[Item, dict]:
@@ -587,7 +621,7 @@ class Worker:
                 busy = id == self.running and tag == results.tag(o.asr, o.model)
                 return None if busy else results.Result.of(Path(item.path), tag)
             item, st = self.item_state(id)
-            return self.probe().result(item.job()) if st["state"] == "done" else None
+            return results.Result.of(Path(item.path), st["result"]) if st["state"] == "done" else None
         except (KeyError, SaysoError):
             return None
 
@@ -612,7 +646,7 @@ class Worker:
             states.append((it, st["state"]))
             tags = recognized(Path(it.path))
             row = {**dataclasses.asdict(it), "name": Path(it.path).name, **st,
-                   "recognized": tags, "reviews": reviewable(Path(it.path), tags),
+                   "recognized": tags, "reviews": reviewable(Path(it.path), tags), "versions": versions(Path(it.path), tags),
                    "uses_speakers": it.uses_speakers(o), "people_block": people_block(it, st["state"], o),
                    "lost": lost(it, st.get("found") or []) if st["state"] == "done" else []}
             if st["state"] in ("queued", "paused") and it.duration:
@@ -622,6 +656,9 @@ class Worker:
                 e = estimate.estimate(it.duration, runner.tag, o.device, runner.speakers(job), it.clusters, done, runs)
                 row["eta"], row["eta_basis"] = round(e.sec), e.basis
                 total += e.sec
+            elif st["state"] == "running" and it.duration:  # вся запись; сколько уже сделано, знает окно (события)
+                row["eta"] = round(estimate.estimate(it.duration, runner.tag, o.device, runner.speakers(it.job()),
+                                                     it.clusters, 0.0, runs).sec)
             out.append(row)
         return {"options": {k: getattr(o, k) for k in OPTION_KEYS}, "items": out, "eta_total": round(total),
                 "needs_speakers": needs_speakers(states, o),
@@ -705,7 +742,10 @@ class Worker:
 
     def retry(self, id: str) -> None:
         """Снова поставить в работу запись, у которой была ошибка."""
-        self.queue.get(id).error = ""
+        item = self.queue.get(id)
+        item.error = ""
+        if self.status(item)["state"] == "done":  # есть расшифровка другой моделью: повторяют не ради неё
+            item.restart = True
         self.queue.save()
 
     def restart(self, id: str) -> None:

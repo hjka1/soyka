@@ -1,0 +1,124 @@
+"use strict";
+// Плеер внизу: слушать запись из очереди и реплику в правках. Звук отдаёт player.py по http (Range – перемотка);
+// не заиграл формат – просим перекодированный.
+const audioEl = $("audio"), plBox = $("player");
+const noPl = {id: null, name: "", converted: false, seeking: false, stopAt: null};
+let pl = {...noPl};
+const rateText = r => String(+(+r).toFixed(2)).replace(".", ",") + "×";
+const plFill = k => k.style.setProperty("--p", (k.max > 0 ? k.value / k.max * 100 : 0) + "%");
+
+// ---------------------------------------------------------------- скорость и громкость: запоминаются
+function setRate(r, save = true) {
+  r = Math.max(0.5, Math.min(2, Math.round(+r * 20) / 20)) || 1;
+  audioEl.playbackRate = audioEl.defaultPlaybackRate = r; $("plRate").textContent = rateText(r);
+  if (save) localStorage.setItem("sayso-rate", String(r));
+}
+setRate(localStorage.getItem("sayso-rate") || 1, false);
+$("plRate").onclick = e => {   // список частых скоростей, над ним точный ползунок с шагом 0,05
+  const b = e.currentTarget, rate = audioEl.defaultPlaybackRate;
+  saysoUI.pop(b, [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => ({text: rateText(r), rate: r})), {role: "listbox", value: rateText(rate), pick: (t, o) => setRate(o.rate)});
+  if (b.getAttribute("aria-expanded") !== "true") return;
+  const box = [...document.querySelectorAll(".s-pop:not(.out)")].at(-1), top = document.createElement("div"), h = box.offsetHeight;
+  top.className = "rate-top"; top.innerHTML = `<input type="range" class="s-range" min="0.5" max="2" step="0.05" value="${rate}" aria-label="Скорость точно"><output></output>`;
+  box.prepend(top); box.style.width = "176px"; box.style.maxHeight = "none"; box.style.top = parseFloat(box.style.top) - (box.offsetHeight - h) + "px";
+  box.style.left = Math.min(parseFloat(box.style.left), b.getBoundingClientRect().right - box.offsetWidth) + "px";
+  const k = top.firstChild, show = () => { k.style.setProperty("--p", (k.value - .5) / 1.5 * 100 + "%"); top.lastChild.textContent = rateText(k.value); };
+  show();
+  k.oninput = () => { setRate(k.value); show(); box.querySelectorAll(".s-opt").forEach(o => o.setAttribute("aria-selected", String(o.textContent === rateText(k.value)))); };
+  k.onkeydown = e => { if (e.key.startsWith("Arrow")) e.stopPropagation(); };   // стрелки двигают ползунок, а не список
+  const on = document.activeElement; on.blur(); on.focus({preventScroll: true});
+};
+let loud = 1;   // уровень до «без звука»
+function setVol(v, save = true) {
+  v = Math.max(0, Math.min(1, +v));
+  audioEl.volume = v; audioEl.muted = v === 0; if (v) loud = v;
+  const k = $("plVol"), b = $("plMute"); k.value = v; plFill(k);
+  saysoUI.swap(b, v ? "volume-2" : "volume-x"); b.dataset.tip = v ? "Выключить звук" : "Включить звук"; b.setAttribute("aria-label", b.dataset.tip);
+  if (save) localStorage.setItem("sayso-vol", String(v));
+}
+$("plVol").oninput = e => setVol(e.target.value);
+$("plMute").onclick = () => setVol(audioEl.volume ? 0 : loud);
+setVol(localStorage.getItem("sayso-vol") ?? 1, false);
+
+// ---------------------------------------------------------------- что играет
+async function playItem(it) { if (pl.id === it.id) togglePlay(); else await loadSource(it, false); }
+async function loadSource(it, convert, start = 0, stopAt = null) {
+  pl = {...noPl, id: it.id, name: it.name, converted: convert, start, stopAt};
+  plBox.classList.add("loading");
+  if (plBox.hidden) { plBox.getAnimations().forEach(a => a.cancel()); plBox.hidden = false; saysoUI.move(plBox, {transform: ["translateY(100%)", "none"], opacity: [0, 1]}, {duration: 350, easing: saysoUI.ease("spring")}); }
+  cutName($("plName"), convert ? "Готовлю звук…" : it.name);
+  $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start; plFill($("plSeek"));
+  audioEl.removeAttribute("src"); audioEl.load(); playButtons();
+  const mine = pl, r = await api.play_source(it.id, convert);
+  if (pl !== mine) return;   // пока готовился, выбрали другую запись
+  cutName($("plName"), pl.name);
+  if (r.error) { toast(r.error, true); return closePlayer(); }
+  audioEl.src = r.url;
+  if (start) audioEl.currentTime = start;   // правки: с начала реплики
+  audioEl.playbackRate = audioEl.defaultPlaybackRate;
+  audioEl.play().catch(() => {});   // ошибка формата придёт событием error
+}
+function togglePlay() { if (!pl.id) return; pl.stopAt = null; audioEl.paused ? audioEl.play().catch(() => {}) : audioEl.pause(); }
+async function playRange(id, a, b) {   // правки: реплика записи с a по b секунд
+  const it = snap && snap.items.find(x => x.id === id);
+  if (!it) return toast("Записи больше нет в очереди");
+  if (pl.id === id && audioEl.getAttribute("src") && !plBox.classList.contains("loading")) {
+    pl.stopAt = b; audioEl.currentTime = a; audioEl.play().catch(() => {}); return;
+  }
+  await loadSource(it, false, a, b);
+}
+function closePlayer() {
+  pl = {...noPl}; audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load(); playButtons();
+  if (!plBox.hidden) saysoUI.move(plBox, {transform: ["none", "translateY(100%)"], opacity: [1, 0]}, {duration: 180, easing: saysoUI.ease("ease-out")})
+    .finished.then(() => { if (!pl.id) plBox.hidden = true; }, () => {});
+}
+const playing = () => !!pl.id && !!audioEl.getAttribute("src") && !audioEl.paused;
+function markPlay(b, me, still) {   // кнопка у записи: still – только что нарисована, без перехода
+  const on = me && playing(), name = on ? "pause" : "play";
+  b.classList.toggle("on", me);
+  if (still) b.innerHTML = I(name, me ? "solid" : ""); else saysoUI.swap(b, name, me ? "solid" : "");
+  b.querySelector(".s-ic:not(.was)").classList.toggle("solid", me);
+  b.dataset.tip = on ? "Пауза" : "Слушать";
+}
+function playButtons() {
+  const on = playing(), b = $("plPlay");
+  saysoUI.swap(b, on ? "pause" : "play", "solid"); b.dataset.tip = on ? "Пауза, пробел" : "Слушать, пробел"; b.setAttribute("aria-label", on ? "Пауза" : "Слушать");
+  for (const [id, e] of rows) { const p = e.querySelector("[data-do=play]"); if (p) markPlay(p, id === pl.id); }
+}
+function syncPlayer() {   // запись убрали или файла не стало – плеер закрывается; переименовали – новое имя
+  if (!pl.id) return;
+  const it = snap.items.find(x => x.id === pl.id);
+  if (!it || it.state === "missing") return closePlayer();
+  if (it.name !== pl.name) { pl.name = it.name; cutName($("plName"), it.name); }
+}
+
+// ---------------------------------------------------------------- звук и ползунок
+function drawPos(sec) { $("plSeek").value = sec; $("plPos").textContent = ms(sec); plFill($("plSeek")); }
+audioEl.addEventListener("loadedmetadata", () => { plBox.classList.remove("loading"); $("plSeek").max = audioEl.duration || 0; $("plDur").textContent = ms(audioEl.duration); plFill($("plSeek")); });
+audioEl.addEventListener("timeupdate", () => {
+  if (pl.stopAt != null && audioEl.currentTime >= pl.stopAt) { pl.stopAt = null; audioEl.pause(); }
+  for (const x of rvs.values()) if (x.rec === pl.id && x.onTime) x.onTime(audioEl.currentTime);   // правки этой записи открыты – подсветить реплику
+  if (pl.id && !pl.seeking) drawPos(audioEl.currentTime);
+});
+for (const ev of ["play", "pause", "ended"]) audioEl.addEventListener(ev, playButtons);
+audioEl.addEventListener("error", () => {
+  if (!pl.id || !audioEl.getAttribute("src")) return;
+  const it = snap.items.find(x => x.id === pl.id);
+  if (it && !pl.converted) loadSource(it, true, pl.start, pl.stopAt);   // кодек внутри файла окну незнаком – через ffmpeg
+  else { toast("Запись не воспроизводится", true); closePlayer(); }
+});
+const seekTo = sec => { if (pl.id && isFinite(audioEl.duration)) { pl.stopAt = null; audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, sec)); drawPos(audioEl.currentTime); } };
+$("plSeek").addEventListener("input", e => { pl.seeking = true; $("plPos").textContent = ms(+e.target.value); plFill(e.target); });
+$("plSeek").addEventListener("change", e => { pl.seeking = false; seekTo(+e.target.value); });
+$("plPlay").onclick = togglePlay;
+$("plClose").onclick = closePlayer;
+document.querySelectorAll("[data-skip]").forEach(b => b.onclick = () => seekTo(audioEl.currentTime + +b.dataset.skip));
+document.addEventListener("keydown", e => {   // пробел – пауза, если не печатают в поле и не стоят на кнопке
+  if (e.code !== "Space" || !pl.id || e.repeat || tabNow === "t-rec" || document.querySelector("dialog[open]")) return;
+  const t = e.target, tag = t.tagName;
+  if (t.closest(".rv-find,.s-pop")) return;   // окно «Найти и заменить»: пробел – его галочкам и кнопкам
+  if (t.isContentEditable || tag === "TEXTAREA" || tag === "SELECT" || (tag === "INPUT" && t.type !== "range" && t.type !== "checkbox")) return;
+  if (tabNow === "t-queue" && t.closest("button,input[type=checkbox]") && !t.closest("#player")) return;   // кнопка в фокусе – нажать её
+  e.preventDefault();
+  togglePlay();
+});

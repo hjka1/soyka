@@ -1034,7 +1034,7 @@ async function closeEdit(e) {
   if (here) { const next = eds[k] || eds[k - 1]; if (next) showEdit(next); else openTab(was.tab < 2 ? Math.max(0, was.tab) : 0); }
   if (ed === e) ed = eds[0] || null; saysoUI.place($("#tabs"));
 }
-const choice3 = () => ask3("Применить правки?", "Черновик подхватится, когда снова откроете «Правки»", "Оставить черновиком", "Применить");   // "", "mid" или "yes"
+const choice3 = () => ask3("Применить правки?", "Черновик подхватится, когда снова откроете запись", "Оставить черновиком", "Применить");   // "", "mid" или "yes"
 function ask3(title, text, mid, yes) {
   return new Promise(res => {
     const d = document.createElement("dialog"); d.className = "s-dialog s-app"; d.innerHTML = `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer class="three"><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn" value="mid">${esc(mid)}</button><button class="s-btn primary" value="yes">${esc(yes)}</button></footer>`;

@@ -45,6 +45,7 @@ def api(tmp_path, monkeypatch):
     a = app.Api.__new__(app.Api)
     a._window = None
     a._reviews = {}
+    a._removed = {}
     a._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
     a._worker = jobqueue.Worker(a._queue)
     a._models = app.ModelStore(a._worker, lambda e: a._emit(e))
@@ -674,15 +675,19 @@ def test_download_blocks_start_and_openvino_rechecks_devices(api, monkeypatch):
     assert a.download_model(modelstore.catalog.OPENVINO) == ""
     try:
         assert a.start() == "Дождитесь, пока скачается модель" and not a._worker.busy
-        assert a.download_model("roles") == "Уже скачивается другая модель"
+        assert a.download_model("roles") == ""  # встаёт следом
+        assert a._models.downloads()["jobs"] == [modelstore.catalog.OPENVINO, "roles"]
+        a.cancel_download("roles")
+        assert a._models.downloads()["jobs"] == [modelstore.catalog.OPENVINO]
         assert "скачивание" in a.delete_model("roles")["error"]
     finally:
         go.set()
     for _ in range(100):
-        if events and events[-1]["type"] == "devices":
+        if a._models._thread is None:
             break
         app.time.sleep(0.05)
-    assert [e["type"] for e in events] == ["models", "devices"] and events[0]["text"] == ""
+    ends = [e for e in events if e["type"] != "download"]
+    assert [e["type"] for e in ends] == ["models", "devices"] and ends[0]["text"] == ""
     assert a._models.downloading == "" and a._models._info is None  # видеокарта Intel – проверить заново
 
 
@@ -715,3 +720,176 @@ def test_why_a_present_card_does_not_work_is_shown_in_settings(api, monkeypatch)
     a._models._forget_devices()
     a.info()
     assert problems() == {}
+
+
+def settled(store, sec=5.0):
+    """Дождаться конца очереди скачивания."""
+    end = app.time.monotonic() + sec
+    while (store._thread or store.auto) and app.time.monotonic() < end:
+        app.time.sleep(0.01)
+
+
+def test_start_downloads_what_is_missing_and_then_starts(api, monkeypatch):
+    a, tmp = api
+    have, events, started = set(), [], []
+    a._models = modelstore.ModelStore(a._worker, events.append)
+    monkeypatch.setattr(modelstore.places, "models", lambda: tmp)
+    monkeypatch.setattr(modelstore.catalog, "downloaded", lambda key, d: key in have)
+    gate = app.threading.Event()
+
+    def fetch(key, d):
+        gate.wait(5)
+        a._models.progress({"name": "model.onnx", "done": 10 ** 8, "total": 10 ** 9})
+        have.add(key)
+    monkeypatch.setattr(modelstore.catalog, "fetch", fetch)
+    monkeypatch.setattr(a._worker, "start", lambda: started.append(1) or True)
+    a._queue.set_options(speakers=True, device="cpu", asr="gigaam-v4-rnnt", model=None)
+    assert a.start(True) == "" and not started
+    assert a._models.downloads() == {"jobs": ["gigaam-v4-rnnt", "roles"], "pct": 0, "auto": True}
+    gate.set()
+    settled(a._models)
+    assert started == [1] and have == {"gigaam-v4-rnnt", "roles"} and not a._models.jobs
+    assert any(e["type"] == "download" and e["pct"] == 39 for e in events)  # 100 из 255 МБ
+
+
+def test_cancelled_download_stops_at_the_next_piece_and_nothing_starts(api, monkeypatch):
+    import status
+
+    a, tmp = api
+    started, at = [], app.threading.Event()
+    a._models = modelstore.ModelStore(a._worker, lambda e: None)
+    monkeypatch.setattr(modelstore.places, "models", lambda: tmp)
+    monkeypatch.setattr(modelstore.catalog, "downloaded", lambda key, d: False)
+    monkeypatch.setattr(a._worker, "start", lambda: started.append(1) or True)
+
+    def fetch(key, d):
+        for n in range(500):
+            status.bar("model.onnx", n << 20, 600 << 20)
+            at.set()
+            app.time.sleep(0.01)
+        raise AssertionError("не отменилось")
+    monkeypatch.setattr(modelstore.catalog, "fetch", fetch)
+    a._queue.set_options(speakers=False, device="cpu", asr="gigaam-v4-rnnt", model=None)
+    assert a.start(True) == "" and at.wait(5)
+    a.stop_now()  # «Стоп», пока очередь ждёт скачивания
+    settled(a._models)
+    assert not started and a._models.downloads() == {"jobs": [], "pct": 0, "auto": False}
+
+
+def test_removed_recording_comes_back_to_its_place(api):
+    a, tmp = api
+    for n in ("b.m4a", "c.m4a"):
+        (tmp / n).write_bytes(n.encode())
+    a.add_paths([str(tmp / n) for n in ("a.m4a", "b.m4a", "c.m4a")])
+    ids = [i.id for i in a._queue.items]
+    a.remove(ids[1])
+    a.remove(ids[0])
+    assert a.restore(ids[0]) == "" and a.restore(ids[1]) == ""
+    assert [i.id for i in a._queue.items] == ids
+    assert a.restore(ids[1]) == "Запись уже в очереди"
+    a.remove(ids[2])
+    a.add_paths([str(tmp / "c.m4a")])  # добавили снова сами
+    assert a.restore(ids[2]) == "Запись уже в очереди" and len(a._queue.items) == 3
+
+
+def test_delete_one_transcript_keeps_the_recording_and_the_others(api):
+    a, tmp = api
+    a.add_paths([str(tmp / "a.m4a")])
+    it = a._queue.items[0]
+    one, two = res(tmp), results.Result(tmp / "a", "a", "whisper-medium")
+    for b in (one, two):
+        for kind in (results.TEXT, results.AUTO):
+            results.prepared(b.path(kind)).write_text("{}\n", encoding="utf-8")
+    (two.dir / "мои заметки.txt").write_text("не программы", encoding="utf-8")
+    row = a.snapshot()["items"][0]
+    assert row["state"] == "done" and {v["tag"] for v in row["versions"]} == {TAG, "whisper-medium"}
+    a._reviews[f"{it.id}:{TAG}"] = None
+    assert "Закройте" in a.delete_result(it.id, TAG)
+    a._reviews.clear()
+    assert a.delete_result(it.id, TAG) == "" and not one.dir.exists() and two.path(results.TEXT).exists()
+    assert a.delete_result(it.id, "whisper-medium") == ""
+    assert [p.name for p in two.dir.iterdir()] == ["мои заметки.txt"]
+    assert Path(it.path).exists() and a.snapshot()["items"][0]["state"] == "queued"
+
+
+def test_text_without_speakers_is_not_ready_when_speakers_are_asked(api):
+    a, tmp = api
+    a.add_paths([str(tmp / "a.m4a")])
+    b = results.Result(tmp / "a", "a", "whisper-medium")  # распознана другой моделью и без спикеров
+    results.prepared(b.path(results.TEXT)).write_text("да\n", encoding="utf-8")
+    state = lambda: a.snapshot()["items"][0]["state"]  # noqa: E731
+    a._queue.set_options(speakers=False)
+    assert state() == "done"
+    a._queue.set_options(speakers=True)
+    assert state() == "queued"
+
+
+def test_retry_is_not_answered_by_another_models_transcript(api):
+    a, tmp = api
+    a.add_paths([str(tmp / "a.m4a")])
+    it = a._queue.items[0]
+    a._queue.set_options(speakers=False)
+    b = results.Result(tmp / "a", "a", "whisper-medium")
+    results.prepared(b.path(results.TEXT)).write_text("да\n", encoding="utf-8")
+    it.error = "память кончилась"
+    a.retry(it.id)
+    assert not it.error and a.snapshot()["items"][0]["state"] == "queued"
+
+
+def test_locked_file_keeps_the_whole_transcript(api, monkeypatch):
+    a, tmp = api
+    a.add_paths([str(tmp / "a.m4a")])
+    one = res(tmp)
+    kinds = (results.SPEAKERS, results.REVIEW, results.AUTO, results.TEXT, results.SRT)
+    for kind in kinds:
+        results.prepared(one.path(kind)).write_text("{}\n", encoding="utf-8")
+    real = results.os.replace
+
+    def replace(src, dst):
+        if str(src).endswith(results.SRT):
+            raise PermissionError("файл занят")
+        real(src, dst)
+    monkeypatch.setattr(results.os, "replace", replace)
+    assert "занят" in a.delete_result(a._queue.items[0].id, TAG)
+    assert all(one.path(kind).exists() for kind in kinds)
+
+
+def test_cancelling_one_download_does_not_touch_other_threads():
+    import status
+
+    status.cancel_when(lambda: True)
+    try:
+        with pytest.raises(status.Cancelled):
+            status.check()
+        seen = []
+        t = app.threading.Thread(target=lambda: seen.append((status.cancelling(), status.check())))
+        t.start()
+        t.join(5)
+        assert seen == [(None, None)]
+    finally:
+        status.cancel_when(None)
+
+
+def test_start_waits_for_a_cancelled_download_to_let_go(api, monkeypatch):
+    a, tmp = api
+    started, go, at = [], app.threading.Event(), app.threading.Event()
+    a._models = modelstore.ModelStore(a._worker, lambda e: None)
+    monkeypatch.setattr(modelstore.places, "models", lambda: tmp)
+    monkeypatch.setattr(modelstore.catalog, "missing", lambda opts, d: [])
+    monkeypatch.setattr(a._worker, "start", lambda: started.append(1) or True)
+    monkeypatch.setattr(modelstore.catalog, "fetch", lambda key, d: (at.set(), go.wait(5)))
+    assert a.download_model("roles") == "" and at.wait(5)
+    a.cancel_download("roles")  # поток ещё ждёт ответа сервера
+    assert a.start() == "Дождитесь, пока скачается модель"
+    assert a.start(True) == "" and not started
+    go.set()
+    settled(a._models)
+    assert started == [1]
+
+
+def test_dropping_what_is_not_a_file_says_so(api):
+    a, tmp = api
+    said = []
+    a._emit = said.append
+    a._on_drop({"dataTransfer": {"files": [{"name": "вложение.m4a"}]}})
+    assert said and said[0]["type"] == "queue" and "из папки" in said[0]["message"]

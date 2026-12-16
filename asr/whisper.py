@@ -80,8 +80,13 @@ class WhisperBackend(Backend):
         size = model or SIZE
         status.say(f"Скачивание Whisper {size} в {models_dir}...")
         name, got = f"Whisper {size}", [0, 0]
-        huggingface_hub.snapshot_download(cls.repo(size), cache_dir=str(models_dir), allow_patterns=FILES,
-                                          tqdm_class=_counter(name, got))
+        try:
+            huggingface_hub.snapshot_download(cls.repo(size), cache_dir=str(models_dir), allow_patterns=FILES,
+                                              tqdm_class=_counter(name, got))
+        except Exception:
+            status.check()  # отменили: загрузчик сообщает об этом своей ошибкой
+            raise
+        status.check()
         if got[1]:
             status.bar(name, got[1], got[1])
 
@@ -150,6 +155,8 @@ def _counter(name: str, got: list[int]):
     файлов, поэтому 100% – только в конце, от fetch_files."""
     from tqdm.auto import tqdm
 
+    cancelled = status.cancelling()  # update приходит из потоков загрузчика
+
     class Counter(tqdm):
         def __init__(self, *args, **kwargs):
             self._bytes = kwargs.get("unit") == "B" and not str(kwargs.get("desc", "")).startswith("Downloading bytes")
@@ -160,7 +167,18 @@ def _counter(name: str, got: list[int]):
             if self._bytes and n:
                 self._done += n
                 got[:] = int(self._done), int(self.total or 0)
+                if cancelled and cancelled():  # исключение hf_xet проглотил бы и докачал файл до конца
+                    _abort()
+                    raise status.Cancelled
                 if got[0] < got[1]:
                     status.bar(name, *got)
 
     return Counter
+
+
+def _abort() -> None:
+    try:
+        from huggingface_hub.utils._xet import abort_xet_session
+    except ImportError:  # другая версия: отмена сработает после текущего файла
+        return
+    abort_xet_session()

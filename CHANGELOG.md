@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The window's new look, the first screen of four: "Записи". The design system (`.claude/skills/sayso-ui`) is copied into `ui/` by its own build script (Inter, icons, light and dark theme after Windows), and a test keeps the copies the same. What is new in use:
+  - Only the buttons that can be pressed now are shown under the queue: "Начать", "Продолжить", "Скачать и начать", "Пауза", "Остановить после текущей", "Стоп", with the time left next to them.
+  - A missing model is downloaded from the right column, next to the model itself; several downloads wait in line and each can be cancelled. "Скачать и начать" starts the queue when they finish. "Стоп" cancels the downloads too.
+  - A finished recording has "Открыть"; when several models have recognised it, a list next to the button has every transcript with its date, and a transcript can be deleted there. The text is no longer opened in an outside editor from this screen.
+  - Removing a recording asks nothing and can be undone with "Вернуть" or Ctrl+Z, at its old place and with its settings.
+  - Order is changed by the handle: with the mouse or the arrow keys. Files dragged from Explorer show where they will go.
+  - Corrections open in tabs next to "Диктофон", and a running recording shows its time on the recorder's tab.
+  - Minutes recognised so far (`totals.py`), by day for the last eight weeks.
+  - "Убрать готовые" is gone: recordings are removed one by one, each can be brought back.
+  - People are no longer dragged onto a recording; only the number of participants is set.
+  The recorder, corrections and settings (now a dialog) keep their old layout in the new colours for the time being.
 - On hybrid processors (Intel 12th generation and later) recognition is pinned to the fast cores. Only the number of threads matched them before, and Windows still moved some of the threads, or all of them for a background window, to the slow cores. On an i5-13500H: Whisper small 22.8 → 17.7 s, GigaAM 5.0 → 3.8 s, diarization 15.7 → 12.4 s for 57 s of speech. Choosing more threads than the fast cores have turns it off. The recorder's sound threads get a higher priority, so recognition does not make them wait.
 - NVIDIA for Whisper, works on an RTX 4070 and an RTX 5050. cuBLAS, which the card needs, is now downloaded from the window (Settings → Models, 568 MB, shown when the machine has an NVIDIA card) or with `get_models.bat --device cuda`, instead of installing the CUDA Toolkit. The number format is taken from what the card supports, because RTX 50 does not do int8; `ctranslate2` is 4.9.1 or newer for the same cards. The card is tried on a second of silence right after the model loads, so a missing library stops the queue once, with the reason at the bottom of the window. Before, the first recording failed with "cublas64_12.dll is not found" and the next attempt hung inside CTranslate2 for good; now the card is left alone until the program is restarted.
 - Devices the chosen model cannot use are no longer listed. A field with a single choice (device, language) keeps its place and look, without the arrow. Graphics cards are listed through DXGI; PowerShell, which a work computer may forbid, is only the fallback. A card that is present but does not work has the reason next to its library in Settings → Models.

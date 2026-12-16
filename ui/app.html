@@ -3,102 +3,36 @@
 <head>
 <meta charset="utf-8">
 <title>Sayso</title>
-<!-- ?v=… от app.py: после обновления программы окно берёт новые app.css и app.js, а не из кэша -->
-<script>document.write('<link rel="stylesheet" href="app.css' + location.search + '">'
-  + '<link rel="stylesheet" href="review.css' + location.search + '">')</script>
+<script>document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";   // до первого показа: окно не мигает чужой темой
+// ?v=… от app.py: после обновления программы окно берёт новые файлы, а не из кэша
+const FILES = {css: ["sayso-ui.css", "app.css", "old.css"], js: ["sayso-ui.js", "icons.js", "review.js", "app.js", "side.js", "player.js", "queue.js"]};
+document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.search}">`).join(""));</script>
 </head>
-<body>
-<header>
-  <div class="logo">say<span>so</span></div>
-  <nav>
-    <button data-tab="t-queue" class="on">Запись</button>
-    <button data-tab="t-rec">Диктофон</button>
-    <button data-tab="t-settings">Настройки</button>
-    <div class="rv-tabs" id="rvTabs"></div>
-  </nav>
-  <div class="status-line" id="status"></div>
-</header>
+<body class="s-app">
+<div class="win" id="win">
+  <header class="top"><span class="logo">sayso</span>
+    <div class="s-tabs" role="tablist" id="tabs"><i class="s-mark"></i><button role="tab" data-tab="t-queue" aria-selected="true"><i data-ic="list-music"></i>Записи</button><button role="tab" data-tab="t-rec" aria-selected="false"><i data-ic="mic"></i><i class="rec-dot"></i>Диктофон<span class="rec-t" id="recT"></span></button></div>
+  </header>
 
-<!-- ================= Запись ================= -->
-<div class="tab on" id="t-queue">
-  <div class="queue-col">
-    <div class="qhead">
-      <h2>Очередь</h2>
-      <span class="mute small" id="qcount"></span>
-      <button class="small" style="margin-left:auto" id="pick">Добавить файлы…</button>
-      <button class="small" id="clearDone">Убрать готовые</button>
-    </div>
-    <div class="qlist" id="qlist"></div>
-    <div class="player" id="player" hidden>
-      <button class="pl-play" id="plToggle" title="Пауза – пробел">▶</button>
-      <button class="small" id="plBack" title="Назад на 10 с">−10</button>
-      <button class="small" id="plFwd" title="Вперёд на 10 с">+10</button>
-      <span class="pl-time" id="plCur">0:00</span>
-      <input type="range" id="plSeek" min="0" max="0" step="0.1" value="0">
-      <span class="pl-time" id="plDur">0:00</span>
-      <div class="pl-pop-wrap">
-        <button class="pl-ico" id="plVol" title="Без звука"></button>
-        <div class="pl-pop"><div class="pl-pop-in vol"><input type="range" class="vert" id="plVolSlider" min="0" max="1" step="0.01"></div></div>
+  <main class="main s-panes" id="main">
+    <!-- ================= Записи ================= -->
+    <section class="pane" id="t-queue" aria-label="Записи">
+      <div class="head"><button class="s-btn" data-pick><i data-ic="plus"></i>Добавить файлы</button></div>
+      <div class="list s-scroll" id="list"><div class="s-list" id="queue" hidden></div>
+        <div class="s-empty" id="none" hidden><i data-ic="file-audio"></i><b>Перетащите сюда записи или папку</b><p>m4a, mp3, wav, mp4 и другие. Исходные файлы останутся на месте.</p><button class="s-btn primary" data-pick><i data-ic="plus"></i>Выбрать файлы</button></div></div>
+      <div class="dropzone" id="drop" aria-hidden="true" data-n="1"><div class="deal"></div><b></b><p>Встанут в конец очереди. Исходные файлы останутся на месте.</p></div>
+      <div class="player" id="player" data-dock aria-label="Прослушивание" hidden>
+        <div><button class="s-btn icon" id="plPlay" data-tip="Слушать, пробел" aria-label="Слушать"><i data-ic="play solid"></i></button><button class="s-btn ghost sm skip" data-skip="-10" data-tip="Назад на 10 с">−10</button><button class="s-btn ghost sm skip" data-skip="10" data-tip="Вперёд на 10 с">+10</button></div>
+        <div class="mid"><b class="s-name" id="plName"><span></span><span></span></b><span class="time" id="plPos">0:00</span><input type="range" class="s-range" id="plSeek" min="0" max="0" step="0.1" value="0" aria-label="Место в записи"><span class="time" id="plDur">0:00</span></div>
+        <div><button class="s-btn ghost icon sm" id="plMute" data-tip="Выключить звук" aria-label="Выключить звук"><i data-ic="volume-2"></i></button><input type="range" class="s-range vol" id="plVol" min="0" max="1" step="0.01" aria-label="Громкость"><button class="s-btn ghost sm rate" id="plRate" data-tip="Скорость" aria-haspopup="listbox" aria-expanded="false">1×</button><button class="s-btn ghost icon sm" id="plClose" data-tip="Закрыть" aria-label="Закрыть плеер"><i data-ic="x"></i></button></div>
+        <audio id="audio" preload="auto"></audio>
       </div>
-      <div class="pl-pop-wrap">
-        <button class="pl-rate" id="plRateBtn">1×</button>
-        <div class="pl-pop"><div class="pl-pop-in rate">
-          <div class="rate-top"><b id="plRateVal">1×</b><input type="range" id="plRateSlider" min="0.5" max="2" step="0.05"></div>
-          <div class="rate-list" id="plRates"></div>
-        </div></div>
-      </div>
-      <span class="pl-name" id="plName"></span>
-      <button class="small" id="plClose" title="Закрыть">✕</button>
-      <audio id="audio" preload="auto"></audio>
-    </div>
-    <div class="controls">
-      <button class="primary" id="start">▶ Начать</button>
-      <button id="pause" disabled title="Замереть на месте и продолжить с него же. Модель остаётся в памяти, настройки менять нельзя">⏸ Пауза</button>
-      <button id="after" disabled title="Текущая запись распознается до конца, следующие не начнутся">Остановить после текущей</button>
-      <button id="stop" class="danger" disabled title="Остановить сейчас. Распознанное сохранится, «Начать» продолжит с этого места. Настройки можно менять">■ Стоп</button>
-      <div class="now" id="now"></div>
-      <div class="total" id="total"></div>
-    </div>
-  </div>
+      <div class="foot" id="foot" data-dock hidden></div>
+    </section>
 
-  <aside class="side">
-    <h3>Для всей очереди</h3>
-    <div class="field">
-      <div>Модель распознавания</div>
-      <select id="model"><option>…</option></select>
-      <div class="opt-note" id="modelNote"></div>
-    </div>
-    <div class="field">
-      <div>Устройство</div>
-      <select id="device"><option>…</option></select>
-      <div class="opt-note" id="deviceNote"></div>
-    </div>
-    <div class="field">
-      <div>Язык транскрибации <span class="hint" id="langHint" tabindex="0" data-tip="tip-lang" aria-label="Справка">?</span></div>
-      <select id="lang"><option>…</option></select>
-    </div>
-    <div class="check-line"><label class="check"><input type="checkbox" id="roles"><span>Спикеры</span></label><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></div>
-    <div class="tip-src" id="tip-lang" hidden><p>Выбор языка вручную ускоряет процесс транскрибации</p></div>
-    <div class="tip-src" id="tip-lang-auto" hidden><p>Выбирать не нужно: этой модели язык указывать не требуется</p></div>
-    <div class="tip-src" id="tip-speakers" hidden><p>Текст будет разделён по спикерам. Это увеличит время транскрибации.</p></div>
-    <div class="opt-note" id="optsNote"></div>
-
-    <div class="pool-box">
-      <h3>Люди</h3>
-      <div class="pool" id="pool"></div>
-    </div>
-  </aside>
-</div>
-
-<!-- ================= Диктофон ================= -->
-<div class="tab" id="t-rec">
-  <div class="rec-wrap" id="recWrap">
-    <div class="rec-bar">
-      <label class="switch" title="Можно включать и выключать во время записи"><input type="checkbox" id="liveOn"><i></i><span>Текст на ходу</span></label>
-      <div class="check-line"><label class="check"><input type="checkbox" id="recSpeakers"><span>Спикеры</span></label><span class="hint" tabindex="0" data-tip="tip-speakers" aria-label="Справка">?</span></div>
-      <div class="opt-note" id="recNote"></div>
-      <div class="opt-note" id="liveNote"></div>
-    </div>
+    <!-- ================= Диктофон (прежний, макет – следующим шагом) ================= -->
+    <section class="pane old" id="t-rec" aria-label="Диктофон" hidden>
+      <div class="rec-wrap" id="recWrap">
     <div class="rec-top">
       <div class="clock" id="clock">00:00:00</div>
       <div class="mixer">
@@ -114,10 +48,59 @@
     <datalist id="ppPeople"></datalist>
     <div class="live-text" id="liveText"><div id="liveFinals"></div><div id="liveDrafts"></div></div>
   </div>
+    </section>
+
+    <!-- ================= Правки: прежний редактор (вкладка появляется по «Открыть») ================= -->
+    <section class="pane" id="t-review" aria-label="Правки" hidden>
+      <div class="old" style="flex:1;min-height:0;display:flex">
+  <div class="rv-col">
+    <div class="rv-bar">
+      <h2 id="rvTitle"></h2>
+      <button class="primary" id="rvSave" title="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button>
+      <button id="rvFind" title="Найти и заменить (Ctrl+F, Ctrl+H)">Найти…</button>
+      <button id="rvFlag" title="К следующей реплике с ⚑">⚑ далее</button>
+      <button id="rvReset">Сбросить правки</button>
+      <span class="hint" tabindex="0" data-help="tip-review" aria-label="Справка">?</span>
+      <span class="rv-status" id="rvStatus"></span>
+    </div>
+    <div class="tip-src" id="tip-review" hidden></div>
+    <div class="rv-scroll" id="rvEditors"></div>
+  </div>
+      </div>
+      <div id="rvPlayerSlot"></div>   <!-- вне .old: плеер новый -->
+    </section>
+  </main>
+
+  <aside class="side" id="side">
+    <div class="side-in s-scroll" data-for="t-queue" role="group" aria-label="Распознавание">
+      <div class="s-field"><span class="s-lab">Модель</span><div class="under"><button class="s-select" id="qModel" aria-label="Модель" disabled><span>…</span><i data-ic="chevron-down"></i></button><div class="need" data-need="model" hidden></div></div></div>
+      <div class="s-field"><span class="s-lab">Устройство</span><div class="under"><button class="s-select" id="qDev" aria-label="Устройство" disabled><span>Проверяю устройства…</span><i data-ic="chevron-down"></i></button><div class="need" data-need="device" hidden></div></div><div class="s-help side-note" id="devNote"></div></div>
+      <div class="s-field"><span class="s-lab">Язык записи</span><button class="s-select" id="qLang" aria-label="Язык записи" disabled><span>…</span><i data-ic="chevron-down"></i></button></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="qRoles" aria-label="Спикеры"><div class="under"><span class="s-help">Делит текст по говорящим.</span><div class="need" data-need="speakers" hidden></div></div></div>
+    </div>
+    <div class="side-in s-scroll" data-for="t-rec" role="group" aria-label="Запись" hidden>
+      <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="liveOn" aria-label="Текст на ходу"><div class="under"><span class="s-help">Показывает слова во время записи.</span><div class="s-help side-note" id="liveNote"></div><div class="need" data-need="live" hidden></div></div></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="recSpeakers" aria-label="Спикеры"><div class="under"><span class="s-help">Делит готовый текст по говорящим.</span><div class="need" data-need="rec" hidden></div></div></div>
+    </div>
+    <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false"><i data-ic="settings"></i>Настройки</button><button class="s-btn ghost total" id="total" popovertarget="sum" data-tip="Распознано за всё время" aria-label="Распознано за всё время" aria-expanded="false"><i data-ic="audio-lines"></i><span id="totalNow"></span></button></div>
+  </aside>
 </div>
 
-<!-- ================= Настройки ================= -->
-<div class="tab" id="t-settings">
+<div class="sum s-app" id="sum" popover role="dialog" aria-label="Распознано за всё время">
+  <div class="s-clock" id="sumNow"></div><div class="say2" id="sumSay" role="status">распознано за всё время</div>
+  <div class="tide" id="tide" tabindex="0" aria-label="По дням, стрелки влево и вправо"></div><div class="ends"><span id="sumFrom"></span><span>сегодня</span></div>
+</div>
+
+<dialog class="s-dialog s-app hello" id="hello" aria-labelledby="helloT" aria-describedby="helloP">
+  <h2 id="helloT">Как вас зовут?</h2><p id="helloP">Так будут подписаны ваши реплики с микрофона</p>
+  <div class="s-input"><input id="helloIn" aria-label="Имя" maxlength="200" spellcheck="false" autocomplete="off"></div><div class="s-help err" id="helloErr" role="alert"></div>
+  <footer><button class="s-btn" id="helloNo">Пропустить</button><button class="s-btn primary" id="helloOk">Готово</button></footer>
+</dialog>
+
+<!-- ================= Настройки (прежние, макет – следующим шагом) ================= -->
+<dialog class="s-dialog s-app set" id="set" aria-labelledby="setT">
+  <div class="set-top"><h1 id="setT">Настройки</h1><button class="s-btn ghost icon" id="closeSet" data-tip="Закрыть, Esc" aria-label="Закрыть"><i data-ic="x"></i></button></div>
+  <div class="old s-scroll" id="setIn" style="flex:1;min-height:0;overflow:auto">
   <div class="settings">
     <section>
       <h2>Папки</h2>
@@ -129,7 +112,7 @@
 
     <section>
       <h2>Модели</h2>
-      <h3 class="group-head">Модели распознавания речи <span class="hint" tabindex="0" data-tip="tip-asr" aria-label="Справка">?</span></h3>
+      <h3 class="group-head">Модели распознавания речи <span class="hint" tabindex="0" data-help="tip-asr" aria-label="Справка">?</span></h3>
       <div class="tip-src" id="tip-asr" hidden>
         <p><b>GigaAM</b> – для русского и английского. Быстрые и точные, подходят почти всегда; RNN-T и CTC почти одинаковы.</p>
         <p><b>GigaAM Multilingual</b> – ещё языки СНГ и Европы (казахский, узбекский, немецкий, французский и другие), вдвое медленнее.</p>
@@ -139,7 +122,7 @@
       </div>
       <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div id="defNote"></div></div>
       <div id="models-asr"></div>
-      <h3 class="group-head next">Модели разметки голоса <span class="hint" tabindex="0" data-tip="tip-roles-models" aria-label="Справка">?</span></h3>
+      <h3 class="group-head next">Модели разметки голоса <span class="hint" tabindex="0" data-help="tip-roles-models" aria-label="Справка">?</span></h3>
       <div class="tip-src" id="tip-roles-models" hidden><p>Нужны, если включены «Спикеры»: делят запись по голосам и узнают сохранённых людей.</p></div>
       <div id="models-roles"></div>
     </section>
@@ -151,9 +134,9 @@
 
     <section>
       <h2>Дополнительно</h2>
-      <div class="srow"><div>Потоков процессора <span class="hint" tabindex="0" data-tip="tip-threads" aria-label="Справка">?</span></div><div><select id="threads"><option value="0">Авто</option></select> <span class="mute small warn-text" id="threadsNote"></span></div><div></div></div>
-      <div class="srow"><div>Порог голосов <span class="hint" tabindex="0" data-tip="tip-threshold" aria-label="Справка">?</span></div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"></div><div></div></div>
-      <div class="srow"><div>Сходство с голосом <span class="hint" tabindex="0" data-tip="tip-voicesim" aria-label="Справка">?</span></div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"></div><div></div></div>
+      <div class="srow"><div>Потоков процессора <span class="hint" tabindex="0" data-help="tip-threads" aria-label="Справка">?</span></div><div><select id="threads"><option value="0">Авто</option></select> <span class="mute small warn-text" id="threadsNote"></span></div><div></div></div>
+      <div class="srow"><div>Порог голосов <span class="hint" tabindex="0" data-help="tip-threshold" aria-label="Справка">?</span></div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"></div><div></div></div>
+      <div class="srow"><div>Сходство с голосом <span class="hint" tabindex="0" data-help="tip-voicesim" aria-label="Справка">?</span></div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"></div><div></div></div>
       <div class="tip-src" id="tip-threads" hidden>
         <p>Сколько потоков процессора занимает распознавание.</p>
         <p><b>Авто</b> – по числу потоков производительных ядер, и программа занимает только их. Это самый быстрый вариант.</p>
@@ -176,61 +159,15 @@
       </div>
     </section>
   </div>
-</div>
+  </div>
+</dialog>
 
-<!-- ================= Правки (вкладка появляется по кнопке «Правки») ================= -->
-<div class="tab" id="t-review">
-  <div class="rv-col">
-    <div class="rv-bar">
-      <h2 id="rvTitle"></h2>
-      <button class="primary" id="rvSave" title="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button>
-      <button id="rvFind" title="Найти и заменить (Ctrl+F, Ctrl+H)">Найти…</button>
-      <button id="rvFlag" title="К следующей реплике с ⚑">⚑ далее</button>
-      <button id="rvReset">Сбросить правки</button>
-      <span class="hint" tabindex="0" data-tip="tip-review" aria-label="Справка">?</span>
-      <span class="rv-status" id="rvStatus"></span>
-    </div>
-    <div class="tip-src" id="tip-review" hidden></div>
-    <div class="rv-scroll" id="rvEditors"></div>
-    <div id="rvPlayerSlot"></div>
-  </div>
-</div>
+<dialog class="s-dialog s-app" id="nsDlg" aria-labelledby="nsT">
+  <h2 id="nsT">Кто это?</h2>
+  <div class="old" style="background:none;margin-top:12px"><div id="nsList"></div><div class="opt-note warn" id="nsErr"></div></div>
+  <footer><button class="s-btn" id="nsLater">Позже</button><button class="s-btn primary" id="nsOk">Готово</button></footer>
+</dialog>
 
-<div class="modal" id="rvCloseDlg" hidden>
-  <div class="mbox">
-    <h2>Применить правки?</h2>
-    <div class="mute small">Черновик подхватится, когда снова откроете «Правки»</div>
-    <div class="mbtns col"><button class="primary" id="rvCloseSave">Применить</button><button id="rvCloseKeep">Оставить черновиком</button><button id="rvCloseCancel">Отмена</button></div>
-  </div>
-</div>
-<div class="modal" id="nsDlg" hidden>
-  <div class="mbox">
-    <h2>Кто это?</h2>
-    <div id="nsList"></div>
-    <div class="opt-note warn" id="nsErr"></div>
-    <div class="mbtns"><button id="nsLater">Позже</button><button class="primary" id="nsOk">Готово</button></div>
-  </div>
-</div>
-<div class="modal" id="askDlg" hidden>
-  <div class="mbox" role="alertdialog" aria-labelledby="askTitle">
-    <h2 id="askTitle"></h2>
-    <div class="mute small" id="askText"></div>
-    <div class="mbtns"><button id="askNo">Отмена</button><button class="primary" id="askYes"></button></div>
-  </div>
-</div>
-<div class="modal" id="meDlg" hidden>
-  <div class="mbox">
-    <h2 id="meTitle">Как вас зовут?</h2>
-    <div class="mute small">Так будут подписаны ваши реплики с микрофона</div>
-    <input type="text" id="meName" maxlength="200" spellcheck="false" autocomplete="off">
-    <div class="opt-note warn" id="meErr"></div>
-    <div class="mbtns"><button id="meSkip">Пропустить</button><button class="primary" id="meOk">Готово</button></div>
-  </div>
-</div>
-
-<div class="toast" id="toast"></div>
-
-<script>document.write('<script src="review.js' + location.search + '"><\/script>'
-  + '<script src="app.js' + location.search + '"><\/script>')</script>
+<script>document.write(FILES.js.map(f => `<script src="${f + location.search}"><\/script>`).join(""))</script>
 </body>
 </html>

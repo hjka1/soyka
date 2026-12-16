@@ -30,6 +30,7 @@ import live
 import people
 import places
 import results
+import totals
 from errors import SaysoError
 from asr.base import Segment, Word
 from results import AUTO, PARTIAL, SPEAKERS, SRT, TEXT, Result
@@ -540,7 +541,7 @@ class Runner:
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")
-        prog.note("  Правки: кнопка «Правки» у записи в окне программы (sayso.bat)")
+        prog.note("  Правки: кнопка «Открыть» у записи в окне программы (sayso.bat)")
         # .auto.json – нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
         return {SPEAKERS: r["txt"], AUTO: json.dumps(r["data"], ensure_ascii=False)}
 
@@ -548,6 +549,8 @@ class Runner:
         """Строка в журнал прогонов этой машины: по нему окно оценивает время следующего прогона.
         Только числа, без имён записей. Остановленные и продолженные прогоны не пишутся: их время
         не говорит о скорости."""
+        if self.runs is not None and not out.stopped and out.audio_sec:
+            totals.add(out.audio_sec, self.runs.with_name(places.recognized().name))
         if self.runs is None or out.stopped or out.resumed_from is not None or out.from_live or not out.audio_sec:
             return
         m = self.model

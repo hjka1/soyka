@@ -114,12 +114,13 @@ def missing(opts, models_dir: Path) -> list[dict]:
     # для процессора); Whisper один на все устройства. Модель не из окна (Whisper tiny, base) скачать
     # в окне негде – её скачает сам запуск
     if m and m.window and (opts.device == "cpu" or m.asr == "whisper") and not downloaded(key, models_dir):
-        out.append({"key": key, "field": "model", "what": "модель", "title": f"модель {m.title}"})
+        out.append({"key": key, "field": "model", "what": "модель", "title": f"модель {m.title}", "mb": m.mb})
     for device, lib, title in (("intel", OPENVINO, "OpenVINO"), ("cuda", CUBLAS, "NVIDIA cuBLAS")):
         if opts.device == device and not downloaded(lib, models_dir):
-            out.append({"key": lib, "field": "device", "what": title, "title": title})
+            out.append({"key": lib, "field": "device", "what": title, "title": title, "mb": runtime(lib).MB})
     if opts.speakers and not downloaded(ROLES, models_dir):
-        out.append({"key": ROLES, "field": "speakers", "what": "модели разметки голоса", "title": "модели разметки голоса"})
+        out.append({"key": ROLES, "field": "speakers", "what": "модели разметки голоса", "title": "модели разметки голоса",
+                    "mb": ROLES_MB})
     return out
 
 
@@ -188,6 +189,20 @@ def rows(models_dir: Path, intel: bool = False, nvidia: bool = False) -> list[di
                     "downloaded": True, "present": True, "mb": disk_mb(cache), "cache": True})
     out.append(row(ROLES, ROLES_TITLE, ROLES_MB, "roles"))
     return out
+
+
+def progress_base(key: str, models_dir: Path) -> tuple[int, int]:
+    """(байт уже на диске, байт всего) – чтобы показать долю скачанного. Недокачанное (.part) не в счёт:
+    его докачка сообщает сама."""
+    lib = runtime(key)
+    mb = lib.MB if lib else ROLES_MB if key == ROLES else get(key).mb if key != OV_CACHE else 0
+    if lib or (key not in (ROLES, OV_CACHE) and get(key).asr == "whisper"):  # одним файлом; у Whisper байты считает загрузчик
+        return 0, mb * 10 ** 6
+    d, had = folder(key, models_dir), 0
+    for p in d.rglob("*") if d.exists() else ():
+        if p.is_file() and p.suffix != ".part":
+            had += p.stat().st_size
+    return min(had, mb * 10 ** 6), mb * 10 ** 6
 
 
 def fetch(key: str, models_dir: Path) -> None:
