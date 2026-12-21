@@ -240,7 +240,7 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 /* «Кто это?» */
 .same{display:flex;flex-direction:column;gap:12px;margin-top:12px}
 .same p{margin:0}
-.same-ask .err:not(:empty){margin-top:12px}
+.same-ask .err{min-height:16px;margin-top:12px}   /* строка под ошибку – заранее: «Готово» не уезжает из-под мыши */
 .same .s-seg{align-self:flex-start}
 .same .s-input[hidden]{display:none}
 @media (max-width:1180px){.turns .s-turn{grid-template-columns:48px 112px minmax(0,1fr) auto;gap:8px}.find{right:300px}}
@@ -260,6 +260,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 .side-foot{gap:4px}
 .side-foot #openSet{flex:1;width:auto;min-width:0}
 .side-foot .total{flex:none;width:auto;gap:8px;font-size:var(--body-sm);font-weight:500;font-variant-numeric:tabular-nums}
+#totalNow:empty::before{content:"0 ч 00 мин";visibility:hidden}   /* место под число, пока Python его не прислал */
 .total .s-ic{color:var(--text3);transition:color var(--t-move)}
 .total.busy .s-ic{color:var(--accent)}
 .total.beat .i-audio-lines path{animation:s-lines .7s ease-in-out}
@@ -313,8 +314,8 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 .side-note{color:var(--warning)}
 .side-note:empty{display:none}
 /* ---------- окно настроек: устройство по шаблону Astryx settings-dialog (Meta, MIT), вид sayso-ui */
-dialog.set{width:min(1040px,100vw - 64px);max-width:none;height:min(720px,100vh - 48px);max-height:none;padding:0;overflow:hidden;transform:scale(.8)}
-dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transform:none;transition-duration:var(--t-fast),var(--t-move),var(--t-fast);transition-timing-function:var(--ease-out),var(--spring),var(--ease-out)}
+dialog.set{width:min(1040px,100vw - 64px);max-width:none;height:min(720px,100vh - 48px);max-height:none;padding:0;overflow:hidden;transform:scale(.8);grid-template-columns:240px minmax(0,1fr)}   /* колонки – и пока окно гаснет: иначе содержимое прыгает под разделы */
+dialog.set[open]{display:grid;transform:none;transition-duration:var(--t-fast),var(--t-move),var(--t-fast);transition-timing-function:var(--ease-out),var(--spring),var(--ease-out)}
 @starting-style{dialog.set[open]{transform:scale(.8)}}
 .nav{display:flex;flex-direction:column;min-height:0;padding:16px 12px;border-right:1px solid var(--border)}
 .nav h1{margin:0 8px 12px;font-size:var(--subheading);line-height:24px;font-weight:600}

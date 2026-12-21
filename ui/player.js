@@ -49,6 +49,7 @@ async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true
   cutName($("plName"), convert ? "Готовлю звук…" : it.name);
   $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start; plFill($("plSeek"));
   audioEl.removeAttribute("src"); audioEl.load(); playButtons();
+  drawLane();   // в правках – сразу, до ответа Python: иначе мелькнёт крестик и время справа дёрнется
   const mine = pl, r = await api.play_source(it.id, convert);
   if (pl !== mine) return;   // пока готовился, выбрали другую запись
   cutName($("plName"), pl.name);

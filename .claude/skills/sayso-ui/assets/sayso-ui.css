@@ -49,6 +49,9 @@
 :where(.s-app) :where(button,input){font:inherit;color:inherit;margin:0}
 .s-num{font-variant-numeric:tabular-nums}
 .s-ic{width:16px;height:16px;flex:none;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round}
+/* <i data-ic> до замены значком: окно рисуется раньше, чем icons.js вставит значки, – место под значок занято сразу, кнопки не растут */
+i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
+.s-empty>i[data-ic]{width:24px;height:24px;margin-bottom:8px}
 .s-ic.solid{fill:currentColor}
 .s-spin{animation:s-spin .8s linear infinite}
 @keyframes s-spin{to{transform:rotate(360deg)}}
@@ -209,6 +212,7 @@
 .s-tabs button{height:44px;padding:0 10px}
 .s-tabs button:hover,.s-seg button:hover,.s-tabs [aria-selected="true"],.s-seg [aria-pressed="true"]{color:var(--text1)}
 .s-mark{position:absolute;left:0;bottom:0;width:100px;height:2px;border-radius:1px;background:var(--accent);transform-origin:0 50%;transition:transform var(--t-mark) var(--spring)}
+.s-tabs>.s-mark:not([style]){opacity:0}   /* до первого place() ширина и место неизвестны: подчёркивание появляется сразу на своём месте */
 .s-tabs .s-glide{left:0;right:auto;top:8px;height:28px;border-radius:var(--radius-element);transition:transform var(--t-glide) var(--ease-out),width var(--t-glide) var(--ease-out),opacity var(--t-glide)}
 .s-seg{padding:2px;border-radius:var(--radius-control);background:var(--surface2)}
 .s-seg button{height:var(--control-sm);padding:0 10px;border-radius:var(--radius-element);font-size:var(--body-sm)}

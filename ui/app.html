@@ -10,6 +10,8 @@
 }
 // ?v=… от app.py: после обновления программы окно берёт новые файлы, а не из кэша
 const FILES = {css: ["sayso-ui.css", "app.css"], js: ["sayso-ui.js", "icons.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
+// Inter – сразу, раньше стилей: иначе окно раскладывается запасным шрифтом, а когда придёт Inter, надписи становятся шире и вкладки отъезжают
+if (document.documentElement.dataset.font === "inter") document.write(["cyrillic", "latin"].map(f => `<link rel="preload" href="fonts/inter-${f}.woff2" as="font" type="font/woff2" crossorigin>`).join(""));
 document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.search}">`).join(""));</script>
 </head>
 <body class="s-app">

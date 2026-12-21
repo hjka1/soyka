@@ -527,13 +527,14 @@ async function saveReview(x = rv) {
   const out = x.ed.payload(), n = x.ed.edits, b = $("rvSave");
   if (!x.ed.dirty) return true;   // дописанный текст вернул всё как было
   x.saving = true; drawRvBar();
+  b.style.minWidth = b.offsetWidth + "px";   // со значком вместо надписи кнопка уже – соседние не должны съезжать
   b.innerHTML = I("loader-circle", "s-spin"); b.setAttribute("aria-label", "Применяю правки"); rvStatus(x, "Применяю правки…");
   let r;
   try {
     await flushDraft(x);
     r = await api.review_save(x.id, JSON.stringify(out, null, 1));
   } catch (e) { r = {ok: false, text: String(e.message || e)}; }
-  finally { x.saving = false; b.textContent = "Применить"; b.removeAttribute("aria-label"); }
+  finally { x.saving = false; b.textContent = "Применить"; b.removeAttribute("aria-label"); b.style.minWidth = ""; }
   x.applyMsg = true;   // сообщения о применении не затирать временем черновика
   if (!r.ok) { rvStatus(x, r.text); drawRvBar(); return false; }
   x.savedEdits = n; x.ed.applied();
