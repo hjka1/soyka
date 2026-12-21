@@ -167,12 +167,13 @@ def disk_mb(path: Path) -> int:
 
 def rows(models_dir: Path, intel: bool = False, nvidia: bool = False) -> list[dict]:
     """Для настроек: скачана ли (для процессора), есть ли что удалить (хоть что-то в папке модели – например,
-    только вариант для видеокарты) и сколько весит (на диске, а если пусто – сколько качать)."""
+    только вариант для видеокарты) и сколько весит (на диске, а если пусто – сколько качать); full – вся модель:
+    у недокачанной видно, сколько из скольких."""
     def row(key: str, title: str, mb: int, group: str) -> dict:
         on_disk = disk_mb(folder(key, models_dir)) if folder(key, models_dir).exists() else 0
         have = downloaded(key, models_dir)
         return {"key": key, "title": title, "group": group, "downloaded": have, "present": have or on_disk > 0,
-                "mb": on_disk if have or on_disk else mb}
+                "mb": on_disk if have or on_disk else mb, "full": mb}
 
     out = [row(m.key, m.title, m.mb, "asr") for m in window_models()]
     # библиотеки – к видеокарте, которая есть (стоящая в системе или окружении – «скачана», удалять нечего)
@@ -182,7 +183,7 @@ def rows(models_dir: Path, intel: bool = False, nvidia: bool = False) -> list[di
             mine = rt.downloaded(models_dir)
             out.append({"key": lib, "title": title, "group": "asr", "tool": True,
                         "downloaded": rt.installed(models_dir), "present": mine, "pending": rt.pending(models_dir),
-                        "mb": disk_mb(rt.folder(models_dir)) if mine else rt.MB})
+                        "mb": disk_mb(rt.folder(models_dir)) if mine else rt.MB, "full": rt.MB})
     cache = models_dir / OV_CACHE
     if cache.exists():
         out.append({"key": OV_CACHE, "title": "Кэш OpenVINO", "group": "asr",

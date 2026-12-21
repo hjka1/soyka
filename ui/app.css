@@ -372,7 +372,7 @@ dialog.set[open]{display:grid;transform:none;transition-duration:var(--t-fast),v
 .mini .b u:last-child{width:40%;background:var(--accent)}
 .mini .c{background:var(--surface1);border-left:1px solid var(--border)}
 /* модели */
-.mod{display:grid;grid-template-columns:minmax(0,1fr) 148px 72px 104px;align-items:center;gap:0 12px;min-height:36px}
+.mod{display:grid;grid-template-columns:minmax(0,1fr) 148px 96px 104px;align-items:center;gap:0 12px;min-height:36px}
 .mod b{font-weight:500}
 .mod .s-help{font-size:var(--body-sm);line-height:18px}
 .mod [data-st]{display:flex;align-items:center;gap:4px}

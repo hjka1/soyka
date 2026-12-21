@@ -30,6 +30,7 @@ def test_gigaam_downloaded_only_with_all_cpu_files(tmp_path):
     assert gigaam.CTCBackend._cpu_files()[-1] == "ctc-e2e/model.int8.onnx"
     row = next(r for r in catalog.rows(tmp_path) if r["key"] == "gigaam-v4-ctc")
     assert row["downloaded"] and row["mb"] == 0  # на диске – 5 КБ
+    assert row["full"] == catalog.get("gigaam-v4-ctc").mb  # вся модель – для «скачано / из скольких»
     catalog.delete("gigaam-v4-ctc", tmp_path)
     assert not (root / "ctc-e2e").exists() and root.exists()
 

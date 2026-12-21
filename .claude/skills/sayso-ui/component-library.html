@@ -216,6 +216,9 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-tabs{gap:4px}
 .s-tabs button,.s-seg button{position:relative;z-index:1;display:inline-flex;align-items:center;gap:6px;border:0;background:none;color:var(--text2);font-weight:500;white-space:nowrap;cursor:pointer;transition:color var(--t-fast)}
 .s-tabs button{height:44px;padding:0 10px}
+/* фокус с клавиатуры – скруглённой плашкой внутри вкладки, как подсветка при наведении: не упирается в край окна */
+.s-tabs [role=tab]:focus-visible{outline:none}
+.s-tabs [role=tab]:focus-visible::after{content:"";position:absolute;inset:8px 0;border-radius:var(--radius-element);outline:2px solid var(--accent);pointer-events:none}
 .s-tabs button:hover,.s-seg button:hover,.s-tabs [aria-selected="true"],.s-seg [aria-pressed="true"]{color:var(--text1)}
 .s-mark{position:absolute;left:0;bottom:0;width:100px;height:2px;border-radius:1px;background:var(--accent);transform-origin:0 50%;transition:transform var(--t-mark) var(--spring)}
 .s-tabs>.s-mark:not([style]){opacity:0}   /* до первого place() ширина и место неизвестны: подчёркивание появляется сразу на своём месте */

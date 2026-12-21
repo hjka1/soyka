@@ -18,13 +18,15 @@ function goPart(name, still) {
   shown.querySelectorAll(".s-seg").forEach(g => saysoUI.place(g, true));
   if (!still && from !== to) saysoUI.move(shown, {opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"], filter: ["blur(4px)", "blur(0)"]}, {duration: 300, easing: saysoUI.ease("ease-out")});
 }
-setOpener.onclick = () => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
+setOpener.onclick = e => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
   if (setDlg.open) return;
   if (api) { loadModels(); loadSettings(); }
   setDlg.showModal(); setOpener.setAttribute("aria-expanded", "true");
   const r = setOpener.getBoundingClientRect();
   setDlg.style.transformOrigin = `${r.left + r.width / 2 - (innerWidth - setDlg.offsetWidth) / 2}px ${r.top + r.height / 2 - (innerHeight - setDlg.offsetHeight) / 2}px`;
-  goPart(part, true); navs.find(b => b.dataset.go === part).focus({preventScroll: true});
+  // фокус – на раздел; рамка видна, только если открыли с клавиатуры (detail 0), как принято в программах
+  // окно само ставит фокус на раздел и решает про рамку по последней клавише (Esc) – снять и поставить заново
+  goPart(part, true); const nb = navs.find(b => b.dataset.go === part); if (document.activeElement === nb) nb.blur(); nb.focus({preventScroll: true, focusVisible: e.detail === 0});
 };
 $("closeSet").onclick = () => setDlg.close();
 setDlg.addEventListener("mousedown", e => { setDlg._out = e.target === setDlg; });
@@ -165,7 +167,8 @@ function renderModels() {
     const m = box.querySelector(`[data-mod="${CSS.escape(r.key)}"]`), k = modelKind(r), env = r.tool && r.downloaded && !r.present;   // OpenVINO стоит в окружении: размер не наш
     const why = m.querySelector("[data-why]");
     if (why.textContent !== (r.problem || "")) why.textContent = r.problem || "";
-    m.querySelector(".size").textContent = r.pending || env || k === "load" || k === "wait" ? "" : sizeText(r.mb);   // пока качается – на диске лишь часть
+    // пока качается – на диске лишь часть; недокачанная – «сколько / из скольких»
+    m.querySelector(".size").textContent = r.pending || env || k === "load" || k === "wait" ? "" : k === "part" && r.full > r.mb ? `${r.mb.toLocaleString("ru-RU")} / ${sizeText(r.full)}` : sizeText(r.mb);
     const key = `${k}|${r.present}`;
     if (m.dataset.k === key) continue;
     const was = m.dataset.k || "", held = m.contains(document.activeElement), st = m.querySelector("[data-st]"), act = m.querySelector(".act");
@@ -203,7 +206,8 @@ function renderVoices(force) {
       const i = voices.indexOf(v), editing = ren && ren.old === v.name;
       const who = editing ? `<div class="s-input${ren.err ? " bad" : ""}"><input value="${esc(ren.name)}" aria-label="Имя" maxlength="200" spellcheck="false" autocomplete="off"></div>`
         : `<span>${esc(v.name)}</span>${v.me ? '<span class="s-tag">вы</span>' : ""}<button class="s-btn ghost icon sm" data-ren="${esc(v.name)}" data-tip="Переименовать" aria-label="Переименовать ${esc(v.name)}">${I("pencil")}</button>`;
-      const del = v.me && !v.n ? "" : `<button class="s-btn sm remove" data-rm="${esc(v.name)}">${I("trash-2")}Удалить</button>`;
+      // удалять нечего – на месте кнопки пустое место той же ширины: «образцов голоса» у всех строк столбиком
+      const del = v.me && !v.n ? `<span class="s-btn sm" aria-hidden="true" style="visibility:hidden">${I("trash-2")}Удалить</span>` : `<button class="s-btn sm remove" data-rm="${esc(v.name)}">${I("trash-2")}Удалить</button>`;
       return `<li><div class="man" style="--v:var(--v${i % 8})"><i></i><div class="who">${who}</div><span class="s-meta">образцов голоса: ${v.n}</span><div class="ctl">${del}</div></div>${editing ? `<div class="s-help err" role="alert">${esc(ren.err || "")}</div>` : ""}</li>`;
     }).join("");
   const inp = box.querySelector("input");
