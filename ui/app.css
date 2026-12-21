@@ -1,5 +1,5 @@
 /* Окно sayso: шапка, экраны, боковая колонка. Вид элементов – sayso-ui.css (копия эталона, правится там);
-   прежние экраны (диктофон, правки, настройки) пока в old.css */
+   прежний экран правок пока в old.css */
 html,body{height:100%}
 body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 [hidden]{display:none!important}
@@ -100,6 +100,40 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 .about .s-person{flex:0 0 auto;min-width:0;height:22px;padding:0 8px;font-size:var(--caption)}
 .about .s-person[hidden]{display:none}
 .about .rest{color:var(--text2)}
+
+/* ---------- диктофон: одна раскладка. Высота полосы записи и рамки текста ни от чего не зависит */
+.dict{gap:16px;padding:24px}
+.deck{flex:none;display:grid;grid-template-columns:72px minmax(0,1fr) 296px;align-items:center;gap:20px;height:112px;padding:0 20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--surface1)}
+.deck-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.s-rec[aria-busy="true"]{cursor:progress}
+.s-rec[aria-disabled="true"]{opacity:.4;cursor:default;background:var(--danger);transform:none}
+.srcs{display:flex;flex-direction:column;gap:8px}
+.src{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:12px;height:32px;font-size:var(--body-sm);font-weight:500}
+.src>span:nth-child(2){transition:color var(--t-fast)}
+.src .s-btn[aria-pressed="true"]{color:var(--text1)}
+.src .s-btn[aria-pressed="false"]{background:transparent;color:var(--text3);box-shadow:none}
+.src:has([aria-pressed="false"])>span:nth-child(2){color:var(--text3)}
+.src .s-level{width:98px;transition:opacity var(--t-fast)}
+.src:has([aria-pressed="false"]) .s-level{opacity:.4}
+.paper{position:relative;flex:1;min-height:0;display:grid;border:1px solid var(--border);border-radius:var(--radius-container);overflow:hidden}
+.paper>*{grid-area:1/1;min-height:0;transition:opacity var(--t-move) var(--ease-out),visibility var(--t-move)}
+.paper>.off{opacity:0;visibility:hidden}
+.paper .s-empty{min-height:0;border:0}
+.paper .s-empty p{width:400px;max-width:100%;min-height:40px;margin:0}
+.words{padding:12px 8px;overflow:auto}
+.say{display:grid;grid-template-columns:56px 128px minmax(0,1fr);gap:12px;padding:8px 12px}
+.say time{color:var(--text3);font-size:var(--body-sm);line-height:24px;font-variant-numeric:tabular-nums}
+.say .s-who{cursor:default;align-self:start}
+.say.draft .s-say{color:var(--text3)}
+.say .s-say{transition:color var(--t-fast)}
+/* участники записи в боковой колонке: двойной щелчок – переименовать, перетащить на другого – объединить */
+.side hr{width:100%;height:1px;margin:0;border:0;background:var(--border)}
+.pp{display:contents}
+#ppList .s-person{cursor:grab;user-select:none;transition:border-color var(--t-fast),background-color var(--t-fast)}
+#ppList .s-person.fixed{cursor:default}
+#ppList .s-person.unnamed>span:not(.s-help){color:var(--text2)}
+#ppList .s-person.over{border-color:var(--accent);background:var(--accent-subtle)}
+#ppList .s-person input{width:132px;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;outline:none}
 
 /* ---------- шапка: вкладка на каждые открытые правки; идёт запись – красная точка и время, видно с любой вкладки */
 .top .s-tabs{min-width:0;flex:1}

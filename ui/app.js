@@ -114,79 +114,63 @@ document.querySelectorAll("#tabs [data-tab]").forEach(b => b.onclick = () => sho
 const placeTabs = () => saysoUI.place($("tabs"), true);
 addEventListener("resize", placeTabs); document.fonts.ready.then(placeTabs);
 // ---------------------------------------------------------------- диктофон
+// одна раскладка: кнопка, время и источники сверху, текст на ходу (или готовая расшифровка) – в рамке под ними
 let rec = {recording: false, on: {mic: true, sys: true}, levels: {}, missing: {}, available: {}}, recTimer = null, recBusy = false;
-let recJob = "";   // id сохранённой записи в очереди: её распознавание видно и здесь
+let recJob = "";     // id сохранённой записи в очереди: когда распознается, её текст – в рамке
 let recFinal = "";   // id записи, чей готовый текст показан вместо текста на ходу
-async function showRecFinal(id) {   // распознана или поправлена: в диктофоне – готовый текст с именами
+let recSaved = false, recLast = 0;   // запись сохранили; сколько она длилась – время остаётся до следующей
+async function showRecFinal(id) {   // распознана: в рамке – готовый текст с именами
   recFinal = id;
   const r = await api.result_lines(id);
   if (recJob !== id || !r.lines || !r.lines.length) return;
-  const order = [];
-  dropDrafts(); $("liveFinals").innerHTML = "";
+  const order = [], list = $("liveFinals");
+  dropDrafts(); list.innerHTML = ""; liveHidden = false;
   for (const l of r.lines) {
-    const d = lineEl({src: "fin", start: l.start, who: l.who, text: l.text, voice: null}, false);
-    if (l.who) { if (!order.includes(l.who)) order.push(l.who); d.classList.add("v" + order.indexOf(l.who) % 8); }
-    $("liveFinals").appendChild(d);
+    if (l.who && !order.includes(l.who)) order.push(l.who);
+    const d = lineEl({start: l.start, who: l.who}, l.who ? order.indexOf(l.who) : null);
+    d.lastChild.textContent = l.text; list.appendChild(d);
   }
-  renderLiveMode();
+  $("words").scrollTop = 0; renderLiveMode();
 }
 $("recSpeakers").checked = localStorage.getItem("sayso-rec-speakers") !== "0";
 $("recSpeakers").onchange = () => { localStorage.setItem("sayso-rec-speakers", $("recSpeakers").checked ? "1" : "0"); drawNeeds(); };
-function renderRecJob() {
-  const el = $("recJob"), it = recJob && snap ? snap.items.find(x => x.id === recJob) : null;
-  let html = "";
-  if (it && it.state === "running") {
-    const l = live[it.id], name = l && l.stages[l.index];
-    html = name ? `${esc(name)}… ${Math.round(Math.min(l.frac, 1) * 100)}%` : "Распознаётся…";
-  } else if (it && it.state === "done") {
-    const lost = it.lost || [];
-    html = `<span class="badge b-done">Готово</span>`
-      + (lost.length ? `<span class="pchip lost" title="Отмечены, но в записи их голос не нашёлся">Не найдены: ${esc(lost.join(", "))}</span>` : "")
-      + ((it.versions || []).some(v => v.tag === it.result && v.review) ? `<button class="small" data-rj="page">Правки</button>` : "")
-      + `<button class="small" data-rj="text">Текст</button><button class="small" data-rj="folder">Папка</button>`;
-    if (recFinal !== it.id) showRecFinal(it.id);
-  } else if (it && it.state === "error") {
-    html = `<span class="badge b-error">Ошибка</span> ${esc(it.error)} <button class="small" data-rj="retry">Повторить</button>`;
-  } else if (it && it.state === "paused") html = "Остановлено";
-  else if (it && it.state === "queued") html = snap.paused ? "В очереди, очередь на паузе" : "В очереди";
-  if (el._html !== html) { el.innerHTML = html; el._html = html; }
+function renderRecJob() {   // ход распознавания виден на экране «Записи»; здесь – только готовый текст
+  const it = recJob && snap ? snap.items.find(x => x.id === recJob) : null;
+  if (it && it.state === "done" && recFinal !== it.id) showRecFinal(it.id);
 }
-$("recJob").onclick = async e => {
-  const b = e.target.closest("[data-rj]"), it = b && snap.items.find(x => x.id === recJob);
-  if (!it) return;
-  if (b.dataset.rj === "retry") { await api.retry(it.id); if (!snap.busy) toast(await api.start()); refresh(); }
-  else if (b.dataset.rj === "page") openReview(it, it.result);
-  else toast(await (b.dataset.rj === "text" ? api.open_text(it.id) : api.open_folder(it.id)));
-};
 const hm = n => { n = Math.floor(n || 0); return `${n / 3600 | 0}:${String((n / 60 | 0) % 60).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; };
 function onAir(on) {   // идёт запись: красная точка и время на вкладке; открытые правки справа от неё доезжают, а не прыгают
   const b = document.querySelector('#tabs [data-tab="t-rec"]');
   if (b.classList.contains("on-air") === on) return;
   const tabs = [...document.querySelectorAll(".etab")], was = tabs.map(e => e.getBoundingClientRect().left);
-  b.classList.toggle("on-air", on); $("recT").textContent = on ? hm(0) : "";
+  b.classList.toggle("on-air", on); saysoUI.roll($("recT"), on ? hm(0) : "");
   on ? b.setAttribute("aria-label", "Диктофон, идёт запись") : b.removeAttribute("aria-label");
   saysoUI.place($("tabs"));
   tabs.forEach((e, i) => { const d = was[i] - e.getBoundingClientRect().left; if (d) saysoUI.move(e, {transform: [`translateX(${d}px)`, "none"]}, {duration: 350, easing: saysoUI.ease("spring")}); });
 }
-const meterWidth = peak => peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60)) * 100 : 0;   // -60..0 дБ
+const meter = peak => peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60)) : 0;   // -60..0 дБ -> 0..1
+const recCan = s => !rec.available[s] && !rec.missing[s];
+const recNone = () => !["mic", "sys"].some(s => rec.on[s] && recCan(s));
 function renderRec() {
-  const can = s => !rec.available[s] && !rec.missing[s];
-  document.querySelectorAll("[data-src]").forEach(b => {
-    const s = b.dataset.src;
-    b.classList.toggle("on", rec.on[s] && can(s));
-    b.disabled = !can(s);
-    b.title = can(s) ? "Включить или выключить, можно и во время записи" : rec.available[s] || rec.missing[s];
-    $("m-" + s).style.width = rec.recording && rec.on[s] ? meterWidth(rec.levels[s] || 0) + "%" : 0;
+  document.querySelectorAll(".src [data-src]").forEach(b => {
+    const s = b.dataset.src, can = recCan(s), on = !!rec.on[s] && can;
+    b.setAttribute("aria-pressed", String(on)); b.disabled = !can;
+    b.dataset.tip = (on ? "Выключить " : "Включить ") + b.getAttribute("aria-label").toLowerCase();
+    if (can) delete b.parentNode.dataset.tip; else b.parentNode.dataset.tip = rec.available[s] || rec.missing[s];   // недоступная кнопка мышь не ловит – причина у строки
+    saysoUI.swap(b, b.dataset.icons.split("|")[on ? 0 : 1]);
+    saysoUI.level($("m-" + s), rec.recording && on ? meter(rec.levels[s] || 0) : 0);
   });
-  const none = !["mic", "sys"].some(s => rec.on[s] && can(s));
-  $("srcNote").textContent = none ? (rec.recording ? "Оба источника выключены – пишется тишина" : "Включите хотя бы один источник") : "";
-  $("clock").textContent = hms(rec.recording ? Math.floor(rec.sec) : 0);
-  onAir(rec.recording); $("recT").textContent = rec.recording ? hm(rec.sec) : "";
-  const b = $("recBtn");
-  b.classList.toggle("on", rec.recording);
-  b.textContent = recBusy ? (rec.recording ? "Сохранение" : "…") : rec.recording ? "Стоп" : "Запись";
-  b.classList.toggle("long", b.textContent.length > 6);
-  b.disabled = recBusy || (none && !rec.recording);
+  const none = recNone(), on = rec.recording, b = $("recBtn"), say = $("deckSay");
+  saysoUI.roll($("clock"), hm(on ? rec.sec : recLast));
+  onAir(on); if (on) saysoUI.roll($("recT"), hm(rec.sec));
+  b.setAttribute("aria-pressed", String(on));
+  b.setAttribute("aria-label", recBusy ? (on ? "Сохраняется" : "Запускается") : on ? "Остановить" : "Запись");
+  const text = none ? (on ? "Оба источника выключены, пишется тишина" : "Включите микрофон или звук компьютера")
+    : on ? "Идёт запись" : recSaved ? "Сохранено" : "Готов к записи";
+  b.dataset.tip = on ? "Остановить" : none ? text : "Записать";   // недоступна – подсказка говорит почему
+  b.setAttribute("aria-busy", String(recBusy));
+  b.setAttribute("aria-disabled", String(none && !on));
+  if (say.textContent !== text) say.textContent = text;
 }
 async function loadRec() {
   rec = await api.rec_info(); renderRec();
@@ -200,44 +184,45 @@ async function pollRec() {
   for (const s in rec.missing) if (!was[s]) toast((s === "sys" ? "Звук компьютера" : "Микрофон") + " отключился: " + rec.missing[s]);
   renderRec();
 }
-document.querySelectorAll("[data-src]").forEach(b => b.onclick = async () => {
+document.querySelectorAll(".src [data-src]").forEach(b => b.onclick = async () => {
   const a = rec.available; rec = {...await api.rec_source(b.dataset.src, !rec.on[b.dataset.src]), available: a}; renderRec();
+  if (rec.recording && recNone()) toast("Оба источника выключены – пишется тишина");
 });
 $("recBtn").onclick = async () => {
+  if (recBusy || (recNone() && !rec.recording)) return;   // с текстом на ходу запуск ждёт загрузки модели
   recBusy = true; renderRec();
   try {
     if (!rec.recording) {
-      const r = await api.rec_start();   // с текстом на ходу ждёт загрузки модели
-      if (r.error) return toast(r.error);
+      const r = await api.rec_start();
+      if (r.error) return toast(r.error, true);
       rec = {...r, available: rec.available};
-      $("saved").innerHTML = ""; recJob = ""; renderRecJob(); clearLive(); loadPP();
+      recSaved = false; recLast = 0; recJob = ""; recFinal = ""; clearLive(); loadPP();
       if (r.live_error) liveOff(r.live_error + ". Запись идёт без текста на ходу");
       const lost = Object.values(rec.missing);
       if (lost.length) toast("Пишется без: " + lost.join("; "));
       recTimer = setInterval(pollRec, 100);
     } else {
-      clearInterval(recTimer); recTimer = null;
+      clearInterval(recTimer); recTimer = null; recLast = rec.sec;
       const r = await api.rec_stop($("recSpeakers").checked);
-      if (r.error) toast(r.error);
+      if (r.error) toast(r.error, true);
       else {
-        $("saved").innerHTML = `Сохранено в <span class="path" title="${esc(r.path)}">${esc(r.path)}</span> <button class="link" id="openSaved">Показать в папке</button>`;
-        $("openSaved").onclick = async () => toast(await api.reveal(r.path));
-        dropDrafts();
-        recJob = r.id;
-        toast(r.message);
+        dropDrafts(); recJob = r.id; recSaved = true;
+        if (!r.id) toast(`Сохранено в ${r.path}, но в очередь запись не встала`, true);   // файл не скопировался в свою папку
+        else toast(r.message);
         refresh();
         loadPP();   // следующая запись – со своими участниками
       }
       await loadRec();
     }
-  } catch (e) { toast(String(e.message || e)); }
+  } catch (e) { toast(String(e.message || e), true); }
   finally { recBusy = false; renderRec(); }
 };
 
 // ---------------------------------------------------------------- текст на ходу
-// закреплённые фразы – по времени в #liveFinals, черновики (серым, по одному на источник) – под ними
+// закреплённые фразы – по времени в #liveFinals, черновики (серым, по одному на источник) – под ними.
+// Черновик дописывается: новые слова проявляются, а закрепившись, он темнеет на месте
 let liveBusy = false;
-let liveHidden = false;   // «Текст на ходу» выключили сами: вид без текста, пока не включат или не начнут новую запись
+let liveHidden = false;   // «Текст на ходу» выключили сами: рамка без текста, пока не включат или не начнут новую запись
 async function setLive(on, quiet = false) {
   liveBusy = true; $("liveOn").disabled = true;
   let r;
@@ -253,30 +238,57 @@ async function setLive(on, quiet = false) {
   renderLiveMode();
 }
 $("liveOn").onchange = () => setLive($("liveOn").checked);
-function renderLiveMode() {
-  $("recWrap").classList.toggle("live", $("liveOn").checked || ($("liveFinals").children.length > 0 && !liveHidden));
+function renderLiveMode() {   // в рамке одно из трёх: текст, «появится, когда заговорят» или «появится после записи»
+  const text = !liveHidden && ($("liveFinals").children.length || $("liveDrafts").children.length);
+  const s = text ? "text" : $("liveOn").checked ? "wait" : "off";
+  document.querySelectorAll("#paper>*").forEach(x => x.classList.toggle("off", x.dataset.s !== s));
 }
 let voiceLabels = {};   // номер участника -> подпись (после переименования и объединения – новая)
-function lineEl(e, draft) {
+const voiceOf = e => e.voice ?? (e.src === "mic" ? 0 : null);   // цвет: у участника свой, у сказанного в микрофон – пользователя
+function setWho(d, who) {
+  const w = d.children[1]; if (w._who === who) return;
+  w._who = who; w.innerHTML = who ? `<i></i><span data-full>${esc(who)}</span>` : "";
+}
+function lineEl(e, v, draft = false) {   // строка: время, кто, текст (текст – отдельно, чтобы проявлялся)
   const d = document.createElement("div");
-  d.className = `ln ${e.src}${draft ? " draft" : ""}${e.who ? "" : " nw"}`;
-  d.dataset.start = e.start;
-  if (e.voice !== null && e.voice !== undefined) { d.dataset.voice = e.voice; d.classList.add("v" + (e.voice % 8)); }
-  d.innerHTML = `<span class="tm">${hms(e.start)}</span><span class="who">${esc(e.who)}</span><span class="tx">${esc(e.text)}</span>`;
-  return d;
+  d.className = "say" + (draft ? " draft" : "");
+  d.innerHTML = `<time></time><span class="s-who"></span><p class="s-say"></p>`;
+  setLine(d, e, v); return d;
+}
+function setLine(d, e, v) {
+  d.dataset.start = e.start; d.firstChild.textContent = hm(e.start);
+  if (e.src) d.dataset.from = e.src;
+  if (e.voice !== null && e.voice !== undefined) d.dataset.voice = e.voice;
+  const w = d.children[1];
+  if (v === null || v === undefined) w.style.removeProperty("--v"); else w.style.setProperty("--v", `var(--v${v % 8})`);
+  setWho(d, e.who || "");
+}
+function grow(p, was, text) {   // дописалось – проявляются только новые слова; переписалось – меняется сразу
+  if (!was) { p.textContent = ""; saysoUI.say(p, text); }
+  else if (text.startsWith(was)) { if (text.length > was.length) saysoUI.say(p, text.slice(was.length)); }
+  else p.textContent = text;
 }
 function liveEvent(e) {
   if (e.kind === "error") { liveOff(e.text); return; }
   if (e.kind === "voices") { setVoices(e); return; }
-  const box = $("liveText"), bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
-  if (e.kind === "final") {
-    const list = $("liveFinals"), el = lineEl(e, false);
+  const box = $("words"), bottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60, v = voiceOf(e);
+  const drafts = [...$("liveDrafts").children].filter(x => x.dataset.from === e.src), now = drafts.find(x => !x._wait);
+  if (e.kind === "final") {   // свой черновик – ждущий с ближайшим началом: следующая фраза того же источника могла начаться раньше
+    const mine = drafts.filter(x => x._wait && Math.abs(+x.dataset.start - e.start) < 2).sort((a, b) => Math.abs(+a.dataset.start - e.start) - Math.abs(+b.dataset.start - e.start))[0];
+    const list = $("liveFinals"), d = mine || lineEl(e, v), was = mine ? mine._text : "";
+    if (mine) { clearTimeout(mine._wait); setLine(d, e, v); }
+    d.classList.remove("draft");
     const after = [...list.children].find(x => +x.dataset.start > e.start);   // микрофон закрепляется чуть позже
-    list.insertBefore(el, after || null);
+    list.insertBefore(d, after || null);
+    grow(d.lastChild, was, e.text);
   } else if (e.kind === "partial") {
-    const old = $("liveDrafts").querySelector(`.${e.src}`);
-    if (old) old.remove();
-    if (e.text) $("liveDrafts").appendChild(lineEl(e, true));
+    if (!e.text) {   // пустой черновик приходит перед закреплённой фразой: черновик ждёт её, чтобы потемнеть на месте
+      if (now) now._wait = setTimeout(() => { if (now.classList.contains("draft")) { now.remove(); renderLiveMode(); } }, 6000);   // эхо не закрепится
+    } else {
+      const d = now || $("liveDrafts").appendChild(lineEl(e, v, true));
+      if (now) setLine(d, e, v);
+      grow(d.lastChild, d._text || "", e.text); d._text = e.text;
+    }
   }
   renderLiveMode();
   if (bottom) box.scrollTop = box.scrollHeight;   // прокрутка – только если не листали вверх
@@ -286,43 +298,45 @@ function liveOff(why) {   // текст на ходу выключился са�
   $("liveNote").textContent = why; dropDrafts(); renderLiveMode();
 }
 function clearLive() { liveHidden = false; $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
+function dropDrafts() { $("liveDrafts").innerHTML = ""; }
 
-// ---------------------------------------------------------------- участники записи (панель над текстом)
+// ---------------------------------------------------------------- участники записи (боковая колонка)
 // появляются сами (по голосу: из «Людей» с именем, иначе «Спикер N»), их можно добавить заранее,
 // переименовать (двойной щелчок), объединить (перетащить на другого), убрать, пока не говорили
 let ppRows = [], ppOn = true, ppDrag = null;
 async function loadPP() { applyPP(await api.live_people()); }
 function applyPP(r) {
   if (!r) return;
-  if (r.error) toast(r.error);
+  if (r.error) toast(r.error, true);
   ppRows = r.rows || []; ppOn = r.voices !== false;
   if (r.labels) setVoices(r);
   renderPP();
 }
+const PP_TIP = "Двойной щелчок – переименовать, перетащить на другого – объединить";
 function renderPP() {
-  const box = $("pp");
-  box.hidden = !ppOn;
+  const box = $("ppList");
+  $("pp").hidden = !ppOn;
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // правят имя
   $("ppPeople").innerHTML = (voices || []).map(p => `<option value="${esc(p.name)}">`).join("");
-  box.innerHTML = ppRows.map(r => `<span class="chip v${r.id % 8}${r.named ? "" : " unnamed"}${r.fixed ? " fixed" : ""}" data-id="${r.id}"
-      ${r.fixed ? "" : 'draggable="true"'} title="${r.fixed ? "Сказанное в микрофон" : "Двойной щелчок – переименовать, перетащить на другого – объединить"}">
-      <i class="dot"></i><span class="nm">${r.me ? "Я · " : ""}${esc(r.label)}</span>${!r.fixed && !r.phrases ? '<button class="x" title="Убрать">✕</button>' : ""}</span>`).join("")
-    + `<input class="add" id="ppAdd" list="ppPeople" placeholder="+ участник" maxlength="200" spellcheck="false">`;
+  box.innerHTML = ppRows.map(r => `<span class="s-person${r.named ? "" : " unnamed"}${r.fixed ? " fixed" : ""}" style="--v:var(--v${r.id % 8})" data-id="${r.id}"`
+      + `${r.fixed ? "" : ` draggable="true" data-tip="${PP_TIP}"`}><i></i><span${r.fixed ? " data-full" : ""}>${esc(r.label)}</span>`
+      + `${r.me ? '<span class="s-help">вы</span>' : ""}${!r.fixed && !r.phrases ? `<button data-tip="Убрать" aria-label="Убрать ${esc(r.label)}">${I("x")}</button>` : ""}</span>`).join("");
 }
-$("pp").addEventListener("keydown", async e => {
-  if (e.target.id === "ppAdd" && e.key === "Enter" && e.target.value.trim()) {
-    const name = e.target.value; e.target.value = ""; e.target.blur(); applyPP(await api.live_add(name));
-  }
-});
-$("pp").addEventListener("click", async e => {
-  const x = e.target.closest(".x"), chip = e.target.closest(".chip");
+$("ppAdd").onkeydown = async e => {
+  const name = e.target.value.trim();
+  if (e.key === "Enter" && name) { e.target.value = ""; applyPP(await api.live_add(name)); }
+};
+const ppChip = e => e.target.closest("#ppList .s-person");
+$("ppList").addEventListener("click", async e => {
+  const x = e.target.closest("button"), chip = ppChip(e);
   if (x && chip) applyPP(await api.live_remove(+chip.dataset.id));
 });
-$("pp").addEventListener("dblclick", e => {
-  const chip = e.target.closest(".chip");
-  if (!chip || chip.classList.contains("fixed")) return;
-  const r = ppRows.find(r => r.id === +chip.dataset.id), nm = chip.querySelector(".nm");
-  nm.innerHTML = `<input list="ppPeople" maxlength="200" spellcheck="false">`;
+$("ppList").addEventListener("dblclick", e => {
+  const chip = ppChip(e);
+  if (!chip || chip.classList.contains("fixed") || e.target.closest("button")) return;
+  const r = ppRows.find(r => r.id === +chip.dataset.id), nm = chip.querySelector("span:not(.s-help)");
+  chip.draggable = false; delete chip.dataset.tip;
+  nm.innerHTML = `<input list="ppPeople" maxlength="200" spellcheck="false" aria-label="Имя участника">`;
   const inp = nm.querySelector("input");
   inp.value = r && r.named ? r.label : ""; inp.focus(); inp.select();
   let done = false;
@@ -332,39 +346,42 @@ $("pp").addEventListener("dblclick", e => {
     inp.blur();
     if (ok && v && (!r || v !== r.label)) applyPP(await api.live_rename(+chip.dataset.id, v)); else renderPP();
   };
-  inp.onkeydown = e => { if (e.key === "Enter") finish(true); if (e.key === "Escape") finish(false); };
+  inp.onkeydown = e => { if (e.key === "Enter") finish(true); if (e.key === "Escape") { e.stopPropagation(); finish(false); } };
   inp.onblur = () => finish(true);
 });
-$("pp").addEventListener("dragstart", e => {
-  const chip = e.target.closest(".chip");
+$("ppList").addEventListener("dragstart", e => {
+  const chip = ppChip(e);
   if (!chip || chip.classList.contains("fixed")) return;
   ppDrag = +chip.dataset.id; e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", "");
 });
-$("pp").addEventListener("dragover", e => {
-  const chip = e.target.closest(".chip");
+$("ppList").addEventListener("dragover", e => {
+  const chip = ppChip(e);
   if (ppDrag === null || !chip || +chip.dataset.id === ppDrag) return;
   e.preventDefault();
-  document.querySelectorAll("#pp .chip.over").forEach(c => c !== chip && c.classList.remove("over"));
+  document.querySelectorAll("#ppList .over").forEach(c => c !== chip && c.classList.remove("over"));
   chip.classList.add("over");
 });
-$("pp").addEventListener("dragleave", e => { const chip = e.target.closest(".chip"); if (chip && !chip.contains(e.relatedTarget)) chip.classList.remove("over"); });
-$("pp").addEventListener("drop", async e => {
-  const chip = e.target.closest(".chip"), src = ppDrag;
+$("ppList").addEventListener("dragleave", e => { const chip = ppChip(e); if (chip && !chip.contains(e.relatedTarget)) chip.classList.remove("over"); });
+$("ppList").addEventListener("drop", async e => {
+  const chip = ppChip(e), src = ppDrag;
   ppDrag = null;
-  if (!chip || src === null || +chip.dataset.id === src) return;
-  e.preventDefault();
-  applyPP(await api.live_merge(src, +chip.dataset.id));
+  if (src === null) return;
+  e.preventDefault(); e.stopPropagation();   // дальше – обработчик программы на document: он принял бы участника за файл
+  if (chip && +chip.dataset.id !== src) applyPP(await api.live_merge(src, +chip.dataset.id));
 });
-$("pp").addEventListener("dragend", () => { ppDrag = null; document.querySelectorAll("#pp .chip.over").forEach(c => c.classList.remove("over")); });
+addEventListener("drop", e => {   // участника отпустили мимо других участников: ничего не делать
+  if (ppDrag === null || [...e.dataTransfer.types].includes("Files") || e.target.closest && e.target.closest("#ppList")) return;
+  e.preventDefault(); e.stopImmediatePropagation(); ppDrag = null;
+}, true);
+addEventListener("dragend", () => { ppDrag = null; document.querySelectorAll("#ppList .over").forEach(c => c.classList.remove("over")); }, true);   // плашку могли перерисовать на лету
 function setVoices(e) {
   if (e.rows && e.kind === "voices") { ppRows = e.rows; renderPP(); }
   voiceLabels = e.labels || {};
-  document.querySelectorAll("#liveFinals .ln[data-voice]").forEach(d => {
-    const w = d.querySelector(".who"), t = voiceLabels[d.dataset.voice];
-    if (t !== undefined && w.textContent !== t) w.textContent = t;
+  document.querySelectorAll("#liveFinals .say[data-voice]").forEach(d => {
+    const t = voiceLabels[d.dataset.voice];
+    if (t !== undefined) setWho(d, t);
   });
 }
-function dropDrafts() { $("liveDrafts").innerHTML = ""; }
 
 // ---------------------------------------------------------------- «Я»: имя пользователя
 let meFirst = false, meDone = false;

@@ -535,10 +535,6 @@ class Api:
         """Секунды распознанных записей по дням (счётчик в углу окна)."""
         return totals.by_day()
 
-    def open_text(self, id: str) -> str:
-        p = self._result(id, SPEAKERS) or self._result(id, TEXT)
-        return _open(p) if p else "Текста нет"
-
     def open_folder(self, id: str, tag: str = "") -> str:
         """Показать запись в Проводнике; tag – расшифровку этой модели."""
         p = Path(self._item(id).path)

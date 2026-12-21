@@ -34,24 +34,21 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
       <div class="foot" id="foot" data-dock hidden></div>
     </section>
 
-    <!-- ================= Диктофон (прежний, макет – следующим шагом) ================= -->
-    <section class="pane old" id="t-rec" aria-label="Диктофон" hidden>
-      <div class="rec-wrap" id="recWrap">
-    <div class="rec-top">
-      <div class="clock" id="clock">00:00:00</div>
-      <div class="mixer">
-        <div class="src"><button class="on" data-src="mic" title="Включить или выключить, можно и во время записи">🎤 Микрофон</button><div class="meter"><i id="m-mic"></i></div></div>
-        <div class="src"><button class="on" data-src="sys" title="Включить или выключить, можно и во время записи">🔊 Звук компьютера</button><div class="meter"><i id="m-sys"></i></div></div>
+    <!-- ================= Диктофон: одна раскладка. Высота полосы записи и рамки текста ни от чего не зависит ================= -->
+    <section class="pane dict" id="t-rec" aria-label="Диктофон" hidden>
+      <div class="deck">
+        <button class="s-rec" id="recBtn" aria-pressed="false" aria-label="Запись" data-tip="Записать"><i></i></button>
+        <div><div class="s-clock" id="clock"></div><div class="deck-say" id="deckSay" role="status">Готов к записи</div></div>
+        <div class="srcs">
+          <div class="src"><button class="s-btn icon" data-src="mic" data-icons="mic|mic-off" aria-pressed="true" aria-label="Микрофон" data-tip="Выключить микрофон"><i data-ic="mic"></i></button><span>Микрофон</span><span class="s-level" id="m-mic"></span></div>
+          <div class="src"><button class="s-btn icon" data-src="sys" data-icons="volume-2|volume-x" aria-pressed="true" aria-label="Звук компьютера" data-tip="Выключить звук компьютера"><i data-ic="volume-2"></i></button><span>Звук компьютера</span><span class="s-level" id="m-sys"></span></div>
+        </div>
       </div>
-      <div class="opt-note warn" id="srcNote"></div>
-      <button class="rec-btn" id="recBtn">Запись</button>
-      <div class="saved" id="saved"></div>
-      <div class="saved" id="recJob"></div>
-    </div>
-    <div class="pp" id="pp" hidden></div>
-    <datalist id="ppPeople"></datalist>
-    <div class="live-text" id="liveText"><div id="liveFinals"></div><div id="liveDrafts"></div></div>
-  </div>
+      <div class="paper" id="paper">
+        <div class="s-empty" data-s="off"><i data-ic="file-text"></i><b>Текст появится после записи</b><p>Запись сама встанет в очередь.</p></div>
+        <div class="s-empty off" data-s="wait"><i data-ic="captions"></i><b>Текст появится, когда заговорят</b><p>После записи его заменит готовая расшифровка.</p></div>
+        <div class="words s-scroll off" data-s="text" id="words" tabindex="0" aria-label="Текст на ходу"><div id="liveFinals"></div><div id="liveDrafts"></div></div>
+      </div>
     </section>
 
     <!-- ================= Правки: прежний редактор (вкладка появляется по «Открыть») ================= -->
@@ -85,6 +82,13 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
     <div class="side-in s-scroll" data-for="t-rec" role="group" aria-label="Запись" hidden>
       <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="liveOn" aria-label="Текст на ходу"><div class="under"><span class="s-help">Показывает слова во время записи.</span><div class="s-help side-note" id="liveNote"></div><div class="need" data-need="live" hidden></div></div></div>
       <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="recSpeakers" aria-label="Спикеры"><div class="under"><span class="s-help">Делит готовый текст по говорящим.</span><div class="need" data-need="rec" hidden></div></div></div>
+      <div class="pp" id="pp">
+        <hr>
+        <h2>Участники</h2>
+        <div class="s-input" style="flex:none"><i data-ic="user-plus"></i><input id="ppAdd" list="ppPeople" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
+        <div class="chips" id="ppList"></div>
+        <datalist id="ppPeople"></datalist>
+      </div>
     </div>
     <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false"><i data-ic="settings"></i>Настройки</button><button class="s-btn ghost total" id="total" popovertarget="sum" data-tip="Распознано за всё время" aria-label="Распознано за всё время" aria-expanded="false"><i data-ic="audio-lines"></i><span id="totalNow"></span></button></div>
   </aside>
