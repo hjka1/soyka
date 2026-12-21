@@ -1,4 +1,4 @@
-/* Прежние экраны окна – диктофон, правки, настройки – в цветах sayso-ui, пока их не перенесли по макету.
+/* Прежние экраны окна – диктофон и правки – в цветах sayso-ui, пока их не перенесли по макету.
    Всё внутри .old: новых экранов эти правила не касаются. Перенесли экран – его часть отсюда убирается. */
 .old{--panel:var(--surface1);--panel2:var(--popover);--line:var(--border-visible);--fg:var(--text1);--mute:var(--text3);--acc:var(--accent);
   --ok:var(--success);--warn:var(--warning);--bad:var(--error);--field:var(--background);
@@ -104,29 +104,9 @@ label{cursor:pointer}
 .rec-wrap.live #recJob:empty{display:none}
 .saved .path{display:inline-block;max-width:560px;vertical-align:middle}
 
-/* настройки */
-.settings{flex:1;overflow:auto;padding:16px 24px}
-.settings section{max-width:760px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:14px}
-.settings h2{font-size:15px;margin:0 0 10px;font-weight:600}
-.srow{display:grid;grid-template-columns:200px 1fr auto;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
-.srow:last-child{border-bottom:none}
-.srow>.rerr{grid-column:1/-1;margin-top:0}
-.pname{display:flex;align-items:center;gap:4px;min-width:0}
-.pname .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.pname .ren{opacity:0;background:none;border:none;color:var(--mute);padding:0 3px;font-size:13px}
-.srow:hover .pname .ren{opacity:1}
-.pname .ren:hover{color:var(--acc)}
-.pname input{flex:1;min-width:0;padding:1px 6px}
-.rerr.ask{color:var(--fg)}
-.mrow{grid-template-columns:200px 1fr 70px 170px}
-.mrow .size{text-align:right;font-variant-numeric:tabular-nums}
-.mrow .mbtn{display:flex;gap:6px;justify-content:flex-end}
-.group-head{font-size:13px;font-weight:600;color:var(--mute);margin:14px 0 2px}
-.group-head.next{border-top:2px solid var(--line);padding-top:14px;margin-top:10px}
 .path{font-family:Consolas,monospace;font-size:13px;background:var(--field);border:1px solid var(--line);border-radius:5px;padding:5px 8px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ok{color:var(--ok)}
 
-.me-tag{font-size:11px;color:var(--acc);border:1px solid var(--acc);border-radius:8px;padding:0 6px;margin-left:6px}
 .loading{color:var(--mute);font-size:12px}
 .rv-col{flex:1;display:flex;flex-direction:column;min-width:0}
 .rv-bar{display:flex;align-items:center;gap:8px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}

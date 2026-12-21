@@ -306,9 +306,18 @@ class Api:
     def settings(self) -> dict:
         try:
             return {"models_dir": str(places.models()), "recordings_dir": str(places.recordings()),
-                    "default_model": self._default_key()}
+                    "default_model": self._default_key(), **places.look()}
         except SaysoError as e:
             return {"error": str(e)}
+
+    def set_look(self, changes: dict) -> dict:
+        """Тема, шрифт, «Меньше движения» – в настройки: при следующем запуске окно сразу такое."""
+        bad = [k for k, v in changes.items() if k not in places.LOOK or v not in places.LOOK[k]
+               or type(v) is not type(places.LOOK[k][0])]
+        if bad:
+            return {"error": f"Неизвестная настройка вида: {bad[0]}"}
+        places.save_settings(**changes)
+        return places.look()
 
     # ---------------------------------------------------------------- модель по умолчанию
     def _default_key(self) -> str:
@@ -791,8 +800,10 @@ def _open(p: Path) -> str:
         return f"Не открылось: {e}"
 
 
-def _background() -> str:
-    """Цвет окна, пока страница не показалась: как у её темы, а тема – как в Windows (ui/app.html), чтобы не мигало."""
+def _background(theme: str) -> str:
+    """Цвет окна, пока страница не показалась: как у её темы (ui/app.html), чтобы не мигало; auto – как в Windows."""
+    if theme != "auto":
+        return "#101316" if theme == "dark" else "#ffffff"
     try:
         import winreg
 
@@ -811,8 +822,10 @@ def main() -> int:
     status.listen(api._on_status)  # скачивание и загрузка моделей – в окно
     ui = places.resource("ui")
     ver = max(int(f.stat().st_mtime) for f in [*ui.glob("*.css"), *ui.glob("*.js"), ui / "app.html"])  # иначе WebView2 – прежние из кэша
-    window = webview.create_window("Sayso", url=f"{ui / 'app.html'}?v={ver}", js_api=api,
-                                   width=1320, height=820, min_size=(1040, 620), background_color=_background())
+    look = places.look()  # вид – в адресе: страница ставит его до первого показа, мост к Python ещё не готов
+    query = f"v={ver}&theme={look['theme']}&font={look['font']}&calm={int(look['calm'])}"
+    window = webview.create_window("Sayso", url=f"{ui / 'app.html'}?{query}", js_api=api,
+                                   width=1320, height=820, min_size=(1040, 620), background_color=_background(look["theme"]))
     api._bind(window)
     try:
         webview.start(private_mode=False)

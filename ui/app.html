@@ -3,9 +3,13 @@
 <head>
 <meta charset="utf-8">
 <title>Sayso</title>
-<script>document.documentElement.dataset.theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";   // до первого показа: окно не мигает чужой темой
+<script>{   // вид до первого показа: окно не мигает чужой темой; theme, font и calm – из настроек, в адресе от app.py
+  const q = new URLSearchParams(location.search), r = document.documentElement, theme = q.get("theme") || "auto";
+  r.dataset.look = theme; r.dataset.theme = theme === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
+  r.dataset.font = q.get("font") === "segoe" ? "segoe" : "inter"; r.dataset.calm = q.get("calm") === "1" ? "1" : "";
+}
 // ?v=… от app.py: после обновления программы окно берёт новые файлы, а не из кэша
-const FILES = {css: ["sayso-ui.css", "app.css", "old.css"], js: ["sayso-ui.js", "icons.js", "review.js", "app.js", "side.js", "player.js", "queue.js"]};
+const FILES = {css: ["sayso-ui.css", "app.css", "old.css"], js: ["sayso-ui.js", "icons.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
 document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.search}">`).join(""));</script>
 </head>
 <body class="s-app">
@@ -99,66 +103,61 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
 
 <!-- ================= Настройки (прежние, макет – следующим шагом) ================= -->
 <dialog class="s-dialog s-app set" id="set" aria-labelledby="setT">
-  <div class="set-top"><h1 id="setT">Настройки</h1><button class="s-btn ghost icon" id="closeSet" data-tip="Закрыть, Esc" aria-label="Закрыть"><i data-ic="x"></i></button></div>
-  <div class="old s-scroll" id="setIn" style="flex:1;min-height:0;overflow:auto">
-  <div class="settings">
-    <section>
-      <h2>Папки</h2>
-      <div class="srow"><div>Папка моделей</div><div class="path" id="mdir"></div>
-        <div><button class="small" id="chModels">Изменить…</button> <button class="small" id="openModels">Открыть</button></div></div>
-      <div class="srow"><div>Папка записей диктофона</div><div class="path" id="rdir"></div>
-        <div><button class="small" id="chRec">Изменить…</button> <button class="small" id="openRec">Открыть</button></div></div>
-    </section>
+  <nav class="nav" aria-label="Разделы настроек">
+    <h1 id="setT">Настройки</h1>
+    <div class="nav-in s-scroll" id="navList" role="tablist" aria-orientation="vertical"><i class="nav-mark"></i>
+      <div class="nav-lab">Распознавание</div>
+      <button role="tab" data-go="models"><i data-ic="box"></i>Модели</button>
+      <button role="tab" data-go="people"><i data-ic="users"></i>Люди</button>
+      <button role="tab" data-go="more"><i data-ic="sliders-horizontal"></i>Дополнительно</button>
+      <div class="nav-lab">Программа</div>
+      <button role="tab" data-go="look"><i data-ic="palette"></i>Внешний вид и язык</button>
+      <button role="tab" data-go="dirs"><i data-ic="folder-open"></i>Папки</button>
+    </div>
+  </nav>
+  <div class="sheet"><button class="s-btn ghost icon" id="closeSet" data-tip="Закрыть, Esc" aria-label="Закрыть"><i data-ic="x"></i></button>
 
-    <section>
-      <h2>Модели</h2>
-      <h3 class="group-head">Модели распознавания речи <span class="hint" tabindex="0" data-help="tip-asr" aria-label="Справка">?</span></h3>
-      <div class="tip-src" id="tip-asr" hidden>
-        <p><b>GigaAM</b> – для русского и английского. Быстрые и точные, подходят почти всегда; RNN-T и CTC почти одинаковы.</p>
-        <p><b>GigaAM Multilingual</b> – ещё языки СНГ и Европы (казахский, узбекский, немецкий, французский и другие), вдвое медленнее.</p>
-        <p><b>Whisper</b> – любые языки, лучше пишет английские названия и аббревиатуры, но в разы медленнее. Чем больше модель, тем она точнее и медленнее; большим лучше видеокарта NVIDIA.</p>
-        <p id="ovHelp" hidden><b>OpenVINO</b> и его кэш нужны только GigaAM на встроенной видеокарте Intel: вдвое быстрее процессора, но на части драйверов ошибок в тексте больше. Whisper и текст на ходу его не используют; без него GigaAM работает на процессоре.</p>
-        <p id="cudaHelp" hidden><b>NVIDIA cuBLAS</b> нужна только Whisper на видеокарте NVIDIA: на ней он работает намного быстрее, чем на процессоре. GigaAM на видеокартах NVIDIA пока не работает.</p>
-      </div>
-      <div class="srow"><div>Модель по умолчанию</div><div><select id="defModel"><option>…</option></select></div><div id="defNote"></div></div>
-      <div id="models-asr"></div>
-      <h3 class="group-head next">Модели разметки голоса <span class="hint" tabindex="0" data-help="tip-roles-models" aria-label="Справка">?</span></h3>
-      <div class="tip-src" id="tip-roles-models" hidden><p>Нужны, если включены «Спикеры»: делят запись по голосам и узнают сохранённых людей.</p></div>
-      <div id="models-roles"></div>
-    </section>
+    <section class="part" data-part="look" role="tabpanel" hidden><header><h2>Внешний вид и язык</h2><p>Тема, шрифт и язык программы.</p></header><div class="part-in s-scroll">
+      <div class="card"><ul>
+        <li><div class="it solo"><i data-ic="palette"></i><div><b>Тема</b></div></div>
+          <fieldset class="looks" id="looks" aria-label="Тема">
+            <label class="look"><input type="radio" name="look" value="light"><span class="mini" aria-hidden="true"><i data-theme="light"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span><i data-ic="sun"></i>Светлая</span></label>
+            <label class="look"><input type="radio" name="look" value="dark"><span class="mini" aria-hidden="true"><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span><i data-ic="moon"></i>Тёмная</span></label>
+            <label class="look"><input type="radio" name="look" value="auto"><span class="mini" aria-hidden="true"><i data-theme="light"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span><i data-ic="monitor"></i>Как в Windows</span></label>
+          </fieldset></li>
+        <li><div class="it"><i data-ic="type"></i><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="inter" style="font-family:Inter">Inter</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
+        <li><div class="it"><i data-ic="hand"></i><div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
+      </ul></div>
+      <div class="card"><ul>
+        <li><div class="it"><i data-ic="languages"></i><div><b>Язык программы</b><div class="s-help">Меню, кнопки и подсказки.</div></div><div class="ctl"><button class="s-select" data-single tabindex="-1" aria-label="Язык программы"><span>Русский</span></button></div></div></li>
+      </ul></div>
+    </div></section>
 
-    <section>
-      <h2>Люди</h2>
-      <div id="voices"></div>
-    </section>
+    <section class="part" data-part="dirs" role="tabpanel" hidden><header><h2>Папки</h2><p>Где хранятся записи и модели.</p></header><div class="part-in s-scroll">
+      <div class="card"><ul>
+        <li><div class="it"><i data-ic="mic"></i><div><b>Записи диктофона</b><div class="s-help path" id="rdir"></div></div><div class="ctl"><button class="s-btn sm" id="chRec">Изменить…</button><button class="s-btn ghost icon sm" id="openRec" data-tip="Открыть папку" aria-label="Открыть папку записей"><i data-ic="folder-open"></i></button></div></div></li>
+        <li><div class="it"><i data-ic="hard-drive"></i><div><b>Модели</b><div class="s-help path" id="mdir"></div></div><div class="ctl"><button class="s-btn sm" id="chModels">Изменить…</button><button class="s-btn ghost icon sm" id="openModels" data-tip="Открыть папку" aria-label="Открыть папку моделей"><i data-ic="folder-open"></i></button></div></div></li>
+      </ul></div>
+    </div></section>
 
-    <section>
-      <h2>Дополнительно</h2>
-      <div class="srow"><div>Потоков процессора <span class="hint" tabindex="0" data-help="tip-threads" aria-label="Справка">?</span></div><div><select id="threads"><option value="0">Авто</option></select> <span class="mute small warn-text" id="threadsNote"></span></div><div></div></div>
-      <div class="srow"><div>Порог голосов <span class="hint" tabindex="0" data-help="tip-threshold" aria-label="Справка">?</span></div><div><input type="number" id="threshold" step="0.05" min="0.5" max="0.99" style="width:80px"></div><div></div></div>
-      <div class="srow"><div>Сходство с голосом <span class="hint" tabindex="0" data-help="tip-voicesim" aria-label="Справка">?</span></div><div><input type="number" id="voiceSim" step="0.05" min="0.3" max="0.95" style="width:80px"></div><div></div></div>
-      <div class="tip-src" id="tip-threads" hidden>
-        <p>Сколько потоков процессора занимает распознавание.</p>
-        <p><b>Авто</b> – по числу потоков производительных ядер, и программа занимает только их. Это самый быстрый вариант.</p>
-        <p>Если выбрать больше, задействуются энергоэффективные ядра, и распознавание может значительно замедлиться.</p>
-      </div>
-      <div class="tip-src" id="tip-threads-plain" hidden>
-        <p>Сколько потоков процессора занимает распознавание.</p>
-        <p><b>Авто</b> – по одному потоку на ядро. Это самый быстрый вариант.</p>
-        <p>Если выбрать больше, задействуются вторые потоки ядер, и распознавание от этого почти не ускоряется.</p>
-      </div>
-      <div class="tip-src" id="tip-threshold" hidden>
-        <p>Насколько охотно разметка делит голоса на разных людей, когда у записи число участников «Авто».</p>
-        <p>Выше – похожие голоса сливаются в одного. Ниже – один человек может разделиться на двоих.</p>
-        <p>Рекомендованное значение – <b>0,9</b>.</p>
-      </div>
-      <div class="tip-src" id="tip-voicesim" hidden>
-        <p>С какого сходства с сохранённым голосом из «Людей» подписывать человека именем.</p>
-        <p>Выше – сохранённые голоса распознаются реже. Ниже – сохранённые голоса распознаются чаще, но выше риск подписать чужим именем.</p>
-        <p>Рекомендованное значение – <b>0,6</b>.</p>
-      </div>
-    </section>
-  </div>
+    <section class="part" data-part="models" role="tabpanel" hidden><header><h2>Модели</h2><p>Скачанные модели работают без интернета.</p></header><div class="part-in s-scroll" id="models">
+      <div class="card"><ul><li><div class="it bare"><div><b>Модель по умолчанию</b><div class="s-help" id="defNote">Подставляется при запуске программы.</div></div><div class="ctl"><button class="s-select" id="defModel" aria-label="Модель по умолчанию" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li></ul></div>
+      <div id="modList"></div>
+    </div></section>
+
+    <section class="part" data-part="people" role="tabpanel" hidden><header><h2>Люди</h2><p>Голоса, которые программа узнаёт в записях.</p></header><div class="part-in s-scroll">
+      <div class="card"><ul id="voices"></ul></div>
+    </div></section>
+
+    <section class="part" data-part="more" role="tabpanel" hidden><header><h2>Дополнительно</h2><p>Скорость и различение голосов.</p></header><div class="part-in s-scroll">
+      <div class="card"><h3>Скорость</h3><ul>
+        <li><div class="it"><i data-ic="cpu"></i><div><b>Потоков процессора</b><div class="s-help" id="threadsSay">Обычно быстрее всего «Авто».</div></div><div class="ctl"><button class="s-select" id="threads" aria-label="Потоков процессора" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li>
+      </ul></div>
+      <div class="card"><h3>Голоса</h3><ul>
+        <li><div class="it"><i data-ic="users"></i><div><b>Порог голосов</b><div class="s-help">Увеличьте, если один человек записан как двое. Обычно 0,9.</div></div><div class="ctl"><input type="range" class="s-range" id="threshold" aria-label="Порог голосов" min="0.5" max="0.99" step="0.01" value="0.9"><output for="threshold"></output></div></div></li>
+        <li><div class="it"><i data-ic="audio-lines"></i><div><b>Сходство с голосом</b><div class="s-help">Увеличьте, если программа путает людей. Обычно 0,6.</div></div><div class="ctl"><input type="range" class="s-range" id="voiceSim" aria-label="Сходство с голосом" min="0.3" max="0.95" step="0.01" value="0.6"><output for="voiceSim"></output></div></div></li>
+      </ul></div>
+    </div></section>
   </div>
 </dialog>
 

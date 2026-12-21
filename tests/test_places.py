@@ -136,3 +136,23 @@ def test_default_model_setting(home):
     assert places.default_model() == "whisper-medium"
     places.save_settings(default_model=None)
     assert places.default_model() == ""
+
+
+def test_saving_from_several_threads_keeps_every_setting():
+    import threading
+
+    places.save_settings(models_dir="D:/m", me="Анна")
+    go = threading.Barrier(8)
+
+    def save(k):
+        go.wait()
+        for _ in range(20):
+            places.save_settings(theme=("light", "dark")[k % 2], font="segoe")
+    ts = [threading.Thread(target=save, args=(k,)) for k in range(8)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    s = places.settings()
+    assert s["models_dir"] == "D:/m" and s["me"] == "Анна" and s["font"] == "segoe"
+    assert not (places.HOME / "settings.json.tmp").exists()

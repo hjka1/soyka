@@ -10,6 +10,7 @@
   путь без диска считается от папки данных.
 - Записи диктофона – в «Документы\\Записи sayso», папку тоже можно сменить: {"recordings_dir": ...}.
 - Имя пользователя («Я») – {"me": "Имя"}: им подписывается микрофон; "" – спросили, но пропустил.
+- Вид окна – {"theme": "auto"|"light"|"dark", "font": "inter"|"segoe", "calm": true – меньше движения}.
 """
 from __future__ import annotations
 
@@ -17,6 +18,7 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from errors import SaysoError
@@ -57,15 +59,22 @@ def settings() -> dict:
 
 def save_settings(**changes) -> None:
     """Изменить настройки; None убирает ключ (вернуть значение по умолчанию). Испорченный файл
-    настроек при этом заменяется: окно должно уметь вернуть всё как было."""
-    try:
-        old = settings()
-    except SaysoError:
-        old = {}
-    data = {**old, **changes}
-    data = {k: v for k, v in data.items() if v is not None}
-    HOME.mkdir(parents=True, exist_ok=True)
-    (HOME / SETTINGS).write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    настроек при этом заменяется: окно должно уметь вернуть всё как было. Окно сохраняет из разных
+    потоков: по одному, и файл подменяется целиком – чтение посреди записи не примет его за испорченный."""
+    with _saving:
+        try:
+            old = settings()
+        except SaysoError:
+            old = {}
+        data = {**old, **changes}
+        data = {k: v for k, v in data.items() if v is not None}
+        HOME.mkdir(parents=True, exist_ok=True)
+        tmp = HOME / (SETTINGS + ".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        os.replace(tmp, HOME / SETTINGS)
+
+
+_saving = threading.Lock()
 
 
 def _folder(key: str, default: str | Path) -> Path:
@@ -77,6 +86,19 @@ def _folder(key: str, default: str | Path) -> Path:
 def default_model() -> str:
     """Метка модели по умолчанию (окно и transcribe.bat без --asr); пусто – встроенная (asr.DEFAULT)."""
     return settings().get("default_model") or ""
+
+
+LOOK = {"theme": ("auto", "light", "dark"), "font": ("inter", "segoe"), "calm": (False, True)}  # первое – по умолчанию
+
+
+def look() -> dict:
+    """Вид окна: тема, шрифт, меньше движения. Непонятное значение или испорченный файл – по умолчанию:
+    из-за вида окно не должно не открыться."""
+    try:
+        s = settings()
+    except SaysoError:
+        s = {}
+    return {k: s[k] if s.get(k) in v and type(s.get(k)) is type(v[0]) else v[0] for k, v in LOOK.items()}
 
 
 def me() -> str | None:

@@ -14,16 +14,15 @@ function choice(id, opts, value, {off = "", none = "…", pick} = {}) {   // opt
   b.onclick = () => { if (!one) saysoUI.pop(b, opts, {role: "listbox", value: text, pick: (t, o) => { if (o.id !== value) pick(o.id); }}); };
   tip(b.closest(".s-field"), off);
 }
-const tip = (e, text) => { if (text) e.dataset.tip = text; else delete e.dataset.tip; };   // недоступная кнопка подсказку не покажет – её показывает поле
+const tip = (e, text) => { if (!e) return; if (text) e.dataset.tip = text; else delete e.dataset.tip; };   // недоступная кнопка подсказку не покажет – её показывает поле
 const curModel = () => info.models.find(m => m.key === snap.model_key) || info.models[0];
 
 function drawOptions() {
   const o = snap.options, off = snap.busy ? "Меняется, когда очередь стоит" : "";
   $("qRoles").checked = o.speakers; $("qRoles").disabled = snap.busy; tip($("qRoles").closest(".opt"), off);
   if (info) {
-    const m = curModel(), whisper = x => x.asr === "whisper", at = info.models.findIndex(whisper);
-    const models = info.models.map(x => { const r = modelRows.find(r => r.key === x.key); return {id: x.key, text: x.title, ...(r && !r.downloaded ? {note: sizeText(r.mb), noteIcon: "download"} : {})}; });
-    if (at > 0) models.splice(at, 0, "-");
+    const m = curModel();
+    const models = modelChoices();
     // устройство и язык под модель подбирает catalog.fit_options – то же правило, что у модели по умолчанию
     choice("qModel", models, m.key, {off, pick: async key => { toast(await api.choose_model(key)); refresh(); }});
     // недоступных в списке нет; выбранное раньше и пропавшее (вынули видеокарту) остаётся, чтобы было видно, что выбрано

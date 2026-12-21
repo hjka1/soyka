@@ -16,7 +16,7 @@ a = Analysis(
     pathex=[SPECPATH],
     hiddenimports=MODELS + OPENVINO,
     datas=[("ui/app.html", "ui"), ("ui/sayso-ui.css", "ui"), ("ui/app.css", "ui"), ("ui/old.css", "ui"),
-           ("ui/sayso-ui.js", "ui"), ("ui/icons.js", "ui"), ("ui/app.js", "ui"), ("ui/side.js", "ui"), ("ui/queue.js", "ui"),
+           ("ui/sayso-ui.js", "ui"), ("ui/icons.js", "ui"), ("ui/app.js", "ui"), ("ui/side.js", "ui"), ("ui/queue.js", "ui"), ("ui/settings.js", "ui"),
            ("ui/player.js", "ui"), ("ui/review.js", "ui"), ("ui/fonts", "ui/fonts"), ("ui/licenses", "ui/licenses"), ("LICENSE", "."),
            *collect_data_files("faster_whisper"),  # детектор речи Whisper
            *collect_data_files("soundcard")],  # описания функций Windows для cffi

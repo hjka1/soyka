@@ -12,7 +12,7 @@ let api = null, info = null, snap = null, voices = [], modelRows = [];
 let live = {};             // id -> {stages, index, frac, what, top}: прогресс записи в работе; top – доля, ниже которой она не опускается
 let statusText = "";       // последнее сообщение status.py: скачивание, загрузка модели
 let fatalOff = () => {};   // убрать сообщение, почему очередь не пошла
-let shownSettingsError = "", defaultKey = "";
+let shownSettingsError = "";
 
 const I = saysoUI.icon;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
@@ -58,7 +58,7 @@ window.sayso = {
       case "queue": clearTimeout(waitAdd); toast(e.message); refresh(); break;
       case "download": dlSeq++; setDownloads({jobs: e.jobs, pct: e.pct, auto: e.auto}); break;
       case "people": loadPeople(); break;
-      case "devices": api.info().then(i => { info = i; if (snap) drawOptions(); }); break;
+      case "devices": api.info().then(i => { info = i; drawDefault(); if (snap) drawOptions(); }); break;
       case "models": got = e.key; setStatus(""); toast(e.text, true); loadModels().then(refresh); break;
       case "applied": recFinal = ""; refresh(); break;   // правки применены: готовый текст – заново
       case "live": liveEvent(e); break;
@@ -72,13 +72,13 @@ window.sayso = {
 window.addEventListener("pywebviewready", async () => {
   api = window.pywebview.api;
   api.review_close();   // окно перезагрузилось: вкладки правок нет
-  await Promise.all([loadModels(), loadPeople(), loadSettings(), loadTotals()]);   // до списка записей: в нём названия моделей, цвета людей и минуты
+  await Promise.all([loadModels(), loadPeople(), loadSettings(true), loadTotals()]);   // до списка записей: в нём названия моделей, цвета людей и минуты
   await refresh();
   loadRec();
   const me = await api.me();
   if (!me.asked) askMe(true);   // первый запуск: «Как вас зовут?»
   info = await api.info();   // проверка видеокарт – несколько секунд
-  renderThreads(); renderDefaultModel(); drawOptions();
+  drawMore(); drawDefault(); drawOptions();
 });
 
 let askSeq = 0, gotSeq = 0, dlSeq = 0;   // ответы приходят не по порядку: более старый новый не затирает
@@ -89,9 +89,7 @@ async function refresh() {
   gotSeq = my; snap = s;
   if (dls === dlSeq) setDownloads(s.downloads);
   drawQueue(); drawFoot(); drawOptions(); syncPlayer(); renderRecJob();
-  if (info) { $("threads").value = String(s.options.threads); threadsNote(); }
-  if (document.activeElement !== $("threshold")) $("threshold").value = s.options.threshold;
-  if (document.activeElement !== $("voiceSim")) $("voiceSim").value = s.options.voice_sim;
+  drawMore();
   if (s.settings_error && s.settings_error !== shownSettingsError) toast(shownSettingsError = s.settings_error, true);
 }
 function setStatus(text) { statusText = text; if (snap) drawFootText(); }
@@ -115,44 +113,6 @@ function showTab(id) {
 document.querySelectorAll("#tabs [data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 const placeTabs = () => saysoUI.place($("tabs"), true);
 addEventListener("resize", placeTabs); document.fonts.ready.then(placeTabs);
-// тема – как в Windows; выбор темы появится в настройках
-const night = matchMedia("(prefers-color-scheme: dark)");
-night.addEventListener("change", () => { document.documentElement.dataset.theme = night.matches ? "dark" : "light"; });
-
-// ---------------------------------------------------------------- настройки: потоки, пороги, модель по умолчанию
-function renderThreads() {   // авто – сколько выбрал бы сам процессор; дальше – до всех потоков машины
-  const n = [4, 6, 8, 12, 16, 24, 32].filter(v => v <= Math.max(info.cpu_total, info.cpu_threads));
-  for (const v of [info.cpu_threads, snap ? snap.options.threads : 0]) if (v && !n.includes(v)) n.push(v);
-  $("threads").innerHTML = `<option value="0">Авто – ${info.cpu_threads}</option>` +
-    n.sort((a, b) => a - b).map(v => `<option value="${v}">${v}</option>`).join("");
-  if (snap) $("threads").value = String(snap.options.threads);
-  threadsNote(); threadsTip();
-}
-function threadsTip() {   // подсказка – под свой процессор: с энергоэффективными ядрами или без
-  const h = document.querySelector('[data-help^="tip-threads"]');
-  h.dataset.help = info.cpu_hybrid ? "tip-threads" : "tip-threads-plain";
-  h.setAttribute("aria-describedby", h.dataset.help);
-}
-function threadsNote() {
-  const more = info && info.cpu_hybrid && +$("threads").value > info.cpu_threads;   // auto = потоки производительных ядер
-  $("threadsNote").textContent = more ? "При задействовании энергоэффективных ядер распознавание может значительно замедлиться" : "";
-}
-function renderDefaultModel(key) {
-  if (!info) return;
-  key = key || defaultKey;
-  $("defModel").innerHTML = info.models.map(x => `<option value="${x.key}">${esc(x.title)}</option>`).join("");
-  if (key) $("defModel").value = key;
-  renderDefNote();
-}
-function renderDefNote() {   // модель по умолчанию не скачана – сказать и дать скачать
-  const r = modelRows.find(x => x.key === $("defModel").value);
-  const need = r && !r.downloaded && !dl.jobs.includes(r.key);
-  $("defNote").innerHTML = need ? `<span class="warn-text small">Модель необходимо скачать</span> <button class="small" data-get="${r.key}">Скачать</button>` : "";
-}
-$("threads").onchange = () => { threadsNote(); setOptions({threads: +$("threads").value}); };
-$("threshold").onchange = () => { const v = +$("threshold").value; if (v >= 0.5 && v <= 0.99) setOptions({threshold: v}); else refresh(); };
-$("voiceSim").onchange = () => { const v = +$("voiceSim").value; if (v >= 0.3 && v <= 0.95) setOptions({voice_sim: v}); else refresh(); };
-
 // ---------------------------------------------------------------- диктофон
 let rec = {recording: false, on: {mic: true, sys: true}, levels: {}, missing: {}, available: {}}, recTimer = null, recBusy = false;
 let recJob = "";   // id сохранённой записи в очереди: её распознавание видно и здесь
@@ -405,151 +365,6 @@ function setVoices(e) {
   });
 }
 function dropDrafts() { $("liveDrafts").innerHTML = ""; }
-
-// ---------------------------------------------------------------- настройки программы: модели
-async function loadModels() {
-  const r = await api.models();
-  if (r.error) return toast(r.error);
-  modelRows = r.rows;
-  if (liveNeed && !rowNeed(liveNeed)) { liveNeed = ""; $("liveNote").textContent = ""; }   // модель «Текста на ходу» скачалась
-  renderModels(); drawNeeds();
-}
-const sizeText = mb => `${mb.toLocaleString("ru-RU")} МБ`;   // везде МБ: 1 530 МБ
-function modelRow(r) {   // как таблица в Проводнике: состояние, размер отдельной колонкой справа, кнопки
-  const [yes, part, no] = r.tool ? ["Скачан", "Скачан не весь", "Не скачан"] : ["Скачана", "Скачана не вся", "Не скачана"];
-  const env = r.tool && r.downloaded && !r.present;   // OpenVINO стоит в окружении: размер не наш
-  const n = dl.jobs.indexOf(r.key), state = n === 0 ? `Скачивается, <span data-load>${dl.pct}</span> %` : n > 0 ? "Ждёт"
-    : r.pending ? "Удалится при следующем запуске" : r.cache ? "" : r.downloaded ? yes : r.present ? part : no;
-  const size = r.pending || env || n >= 0 ? "" : sizeText(r.mb);
-  const btn = r.pending ? "" : n >= 0 ? `<button class="small" data-nope="${r.key}">Отменить</button>` :
-    (r.downloaded ? "" : `<button class="small" data-get="${r.key}">Скачать</button>`) +
-    (r.present ? `<button class="small danger" data-del="${r.key}">Удалить</button>` : "");
-  return `<div class="srow mrow" id="row-${r.key}"><div>${esc(r.title)}</div><div class="mute small">${state}${r.problem ? `<div class="warn-text">${esc(r.problem)}</div>` : ""}</div>` +
-    `<div class="mute small size">${size}</div><div class="mbtn">${btn}</div></div>`;
-}
-function renderModels() {
-  for (const g of ["asr", "roles"]) $("models-" + g).innerHTML = modelRows.filter(r => r.group === g).map(modelRow).join("");
-  $("ovHelp").hidden = !modelRows.some(r => r.key === "openvino");
-  $("cudaHelp").hidden = !modelRows.some(r => r.key === "cublas");
-  renderDefNote();
-  $("set").querySelectorAll("[data-del]").forEach(b => b.onclick = async () => {
-    const r = modelRows.find(x => x.key === b.dataset.del);
-    if (!await ask(`Удалить ${r.title}?`, "Удалить")) return;
-    const s = await api.delete_model(r.key);
-    if (s.error) toast(s.error, true); else { modelRows = s.rows; renderModels(); refresh(); if (s.message) toast(s.message); }
-  });
-}
-
-// ---------------------------------------------------------------- настройки программы
-$("openSet").onclick = () => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
-  const d = $("set"), b = $("openSet");
-  if (d.open) return;
-  loadModels(); d.showModal(); b.setAttribute("aria-expanded", "true"); $("setIn").scrollTop = 0;
-  const r = b.getBoundingClientRect();
-  d.style.transformOrigin = `${r.left + r.width / 2 - (innerWidth - d.offsetWidth) / 2}px ${r.top + r.height / 2 - (innerHeight - d.offsetHeight) / 2}px`;
-};
-$("closeSet").onclick = () => $("set").close();
-$("set").addEventListener("mousedown", e => { $("set")._out = e.target === $("set"); });
-$("set").addEventListener("click", e => { if (e.target === $("set") && $("set")._out) $("set").close(); });
-$("set").addEventListener("close", () => $("openSet").setAttribute("aria-expanded", "false"));
-async function loadSettings() {
-  const s = await api.settings();
-  if (s.error) return toast(s.error);
-  $("mdir").textContent = $("mdir").title = s.models_dir;
-  $("rdir").textContent = $("rdir").title = s.recordings_dir;
-  defaultKey = s.default_model; renderDefaultModel(defaultKey);
-}
-
-$("defModel").onchange = async () => {
-  const s = await api.set_default_model($("defModel").value);
-  if (s.error) toast(s.error); else { defaultKey = s.default_model; toast(s.message); }
-  renderDefaultModel(defaultKey); refresh();
-};
-$("chModels").onclick = async () => { const s = await api.choose_dir("models"); if (s.error) toast(s.error); loadSettings(); refresh(); };
-$("chRec").onclick = async () => { const s = await api.choose_dir("recordings"); if (s.error) toast(s.error); loadSettings(); };
-$("openModels").onclick = async () => toast(await api.open_dir("models"));
-$("openRec").onclick = async () => toast(await api.open_dir("recordings"));
-// ---------------------------------------------------------------- «Люди» в настройках
-// имя меняется прямо в строке (✎ или двойной щелчок), как у записи в очереди: в «Людях» и в очереди
-// сразу; если человек есть в готовых расшифровках – под строкой вопрос, менять ли и там
-let ren = null;   // {old, name, step: "edit"|"ask"|"busy", files, err}
-function nameCell(v) {
-  const tag = v.me ? `<span class="me-tag">вы</span>` : "";
-  if (ren && ren.old === v.name && ren.step === "edit")
-    return `<div class="pname"><input id="pRenIn" value="${esc(ren.name || v.name)}" maxlength="200" spellcheck="false" autocomplete="off">${tag}</div>`;
-  return `<div class="pname"><span class="t" title="Двойной щелчок – переименовать">${esc(v.name)}</span>${tag}<button class="ren" title="Переименовать">✎</button></div>`;
-}
-function renRow(v) {   // под строкой: ошибка или вопрос про готовые расшифровки
-  if (!ren || ren.old !== v.name) return "";
-  if (ren.step === "ask") return `<div class="rerr ask">«${esc(ren.old)}» есть в ${ren.files} ${plural(ren.files, "готовой расшифровке", "готовых расшифровках", "готовых расшифровках")}.
-      <button data-rq="all">Поменять и там</button><button data-rq="people">Только в «Людях»</button><button data-rq="cancel">Отмена</button></div>`;
-  return ren.err ? `<div class="rerr">${esc(ren.err)}</div>` : "";
-}
-function renderVoices() {
-  if (ren && ren.step === "edit" && document.activeElement && document.activeElement.id === "pRenIn") return;   // правят имя
-  const me = voices.find(v => v.me);
-  const row = v => `<div class="srow" data-person="${esc(v.name)}">${nameCell(v)}<div class="mute small">образцов голоса: ${v.n}</div>
-      <div>${v.me ? (v.n ? `<button class="small danger" data-v="${esc(v.name)}" data-me="1">Удалить голос</button>` : "")
-        : `<button class="small danger" data-v="${esc(v.name)}">Удалить</button>`}</div>${renRow(v)}</div>`;
-  $("voices").innerHTML = (me ? row(me) : `<div class="srow"><div>Вы</div><div></div><div><button class="small" id="meEdit">Указать имя</button></div></div>`)
-    + voices.filter(v => !v.me).map(row).join("");
-  if ($("meEdit")) $("meEdit").onclick = () => askMe(false, "");
-  $("voices").querySelectorAll(".srow[data-person]").forEach(r => {
-    const name = r.dataset.person, start = () => {
-      if (ren && (ren.step === "busy" || ren.step === "ask")) return;   // идёт прежнее переименование
-      ren = {old: name, name, step: "edit"}; renderVoices(); const i = $("pRenIn"); i.focus(); i.select();
-    };
-    const t = r.querySelector(".pname .t"), b = r.querySelector(".pname .ren");
-    if (t) t.ondblclick = start;
-    if (b) b.onclick = start;
-    r.querySelectorAll("[data-rq]").forEach(x => x.onclick = () => {
-      if (x.dataset.rq === "cancel") { ren = null; renderVoices(); }
-      else if (ren && ren.step === "ask") renDo(x.dataset.rq === "all");
-    });
-  });
-  const inp = $("pRenIn");
-  if (inp) {
-    let done = false;
-    const finish = ok => { if (done) return; done = true; ok ? renNext(inp.value.trim()) : (ren = null, renderVoices()); };
-    inp.oninput = () => { ren.name = inp.value; };   // перерисовка списка не теряет набранное
-    inp.onkeydown = e => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") finish(false); };
-    inp.onblur = () => finish(true);
-  }
-  $("voices").querySelectorAll("[data-v]").forEach(b => b.onclick = async () => {
-    const name = b.dataset.v;
-    if (!await (b.dataset.me ? ask("Удалить образцы вашего голоса?", "Удалить", "Имя останется, голос запишется заново")
-      : ask(`Удалить голос «${name}»?`, "Удалить", "Он уберётся и из записей в очереди"))) return;
-    voices = await api.delete_voice(name);
-    setPeople(voices); refresh();
-  });
-}
-async function renNext(name) {
-  if (!ren) return;
-  if (!name || name === ren.old) { ren = null; renderVoices(); return; }
-  const mine = ren = {old: ren.old, name, step: "busy", err: ""};
-  renderVoices();
-  const u = await api.person_usage(mine.old);
-  if (ren !== mine) return;   // пока ждали – отменили
-  if (u.files) { ren = {...mine, step: "ask", files: u.files}; renderVoices(); } else renDo(false);
-}
-function renBack(err) {   // имя не подошло: снова в поле, причина под строкой
-  ren = {old: ren.old, name: ren.name, step: "edit", err}; renderVoices();
-  const i = $("pRenIn"); if (i) { i.focus(); i.select(); }
-}
-async function renDo(files, sure = false) {
-  const {old, name} = ren;
-  ren = {...ren, step: "busy"};   // второй щелчок по кнопке вопроса не шлёт переименование ещё раз
-  renderVoices();
-  const r = await api.rename_person(old, name, files, sure);
-  if (r.confirm) {
-    if (await ask(r.confirm, "Да, мой", "", false)) return renDo(files, true);
-    return renBack("Выберите другое имя");
-  }
-  if (r.error && !r.people) return renBack(r.error);
-  ren = null;
-  setPeople(r.people); refresh();
-  toast(r.error || (r.changed ? `Имя поменялось в ${r.changed} ${plural(r.changed, "расшифровке", "расшифровках", "расшифровках")}` : ""));
-}
 
 // ---------------------------------------------------------------- «Я»: имя пользователя
 let meFirst = false, meDone = false;

@@ -1,0 +1,279 @@
+// Окно настроек (app.html, #set): разделы слева, справа – вид, папки, модели, люди, дополнительно.
+// Закачки моделей общие с боковой колонкой (side.js: dl, loadHtml, кнопки data-get и data-nope), люди – из app.js (voices).
+
+// ---------------------------------------------------------------- окно и разделы
+const setDlg = $("set"), setOpener = $("openSet"), navs = [...document.querySelectorAll("#navList button")], parts = [...setDlg.querySelectorAll(".part")];
+let part = "models";
+function goPart(name, still) {
+  const from = navs.findIndex(b => b.dataset.go === part), to = navs.findIndex(b => b.dataset.go === name), m = setDlg.querySelector(".nav-mark");
+  part = name;
+  navs.forEach((b, i) => { b.setAttribute("aria-selected", String(i === to)); b.tabIndex = i === to ? 0 : -1; });
+  parts.forEach(p => p.hidden = p.dataset.part !== name);
+  const shown = parts.find(p => !p.hidden);
+  if (navs[to].offsetWidth) {
+    if (still) m.style.transition = "none";
+    m.style.transform = `translateY(${navs[to].offsetTop}px)`;
+    if (still) { m.offsetWidth; m.style.transition = ""; }
+  }
+  shown.querySelectorAll(".s-seg").forEach(g => saysoUI.place(g, true));
+  if (!still && from !== to) saysoUI.move(shown, {opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"], filter: ["blur(4px)", "blur(0)"]}, {duration: 300, easing: saysoUI.ease("ease-out")});
+}
+setOpener.onclick = () => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
+  if (setDlg.open) return;
+  if (api) { loadModels(); loadSettings(); }
+  setDlg.showModal(); setOpener.setAttribute("aria-expanded", "true");
+  const r = setOpener.getBoundingClientRect();
+  setDlg.style.transformOrigin = `${r.left + r.width / 2 - (innerWidth - setDlg.offsetWidth) / 2}px ${r.top + r.height / 2 - (innerHeight - setDlg.offsetHeight) / 2}px`;
+  goPart(part, true); navs.find(b => b.dataset.go === part).focus({preventScroll: true});
+};
+$("closeSet").onclick = () => setDlg.close();
+setDlg.addEventListener("mousedown", e => { setDlg._out = e.target === setDlg; });
+setDlg.addEventListener("click", e => { if (e.target === setDlg && setDlg._out) setDlg.close(); });
+setDlg.addEventListener("close", () => setOpener.setAttribute("aria-expanded", "false"));
+navs.forEach((b, i) => {
+  b.onclick = () => goPart(b.dataset.go);
+  b.onkeydown = e => {
+    const n = {ArrowDown: i + 1, ArrowUp: i - 1 + navs.length, Home: 0, End: navs.length - 1}[e.key];
+    if (n === undefined) return;
+    e.preventDefault(); const t = navs[n % navs.length]; goPart(t.dataset.go, true); t.focus();
+  };
+});
+setDlg.querySelectorAll(".part-in").forEach(p => p.addEventListener("scroll", () => p.parentNode.classList.toggle("rolled", p.scrollTop > 0)));
+
+// ---------------------------------------------------------------- внешний вид: тема, шрифт, меньше движения
+// всё сохраняется в settings.json (app.py, set_look), а при запуске приходит в адресе страницы: вид ставится до первого показа
+const page = document.documentElement, night = matchMedia("(prefers-color-scheme: dark)");
+const look = {theme: page.dataset.look || "auto", font: page.dataset.font || "inter", calm: page.dataset.calm === "1"};
+const tone = v => v === "auto" ? (night.matches ? "dark" : "light") : v;
+async function saveLook(changes) {
+  Object.assign(look, changes); keepLook();
+  const r = api && await api.set_look(changes);
+  if (r && r.error) toast(r.error, true);
+}
+function keepLook() {   // и в адрес: перезагруженная страница сразу будет такой же
+  const q = new URLSearchParams(location.search);
+  q.set("theme", look.theme); q.set("font", look.font); q.set("calm", look.calm ? "1" : "0");
+  history.replaceState(null, "", "?" + q);
+}
+function applyLook(s) {   // при запуске: в адресе мог остаться вид прежнего запуска страницы, сохранён – этот
+  if (s.theme !== look.theme) { look.theme = s.theme; page.dataset.look = s.theme; setDlg.querySelector(`[name=look][value="${s.theme}"]`).checked = true; page.dataset.theme = tone(s.theme); }
+  if (s.font !== look.font) { look.font = s.font; page.dataset.font = s.font; fontBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === s.font))); placeTabs(); }
+  if (s.calm !== look.calm) { look.calm = s.calm; showCalm(); }
+  keepLook();
+}
+night.addEventListener("change", () => { if (look.theme === "auto") page.dataset.theme = tone("auto"); });
+setDlg.querySelector(`[name=look][value="${look.theme}"]`).checked = true;
+// волна темы – от места нажатия, с клавиатуры – от середины карточки
+let press = null;
+$("looks").addEventListener("pointerdown", e => { press = {clientX: e.clientX, clientY: e.clientY, detail: 1}; });
+$("looks").onchange = e => {
+  const v = tone(e.target.value), r = e.target.closest(".look").getBoundingClientRect();
+  const at = press || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, detail: 1};
+  press = null; saveLook({theme: e.target.value});
+  if (v !== page.dataset.theme) saysoUI.theme(() => { page.dataset.theme = v; }, at);
+};
+const fontBtns = [...$("font").querySelectorAll("button")];
+fontBtns.forEach(b => {
+  b.setAttribute("aria-pressed", String(b.dataset.v === look.font));
+  b.onclick = () => {   // ширина слов другая: метки вкладок и обрезанные имена – заново
+    if (b.dataset.v === look.font) return;
+    page.dataset.font = b.dataset.v; saysoUI.choose(b); placeTabs(); if (snap) fitRows(); saveLook({font: b.dataset.v});
+  };
+});
+// «Меньше движения»: выключены эффекты в самой Windows – движения уже нет, и включить его отсюда нельзя
+const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("calm"), calmText = $("calmSay").textContent;
+function showCalm() {
+  calm.checked = still.matches || look.calm; calm.disabled = still.matches;
+  $("calmSay").textContent = still.matches ? "Анимация отключена в настройках Windows." : calmText;
+  saysoUI.less(look.calm);
+}
+calm.onchange = () => { saveLook({calm: calm.checked}); showCalm(); };
+still.addEventListener("change", showCalm); showCalm();
+
+// ---------------------------------------------------------------- папки и модель по умолчанию
+let defaultKey = "";
+async function loadSettings(first) {
+  const s = await api.settings();
+  if (s.error) return toast(s.error);
+  if (first) applyLook(s);
+  for (const [id, path] of [["mdir", s.models_dir], ["rdir", s.recordings_dir]]) { $(id).textContent = path; $(id).dataset.tip = path; }
+  defaultKey = s.default_model; drawDefault();
+}
+$("chModels").onclick = async () => { const s = await api.choose_dir("models"); if (s.error) toast(s.error); loadSettings(); refresh(); };
+$("chRec").onclick = async () => { const s = await api.choose_dir("recordings"); if (s.error) toast(s.error); loadSettings(); };
+$("openModels").onclick = async () => toast(await api.open_dir("models"));
+$("openRec").onclick = async () => toast(await api.open_dir("recordings"));
+
+const modelChoices = () => {   // и для модели очереди справа: Whisper – после черты, у нескачанных – размер
+  const at = info.models.findIndex(x => x.asr === "whisper");
+  const list = info.models.map(x => { const r = modelRows.find(r => r.key === x.key); return {id: x.key, text: x.title, ...(r && !r.downloaded ? {note: sizeText(r.mb), noteIcon: "download"} : {})}; });
+  if (at > 0) list.splice(at, 0, "-");
+  return list;
+};
+function drawDefault() {
+  if (!info) return;
+  choice("defModel", modelChoices(), defaultKey, {pick: async key => {
+    const s = await api.set_default_model(key);
+    if (s.error) toast(s.error); else { defaultKey = s.default_model; toast(s.message); }
+    drawDefault(); refresh();
+  }});
+  const r = modelRows.find(x => x.key === defaultKey), need = r && !r.downloaded && !dl.jobs.includes(r.key);
+  $("defNote").textContent = need ? "Не скачана: скачайте её в списке ниже." : "Подставляется при запуске программы.";
+  $("defNote").classList.toggle("warn", !!need);
+}
+
+// ---------------------------------------------------------------- модели: по семействам, состояние и кнопка у каждой
+async function loadModels() {
+  const r = await api.models();
+  if (r.error) return toast(r.error);
+  modelRows = r.rows;
+  if (liveNeed && !rowNeed(liveNeed)) { liveNeed = ""; $("liveNote").textContent = ""; }   // модель «Текста на ходу» скачалась
+  renderModels(); drawNeeds(); drawDefault();
+}
+const sizeText = mb => `${mb.toLocaleString("ru-RU")} МБ`;   // везде МБ: 1 530 МБ
+const FAMILIES = [
+  {title: "GigaAM", sub: "русский и английский", has: r => r.key.startsWith("gigaam")},
+  {title: "Whisper", sub: "около 100 языков, медленнее GigaAM", has: r => r.key.startsWith("whisper")},
+  {title: "Ускорение на видеокарте", sub: "", has: r => r.tool || r.cache},
+  {title: "Разметка голоса", sub: "для «Спикеров»", has: r => r.group === "roles"},
+];
+const ABOUT = {
+  "gigaam-v4-rnnt": "Самая быстрая.", "gigaam-v4-ctc": "Немного медленнее RNN-T.", "gigaam-ml-v2": "И ещё 19 языков. Вдвое медленнее RNN-T.",
+  "whisper-small": "Самая быстрая из Whisper.", "whisper-medium": "Хорошо пишет английские названия.",
+  "whisper-large-v3-turbo": "Точнее medium. Быстрее с NVIDIA.", "whisper-large-v3": "Самая точная и самая медленная.",
+  openvino: "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше.",
+  cublas: "Нужна Whisper на видеокарте NVIDIA: с ней он работает намного быстрее, чем на процессоре.",
+  "openvino-cache": "Модели, подготовленные для видеокарты Intel. Удалённые соберутся заново.",
+  roles: "Определяет, кто говорит.",
+};
+let modelsSig = "";
+function modelKind(r) {
+  const n = dl.jobs.indexOf(r.key);
+  return r.pending ? "pending" : n === 0 ? "load" : n > 0 ? "wait" : r.downloaded ? "have" : r.present ? "part" : "get";
+}
+function renderModels() {
+  const box = $("modList"), sig = modelRows.map(r => r.key).join();
+  if (sig !== modelsSig) {   // набор моделей поменялся (нашлась видеокарта) – каркас заново, строки дорисует цикл ниже
+    modelsSig = sig;
+    box.innerHTML = FAMILIES.map(f => {
+      const rows = modelRows.filter(f.has);
+      return rows.length ? `<div class="card"><h3>${esc(f.title)}${f.sub ? `<span>${esc(f.sub)}</span>` : ""}</h3><ul>${rows.map(r =>
+        `<li><div class="mod" data-mod="${esc(r.key)}"><div><b>${esc(r.title)}</b><div class="s-help">${esc(ABOUT[r.key] || "")}</div><div class="s-help warn" data-why></div></div><div data-st></div><span class="size"></span><div class="act"></div></div></li>`).join("")}</ul></div>` : "";
+    }).join("");
+  }
+  for (const r of modelRows) {
+    const m = box.querySelector(`[data-mod="${CSS.escape(r.key)}"]`), k = modelKind(r), env = r.tool && r.downloaded && !r.present;   // OpenVINO стоит в окружении: размер не наш
+    const why = m.querySelector("[data-why]");
+    if (why.textContent !== (r.problem || "")) why.textContent = r.problem || "";
+    m.querySelector(".size").textContent = r.pending || env || k === "load" || k === "wait" ? "" : sizeText(r.mb);   // пока качается – на диске лишь часть
+    const key = `${k}|${r.present}`;
+    if (m.dataset.k === key) continue;
+    const was = m.dataset.k || "", held = m.contains(document.activeElement), st = m.querySelector("[data-st]"), act = m.querySelector(".act");
+    m.dataset.k = key;
+    const [yes, part] = r.tool ? ["Скачан", "Скачан не весь"] : ["Скачана", "Скачана не вся"];
+    const del = `<button class="s-btn sm remove" data-del="${esc(r.key)}">${I("trash-2")}Удалить</button>`;
+    st.innerHTML = k === "pending" ? `<span class="s-help">Удалится при следующем запуске</span>` : k === "load" || k === "wait" ? loadHtml(r.key)
+      : k === "have" ? (r.cache ? "" : `<span class="s-state">${I("check")}${yes}</span>`) : k === "part" ? `<span class="s-help">${part}</span><button class="s-btn ghost icon sm" data-del="${esc(r.key)}" data-tip="Удалить скачанное" aria-label="Удалить скачанное">${I("trash-2")}</button>` : "";
+    act.innerHTML = k === "have" ? (r.present ? del : "")
+      : k === "get" || k === "part" ? `<button class="s-btn sm" data-get="${esc(r.key)}">${I("download")}Скачать</button>` : "";
+    if (k === "have" && was.startsWith("load|") && got === r.key && m.offsetParent && st.firstChild) saysoUI.done(st.firstChild, yes);
+    if (held) { const b = act.querySelector("button") || st.querySelector("button"); if (b) b.focus(); }
+  }
+  drawPct(); drawDefault();
+}
+$("modList").addEventListener("click", async e => {
+  const b = e.target.closest("[data-del]");
+  if (!b) return;
+  const r = modelRows.find(x => x.key === b.dataset.del);
+  if (!r || !await ask(`Удалить ${r.title}?`, "Удалить")) return;
+  const s = await api.delete_model(r.key);
+  if (s.error) return toast(s.error, true);
+  modelRows = s.rows; renderModels(); drawNeeds(); refresh(); toast(s.message);
+});
+
+// ---------------------------------------------------------------- люди
+// имя меняется прямо в строке (карандаш), как у записи в очереди; если человек есть в готовых расшифровках – вопрос, менять ли и там
+let ren = null;   // {old, name, err}: строка, где правят имя
+function renderVoices(force) {
+  const box = $("voices"), f = box.querySelector("input");
+  if (!force && f && document.activeElement === f) return;   // правят имя: список не перерисовывать под рукой
+  const me = voices.find(v => v.me), list = [...(me ? [me] : []), ...voices.filter(v => !v.me)];
+  box.innerHTML = (me ? "" : `<li><div class="man"><i></i><div class="who">Вы</div><span></span><div class="ctl"><button class="s-btn sm" data-me>Указать имя</button></div></div></li>`) +
+    list.map(v => {
+      const i = voices.indexOf(v), editing = ren && ren.old === v.name;
+      const who = editing ? `<div class="s-input${ren.err ? " bad" : ""}"><input value="${esc(ren.name)}" aria-label="Имя" maxlength="200" spellcheck="false" autocomplete="off"></div>`
+        : `<span>${esc(v.name)}</span>${v.me ? '<span class="s-tag">вы</span>' : ""}<button class="s-btn ghost icon sm" data-ren="${esc(v.name)}" data-tip="Переименовать" aria-label="Переименовать ${esc(v.name)}">${I("pencil")}</button>`;
+      const del = v.me && !v.n ? "" : `<button class="s-btn sm remove" data-rm="${esc(v.name)}">${I("trash-2")}Удалить</button>`;
+      return `<li><div class="man" style="--v:var(--v${i % 8})"><i></i><div class="who">${who}</div><span class="s-meta">образцов голоса: ${v.n}</span><div class="ctl">${del}</div></div>${editing ? `<div class="s-help err" role="alert">${esc(ren.err || "")}</div>` : ""}</li>`;
+    }).join("");
+  const inp = box.querySelector("input");
+  if (!inp) return;
+  inp.focus(); inp.select();
+  let over = false;
+  const end = (ok, back) => {
+    if (over) return;
+    over = true;
+    const name = inp.value.trim(), old = ren.old;
+    ren = null; renderVoices(true);
+    if (back) { const b = $("voices").querySelector(`[data-ren="${CSS.escape(old)}"]`); if (b) b.focus(); }
+    if (ok && name && name !== old) renamePerson(old, name);
+  };
+  inp.oninput = () => { ren.name = inp.value; ren.err = ""; inp.parentNode.classList.remove("bad"); inp.closest("li").querySelector(".err").textContent = ""; };
+  inp.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); end(e.key === "Enter", true); } };
+  inp.onblur = () => end(true);
+}
+function renBack(old, name, err) {   // имя не подошло: снова в поле, причина под строкой
+  ren = {old, name, err}; renderVoices(true);
+}
+async function renamePerson(old, name, sure = false, files) {
+  if (files === undefined) {
+    const u = await api.person_usage(old), n = u.files || 0;
+    files = n ? await ask3(`«${old}» есть в ${n} ${plural(n, "готовой расшифровке", "готовых расшифровках", "готовых расшифровках")}`, "", "Только в «Людях»", "Поменять и там") : "mid";
+    if (!files) return;
+  }
+  const r = await api.rename_person(old, name, files === "yes", sure);
+  if (r.confirm) {
+    if (await ask(r.confirm, "Да, мой", "", false)) return renamePerson(old, name, true, files);
+    return renBack(old, name, "Выберите другое имя");
+  }
+  if (r.error && !r.people) return renBack(old, name, r.error);
+  const back = !document.activeElement || document.activeElement === document.body || $("voices").contains(document.activeElement);
+  setPeople(r.people); refresh();
+  if (back) { const p = $("voices").querySelector(`[data-ren="${CSS.escape(name)}"]`); if (p) p.focus(); }
+  toast(r.error || (r.changed ? `Имя поменялось в ${r.changed} ${plural(r.changed, "расшифровке", "расшифровках", "расшифровках")}` : ""));
+}
+$("voices").onclick = async e => {
+  let b;
+  if (e.target.closest("[data-me]")) askMe(false);
+  else if ((b = e.target.closest("[data-ren]"))) { ren = {old: b.dataset.ren, name: b.dataset.ren, err: ""}; renderVoices(true); }
+  else if ((b = e.target.closest("[data-rm]"))) {
+    const v = voices.find(x => x.name === b.dataset.rm);
+    if (!v || !await (v.me ? ask("Удалить образцы вашего голоса?", "Удалить", "Имя останется, голос запишется заново.")
+      : ask(`Удалить голос «${v.name}»?`, "Удалить", "Он уберётся и из записей в очереди."))) return;
+    setPeople(await api.delete_voice(v.name)); refresh();
+  }
+};
+
+// ---------------------------------------------------------------- дополнительно: потоки и пороги
+const num = v => (+v).toLocaleString("ru-RU", {maximumFractionDigits: 2});
+function showRange(id, v) {
+  const k = $(id);
+  if (v !== undefined && document.activeElement !== k) k.value = v;
+  k.style.setProperty("--p", (k.value - k.min) / (k.max - k.min) * 100 + "%");
+  k.nextElementSibling.textContent = num(k.value);
+}
+function drawMore() {
+  if (snap) { showRange("threshold", snap.options.threshold); showRange("voiceSim", snap.options.voice_sim); }
+  if (!info || !snap) return;
+  // авто – сколько выбрал бы сам процессор; дальше – до всех потоков машины
+  const cur = snap.options.threads, n = [4, 6, 8, 12, 16, 24, 32].filter(v => v <= Math.max(info.cpu_total, info.cpu_threads));
+  for (const v of [info.cpu_threads, cur]) if (v && !n.includes(v)) n.push(v);
+  choice("threads", [{id: 0, text: `Авто – ${info.cpu_threads}`}, ...n.sort((a, b) => a - b).map(v => ({id: v, text: String(v)}))], cur, {pick: threads => setOptions({threads})});
+  const slow = info.cpu_hybrid && cur > info.cpu_threads;   // авто – потоки производительных ядер
+  $("threadsSay").textContent = slow ? "С энергоэффективными ядрами распознавание может значительно замедлиться." : "Обычно быстрее всего «Авто».";
+  $("threadsSay").classList.toggle("warn", slow);
+}
+for (const [id, key] of [["threshold", "threshold"], ["voiceSim", "voice_sim"]]) {
+  $(id).oninput = () => showRange(id);
+  $(id).onchange = () => setOptions({[key]: +$(id).value});
+}
