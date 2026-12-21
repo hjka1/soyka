@@ -202,6 +202,7 @@ const saysoUI = (() => {
       if (it === "-") { box.append(el("div", "s-sep")); continue; }
       const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (it.note ? `<small>${it.noteIcon ? icon(it.noteIcon) : ""}${esc(it.note)}</small>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
       b.type = "button"; b.setAttribute("role", role === "listbox" ? "option" : "menuitem");
+      if (it.key) b.dataset.key = it.key;
       if (role === "listbox") b.setAttribute("aria-selected", String(it.text === value));
       b.onclick = () => { closePop(true); pick && pick(it.text, it); };
       box.append(b);
@@ -224,6 +225,7 @@ const saysoUI = (() => {
       if (go !== undefined) { e.preventDefault(); all[go % all.length].focus(); }
       else if (e.key === "Escape") { e.preventDefault(); closePop(true); }
       else if (e.key === "Tab") closePop(true);
+      else if (e.key.length === 1 && all.some(b => b.dataset.key === e.key)) { e.preventDefault(); e.stopPropagation(); all.find(b => b.dataset.key === e.key).click(); }   // цифра из подсказки – выбрать
       else if (e.key.length === 1 && e.key !== " ") { const f = all.find(b => b.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase())); f && f.focus(); }
     };
   }

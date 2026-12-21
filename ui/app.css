@@ -151,6 +151,99 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 .etab .s-tab-x{flex:none;display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:var(--radius-item);color:var(--text3)}
 .etab .s-tab-x:hover{background:var(--hover);color:var(--text1)}
 .etab .s-tab-x .s-ic{width:14px;height:14px}
+/* ---------- правки: вкладка на каждую открытую расшифровку, участники в боковой колонке, плеер внизу */
+.rv-eds{flex:1;min-height:0;display:flex;flex-direction:column}
+.rv-ed{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
+.rv-ed[hidden]{display:none}
+.rhead{gap:8px}
+.rname{flex:1;min-width:0}
+.rhead .pair{display:flex;margin-right:4px}
+.rhead .s-btn.primary{width:104px;margin-left:4px}
+.rv-note{flex:none;align-items:center;margin:0 24px 12px;padding:8px 8px 8px 12px}
+.rv-note p{flex:1;margin:0;font-size:var(--body-sm)}.rv-note>.s-ic{margin-top:0}
+.turns{position:relative;flex:1;min-height:0;padding:0 2px 24px 12px;overflow:auto;scrollbar-gutter:stable}
+.rv-ed.many .turns{padding-bottom:80px}
+.turns .s-turn{content-visibility:auto;contain-intrinsic-block-size:auto 40px;position:relative;grid-template-columns:56px 160px minmax(0,1fr) auto;scroll-margin:16px 0 80px}
+.turns .s-time{min-height:24px}
+.turns .on .s-time{color:var(--accent);font-weight:500}
+.turns .on:not(.sel){background:var(--hover)}
+.turns .s-who{min-width:0;margin:0 -6px;padding:0 6px;border-radius:var(--radius-item)}
+.turns .s-who:hover,.turns .s-who[aria-expanded="true"]{background:var(--hover)}
+/* текст правится на месте: рамка снаружи, слова не сдвигаются */
+.turns .s-say{position:relative;isolation:isolate;margin:0 -6px;padding:0 6px;border-radius:var(--radius-element);outline:none;cursor:text;white-space:pre-wrap;text-wrap:wrap}
+.turns .s-say:focus{background:var(--background);box-shadow:0 0 0 1px var(--accent)}
+.unsure{text-decoration:underline dotted color-mix(in srgb,var(--warning) 80%,transparent);text-underline-offset:4px}
+.turns .s-ops .s-btn{color:var(--text3);opacity:.6}
+.turns .s-turn:is(:hover,:focus-within,.sel) .s-ops .s-btn{opacity:1}
+.turns .s-ops .s-btn:hover{color:var(--text1)}
+.turns .flag [data-op=flag]{color:var(--warning);opacity:1}
+.turns .flag [data-op=flag] .s-ic{fill:currentColor}
+.turns .first [data-op=up]{visibility:hidden}
+/* зажат Ctrl или Shift: вся строка – одна кнопка «выделить», её части не нажимаются; реплика, где стоит курсор, остаётся текстом */
+.picking .s-turn:not(:has(.s-say:focus)){cursor:pointer;user-select:none}
+.picking .s-turn:not(:has(.s-say:focus))>*{pointer-events:none}
+.picking .s-turn:not(:has(.s-say:focus)):hover{box-shadow:inset 0 0 0 1px var(--accent)}
+.picking .s-turn:not(:has(.s-say:focus)) .s-ops{opacity:.3}
+/* цель перетаскивания участника */
+.s-turn.aim,.voice.aim{background:var(--accent-subtle);box-shadow:inset 0 0 0 1px var(--accent)}
+.holding,.holding *{cursor:grabbing!important;user-select:none!important}
+.held{position:fixed;z-index:70;left:0;top:0;pointer-events:none;box-shadow:var(--shadow2)}
+/* выделенные реплики: полоса над плеером, текст под ней не двигается */
+.bulk{position:absolute;z-index:5;left:24px;right:24px;bottom:16px;display:flex;justify-content:center;pointer-events:none}
+.bulk>div{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:4px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);box-shadow:var(--shadow2);pointer-events:auto}
+.bulk b{padding:0 8px;font-weight:500;white-space:nowrap}
+.bulk .s-btn{flex:none;gap:8px;border-radius:var(--radius-element)}
+.bulk .s-btn>span{max-width:112px;overflow:hidden;text-overflow:ellipsis}
+.bulk .off{margin-left:4px;color:var(--text2)}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
+/* участники: номер – клавиша, которой реплика отдаётся человеку */
+.voices{position:relative;display:flex;flex-direction:column;gap:2px;margin:0 -8px}
+.voice{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:48px;padding:4px 4px 4px 8px;border-radius:var(--radius-control);cursor:grab;transition:background-color var(--t-fast)}
+.voice:hover{background:var(--hover)}
+.voice .num{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--v);color:var(--background);font-size:var(--caption);font-weight:600;font-variant-numeric:tabular-nums}
+.voice .nm{overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
+.voice .s-meta{display:block;font-size:var(--caption);line-height:16px;font-variant-numeric:tabular-nums}
+.voice .acts{display:flex}
+.voice .acts .s-btn{width:24px;height:24px;border-radius:var(--radius-item);color:var(--text3)}
+.voice .acts .s-btn:hover{color:var(--text1)}
+.voice .acts .s-ic{width:14px;height:14px}
+.voice.edit{grid-template-columns:20px minmax(0,1fr);cursor:default}
+.voice .s-input{height:32px;padding:0 8px}
+.known{position:absolute;z-index:8;left:38px;right:4px;top:44px;padding:4px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);box-shadow:var(--shadow2)}
+.known .s-opt{cursor:pointer}
+/* плеер в правках: вместо имени – лента, кто когда говорит */
+.lane{position:relative;display:none;grid-area:1/2;height:6px;margin:4px 0;border-radius:3px;background:var(--surface3);overflow:hidden;cursor:pointer}
+.lane i{position:absolute;top:0;bottom:0;background:var(--v)}
+.player.laned .lane{display:block}
+.player.laned .mid>:is(.time,input){grid-row:2}
+.player.laned .mid b,.player.laned #plClose{display:none}
+/* найти и заменить: окно не закрывает текст и не мешает его править, тянется за заголовок */
+.find{position:fixed;z-index:40;top:116px;right:312px;width:384px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);box-shadow:var(--shadow3)}
+.find header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 4px 16px;font-weight:600;cursor:move;user-select:none}
+.find .in{display:flex;flex-direction:column;gap:10px;padding:4px 16px 16px}
+.find .s-seg{align-self:flex-start}
+.find .f{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px}
+.find .opts{display:flex;gap:16px;font-size:var(--body-sm)}
+.find .msg{min-height:18px;color:var(--text3);font-size:var(--body-sm);line-height:18px}
+.find footer{display:flex;justify-content:flex-end;gap:8px}
+.find footer .s-btn:last-child{margin-left:0}
+.find:not(.rep) .rp{display:none}
+::highlight(s-find){background-color:color-mix(in srgb,var(--warning) 28%,transparent)}
+::highlight(s-find-cur){background-color:var(--warning);color:var(--background)}
+/* справка под «?» */
+.help{width:440px;max-width:calc(100vw - 32px);margin:0;padding:16px 20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);color:var(--text2);box-shadow:var(--shadow3);font-size:var(--body-sm);line-height:20px;inset:auto;opacity:0;transform:scale(.95);transform-origin:top right;transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),display var(--t-fast) allow-discrete,overlay var(--t-fast) allow-discrete}
+.help:popover-open{opacity:1;transform:none}
+@starting-style{.help:popover-open{opacity:0;transform:scale(.95)}}
+.help p{margin:0;text-wrap:pretty}.help p+p{margin-top:8px}
+.help .s-kbd{background:var(--surface3)}
+.help b{color:var(--text1);font-weight:600}
+/* «Кто это?» */
+.same{display:flex;flex-direction:column;gap:12px;margin-top:12px}
+.same p{margin:0}
+.same-ask .err:not(:empty){margin-top:12px}
+.same .s-seg{align-self:flex-start}
+.same .s-input[hidden]{display:none}
+@media (max-width:1180px){.turns .s-turn{grid-template-columns:48px 112px minmax(0,1fr) auto;gap:8px}.find{right:300px}}
 /* ---------- порядок записей: ручка слева, строка едет за мышью, остальные расступаются */
 #queue{position:relative}
 .grip{display:grid;place-items:center;width:20px;height:28px;margin:0 -2px;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text4);cursor:grab;touch-action:none;transition:color var(--t-fast)}
@@ -205,8 +298,6 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 .load .s-roll{width:40px;justify-content:flex-end}
 
 
-.win.wide{grid-template-columns:minmax(0,1fr);grid-template-areas:"top" "main"}   /* правки: участники пока над текстом */
-.win.wide .side{display:none}
 .s-select[data-single]>.s-ic{display:none}
 .holding,.holding *{cursor:grabbing!important;user-select:none!important}
 .three{flex-wrap:wrap}

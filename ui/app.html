@@ -9,7 +9,7 @@
   r.dataset.font = q.get("font") === "segoe" ? "segoe" : "inter"; r.dataset.calm = q.get("calm") === "1" ? "1" : "";
 }
 // ?v=… от app.py: после обновления программы окно берёт новые файлы, а не из кэша
-const FILES = {css: ["sayso-ui.css", "app.css", "old.css"], js: ["sayso-ui.js", "icons.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
+const FILES = {css: ["sayso-ui.css", "app.css"], js: ["sayso-ui.js", "icons.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
 document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.search}">`).join(""));</script>
 </head>
 <body class="s-app">
@@ -27,7 +27,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
       <div class="dropzone" id="drop" aria-hidden="true" data-n="1"><div class="deal"></div><b></b><p>Встанут в конец очереди. Исходные файлы останутся на месте.</p></div>
       <div class="player" id="player" data-dock aria-label="Прослушивание" hidden>
         <div><button class="s-btn icon" id="plPlay" data-tip="Слушать, пробел" aria-label="Слушать"><i data-ic="play solid"></i></button><button class="s-btn ghost sm skip" data-skip="-10" data-tip="Назад на 10 с">−10</button><button class="s-btn ghost sm skip" data-skip="10" data-tip="Вперёд на 10 с">+10</button></div>
-        <div class="mid"><b class="s-name" id="plName"><span></span><span></span></b><span class="time" id="plPos">0:00</span><input type="range" class="s-range" id="plSeek" min="0" max="0" step="0.1" value="0" aria-label="Место в записи"><span class="time" id="plDur">0:00</span></div>
+        <div class="mid"><b class="s-name" id="plName"><span></span><span></span></b><div class="lane" id="lane" data-tip="Кто когда говорит: щелчок – перейти к месту"></div><span class="time" id="plPos">0:00</span><input type="range" class="s-range" id="plSeek" min="0" max="0" step="0.1" value="0" aria-label="Место в записи"><span class="time" id="plDur">0:00</span></div>
         <div><button class="s-btn ghost icon sm" id="plMute" data-tip="Выключить звук" aria-label="Выключить звук"><i data-ic="volume-2"></i></button><input type="range" class="s-range vol" id="plVol" min="0" max="1" step="0.01" aria-label="Громкость"><button class="s-btn ghost sm rate" id="plRate" data-tip="Скорость" aria-haspopup="listbox" aria-expanded="false">1×</button><button class="s-btn ghost icon sm" id="plClose" data-tip="Закрыть" aria-label="Закрыть плеер"><i data-ic="x"></i></button></div>
         <audio id="audio" preload="auto"></audio>
       </div>
@@ -51,24 +51,17 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
       </div>
     </section>
 
-    <!-- ================= Правки: прежний редактор (вкладка появляется по «Открыть») ================= -->
-    <section class="pane" id="t-review" aria-label="Правки" hidden>
-      <div class="old" style="flex:1;min-height:0;display:flex">
-  <div class="rv-col">
-    <div class="rv-bar">
-      <h2 id="rvTitle"></h2>
-      <button class="primary" id="rvSave" title="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button>
-      <button id="rvFind" title="Найти и заменить (Ctrl+F, Ctrl+H)">Найти…</button>
-      <button id="rvFlag" title="К следующей реплике с ⚑">⚑ далее</button>
-      <button id="rvReset">Сбросить правки</button>
-      <span class="hint" tabindex="0" data-help="tip-review" aria-label="Справка">?</span>
-      <span class="rv-status" id="rvStatus"></span>
-    </div>
-    <div class="tip-src" id="tip-review" hidden></div>
-    <div class="rv-scroll" id="rvEditors"></div>
-  </div>
-      </div>
-      <div id="rvPlayerSlot"></div>   <!-- вне .old: плеер новый -->
+    <!-- ================= Правки: вкладка на каждую открытую расшифровку, участники в боковой колонке, плеер внизу ================= -->
+    <section class="pane rev" id="t-review" aria-label="Правки" hidden>
+      <div class="head rhead"><div class="rname"><div class="s-meta" id="rvLine"><span class="md" id="rvModel"></span><span id="rvSay" role="status"></span></div></div>
+        <div class="pair"><button class="s-btn ghost icon" id="rvUndo" data-tip="Отменить, Ctrl+Z" aria-label="Отменить"><i data-ic="undo-2"></i></button><button class="s-btn ghost icon" id="rvRedo" data-tip="Вернуть, Ctrl+Y" aria-label="Вернуть"><i data-ic="redo-2"></i></button></div>
+        <button class="s-btn icon" id="rvFind" data-tip="Найти и заменить, Ctrl+F" aria-label="Найти и заменить"><i data-ic="search"></i></button>
+        <button class="s-btn icon" id="rvFlag" data-tip="К следующей помеченной реплике" aria-label="К следующей помеченной реплике"><i data-ic="flag"></i></button>
+        <button class="s-btn ghost icon" id="rvHelp" data-tip="Справка" aria-label="Справка" popovertarget="help"><i data-ic="circle-question-mark"></i></button>
+        <button class="s-btn ghost icon" id="rvMore" data-tip="Ещё" aria-label="Ещё" aria-haspopup="menu" aria-expanded="false"><i data-ic="ellipsis"></i></button>
+        <button class="s-btn primary" id="rvSave" data-tip="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button></div>
+      <div class="rv-eds" id="rvEditors"></div>
+      <div id="rvPlayerSlot"></div>
     </section>
   </main>
 
@@ -89,6 +82,11 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
         <div class="chips" id="ppList"></div>
         <datalist id="ppPeople"></datalist>
       </div>
+    </div>
+    <div class="side-in s-scroll" data-for="t-review" role="group" aria-label="Участники" hidden>
+      <h2>Участники</h2>
+      <div id="rvVoices"></div>
+      <div class="s-input" style="flex:none"><i data-ic="user-plus"></i><input id="voiceAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
     </div>
     <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false"><i data-ic="settings"></i>Настройки</button><button class="s-btn ghost total" id="total" popovertarget="sum" data-tip="Распознано за всё время" aria-label="Распознано за всё время" aria-expanded="false"><i data-ic="audio-lines"></i><span id="totalNow"></span></button></div>
   </aside>
@@ -165,11 +163,26 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
   </div>
 </dialog>
 
-<dialog class="s-dialog s-app" id="nsDlg" aria-labelledby="nsT">
-  <h2 id="nsT">Кто это?</h2>
-  <div class="old" style="background:none;margin-top:12px"><div id="nsList"></div><div class="opt-note warn" id="nsErr"></div></div>
-  <footer><button class="s-btn" id="nsLater">Позже</button><button class="s-btn primary" id="nsOk">Готово</button></footer>
-</dialog>
+<div class="find s-app" id="find" role="dialog" aria-label="Найти и заменить" hidden>
+  <header><span>Найти и заменить</span><button class="s-btn ghost icon sm" data-f="close" data-tip="Закрыть, Esc" aria-label="Закрыть"><i data-ic="x"></i></button></header>
+  <div class="in"><div class="s-seg" role="group" aria-label="Действие"><i class="s-mark"></i><button aria-pressed="true" data-f="find">Найти</button><button aria-pressed="false" data-f="rep">Заменить</button></div>
+    <label class="f">Найти:<span class="s-input"><input id="fQ" list="fQl" spellcheck="false" autocomplete="off"></span></label>
+    <label class="f rp">Заменить на:<span class="s-input"><input id="fR" list="fRl" spellcheck="false" autocomplete="off"></span></label>
+    <div class="opts"><label class="s-line"><input type="checkbox" class="s-check" id="fW" checked>Слово целиком</label><label class="s-line"><input type="checkbox" class="s-check" id="fC">Учитывать регистр</label></div>
+    <div class="msg" id="fMsg" role="status"></div>
+    <footer><button class="s-btn rp" data-f="one">Заменить</button><button class="s-btn rp" data-f="all">Заменить все</button><button class="s-btn" data-f="next">Найти далее</button></footer></div>
+  <datalist id="fQl"></datalist><datalist id="fRl"></datalist>
+</div>
+<div class="help s-app" id="help" popover>
+  <p><b>Время</b> у реплики – прослушать её, <kbd class="s-kbd">Пробел</kbd> – пауза</p>
+  <p><b>Имя</b> человека – в карточке справа (настоящее – чтобы потом узнавать его по голосу), говорящий у реплики – в списке рядом со временем</p>
+  <p><b>Текст</b> правится как обычный: <kbd class="s-kbd">Enter</kbd> разрезает реплику у курсора, <kbd class="s-kbd">Backspace</kbd> в начале сливает с предыдущей, <kbd class="s-kbd">Delete</kbd> в конце – со следующей</p>
+  <p><kbd class="s-kbd">Ctrl+Z</kbd> / <kbd class="s-kbd">Ctrl+Y</kbd> – отменить / вернуть</p>
+  <p><b>Выделить реплики</b> – <kbd class="s-kbd">Ctrl</kbd> и щелчок (<kbd class="s-kbd">Shift</kbd> – подряд), цифра <kbd class="s-kbd">1</kbd>–<kbd class="s-kbd">9</kbd> или кнопка в полосе «Выделено» – говорящий у выделенных</p>
+  <p><b>Карточку человека</b> перетащить на другую или стрелки в ней – все его реплики другому; на реплику – она (или выделенные) к этому человеку</p>
+  <p><kbd class="s-kbd">Ctrl+F</kbd> / <kbd class="s-kbd">Ctrl+H</kbd> – найти и заменить</p>
+  <p><b>Флажок</b> у реплики – пометить «проверить», флажок наверху – к следующей помеченной</p>
+</div>
 
 <script>document.write(FILES.js.map(f => `<script src="${f + location.search}"><\/script>`).join(""))</script>
 </body>

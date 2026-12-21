@@ -1,5 +1,5 @@
 "use strict";
-// Каркас окна: события из Python, вкладки, вопросы и сообщения, и прежние экраны – диктофон, правки, настройки.
+// Каркас окна: события из Python, вкладки, вопросы и сообщения, диктофон и вкладки правок.
 // Экран «Записи» – queue.js, боковая колонка – side.js, плеер – player.js, редактор правок – review.js.
 const $ = id => document.getElementById(id);
 const LANG_NAMES = {auto: "Определится сам", ru: "Русский", en: "Английский", uk: "Украинский", be: "Белорусский",
@@ -100,12 +100,14 @@ function setPeople(list) { voices = list; renderVoices(); if (snap) drawQueue();
 let tabNow = "t-queue";
 const PANES = ["t-queue", "t-rec", "t-review"], tabBtn = () => tabNow === "t-review" ? rv && rv.tab.firstChild : document.querySelector(`#tabs [data-tab="${tabNow}"]`);
 function showTab(id) {
+  const was = tabNow;
   tabNow = id;
   if (tabBtn()) saysoUI.choose(tabBtn());
-  $("win").classList.toggle("wide", id === "t-review");
-  document.querySelectorAll(".side-in").forEach(s => { const on = s.dataset.for === id; if (on && s.hidden) saysoUI.move(s, {opacity: [0, 1]}, {duration: 200}); if (id !== "t-review") s.hidden = !on; });
+  document.querySelectorAll(".side-in").forEach(s => { const on = s.dataset.for === id; if (on && s.hidden) saysoUI.move(s, {opacity: [0, 1]}, {duration: 200}); s.hidden = !on; });
+  if (was === "t-review" && id !== "t-review") leaveReview();
   // плеер один: в правках – под расшифровкой, иначе – под очередью
   if (id === "t-review") $("rvPlayerSlot").append($("player")); else if ($("player").parentNode !== $("t-queue")) $("foot").before($("player"));
+  drawLane();
   saysoUI.slide($("main"), PANES.indexOf(id));
   if (id === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
   if (id === "t-queue") fitRows();
@@ -409,57 +411,34 @@ $("helloIn").oninput = () => helloBad("");
 $("helloIn").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("helloOk").click(); } };
 $("hello").addEventListener("close", () => { if (meFirst && !meDone) { meDone = true; saveMe(""); } });   // «Пропустить» и Esc: больше не спрашивать
 
-// ---------------------------------------------------------------- справка «?»
-// одна всплывающая подсказка поверх окна: боковая панель прокручивается и обрезала бы вложенную
-const tipLayer = document.createElement("div"), tipBox = document.createElement("div");
-tipLayer.className = "old layer"; tipLayer.append(tipBox); document.body.append(tipLayer);
-tipBox.className = "tip"; tipBox.popover = "manual"; tipBox.style.margin = 0; tipBox.style.inset = "auto"; tipBox.setAttribute("role", "tooltip");   // popover: поверх окна настроек
-function showTip(h) {
-  tipBox.innerHTML = $(h.dataset.help).innerHTML;
-  if (tipBox.matches(":popover-open")) tipBox.hidePopover();   // поднять над окном, открытым позже
-  tipBox.showPopover();
-  const r = h.getBoundingClientRect(), w = tipBox.offsetWidth, ht = tipBox.offsetHeight;
-  const left = Math.max(8, Math.min(r.left - 10, innerWidth - w - 8));
-  const top = Math.max(8, r.bottom + 6 + ht > innerHeight - 8 ? r.top - 6 - ht : r.bottom + 6);
-  tipBox.style.left = left + "px"; tipBox.style.top = top + "px";
-}
-$("tip-review").innerHTML = SaysoReview.HELP;   // шпаргалка правок – от общего редактора
-document.querySelectorAll(".hint").forEach(h => {
-  h.setAttribute("aria-describedby", h.dataset.help);   // текст справки – и для экранного диктора
-  h.onmouseenter = h.onfocus = () => showTip(h);
-  h.onmouseleave = h.onblur = () => { if (tipBox.matches(":popover-open")) tipBox.hidePopover(); };
-  h.onclick = () => showTip(h);
-});
-addEventListener("keydown", e => {   // Esc сначала убирает подсказку и только потом закрывает окно под ней
-  if (e.key === "Escape" && tipBox.matches(":popover-open")) { e.preventDefault(); e.stopPropagation(); tipBox.hidePopover(); }
-}, true);
-
 // ---------------------------------------------------------------- вкладки «Правки»
 // по вкладке на расшифровку (запись и модель), как в браузере: «Правки» у уже открытой – переход к ней; редактор – ui/review.js,
-// черновик – файлом у результата (Python), звук – общим плеером
-const rvs = new Map();   // ключ вкладки (запись и модель) -> {id – этот ключ, rec – id записи, ed, el, tab, title, status, onTime, savedEdits, draftTimer, draftBody}
+// черновик – файлом у результата (Python), звук – общим плеером (в правках у него лента: кто когда говорит)
+const rvs = new Map();   // ключ вкладки (запись и модель) -> {id – этот ключ, rec – id записи, tag, ed, el, side, tab, title, status, onTime, savedEdits, draftTimer, draftBody}
 let rv = null;   // показанная сейчас
 let rvDraftChain = Promise.resolve();
 function draftOp(id, body) {   // запись и удаление черновика – строго по очереди: удалённый не вернётся
-  const op = rvDraftChain.then(() => api.review_draft(id, body)).then(err => { if (err) toast(err); return !err; }, () => false);
+  const op = rvDraftChain.then(() => api.review_draft(id, body)).then(err => { if (err) toast(err, true); return !err; }, () => false);
   rvDraftChain = op;
   return op;   // -> записалось ли
 }
-const rvDirty = r => !!r.ed && r.ed.edits > 0 && r.ed.edits !== r.savedEdits;
+const rvDirty = x => !!x.ed && (x.ed.dirty || x.ed.typed);
+const rvTime = () => new Date().toLocaleTimeString("ru", {hour: "2-digit", minute: "2-digit"});
 async function openReview(it, tag) {
   const open = [...rvs.values()].find(x => x.rec === it.id && x.tag === tag);
   if (open) return showReview(open.id);
   const r = await api.review_open(it.id, tag);
-  if (r.error) return toast(r.error);
+  if (r.error) return toast(r.error, true);
   if (rvs.has(r.id)) return showReview(r.id);   // пока открывалась, щёлкнули ещё раз
-  const x = {id: r.id, rec: it.id, tag, ed: null, el: document.createElement("div"), tab: document.createElement("span"),
-    title: `${r.title} · ${modelTitle(tag)}`, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
-  x.el.className = "rv-ed";
-  $("rvEditors").appendChild(x.el);
+  const x = {id: r.id, rec: it.id, tag, ed: null, el: document.createElement("div"), side: document.createElement("div"), tab: document.createElement("span"),
+    title: `${r.title} · ${modelTitle(tag)}`, name: r.title, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
+  x.el.hidden = x.side.hidden = true;
+  $("rvEditors").append(x.el); $("rvVoices").append(x.side);
   x.tab.className = "etab";
   x.tab.innerHTML = `<button role="tab" aria-selected="false">${I("pencil")}<span data-full>${esc((it.reviews || []).length > 1 ? x.title : r.title)}</span></button><button class="s-tab-x" data-tip="Закрыть правки" aria-label="Закрыть правки">${I("x")}</button>`;
   x.tab.firstChild.onclick = () => showReview(x.id);
   x.tab.lastChild.onclick = () => closeReview(x.id);
+  x.tab.onauxclick = e => { if (e.button === 1) closeReview(x.id); };   // средней кнопкой, как в браузере
   $("tabs").append(x.tab);
   saysoUI.move(x.tab, {opacity: [0, 1], transform: ["translateX(-12px)", "none"]}, {duration: 350, easing: saysoUI.ease("spring")});
   rvs.set(x.id, x);
@@ -468,26 +447,63 @@ async function openReview(it, tag) {
 }
 function mountReview(x, r) {
   x.onTime = null;
+  const shown = rv === x && tabNow === "t-review";
   if (x.ed) x.ed.destroy();   // правки применены – прежний редактор со своими клавишами не нужен
-  x.ed = SaysoReview.create(x.el, r.data, {
+  x.ed = null;
+  x.ed = SaysoReview.create(x.el, x.side, r.data, {
     draft: r.draft,
     saveDraft: d => draftSoon(x, d),
-    play: (a, b) => playRange(x.rec, a, b),
+    play: (a, b) => { playRange(x.rec, a, b); pl.byReview = false; },
+    pause: () => { if (pl.id === x.rec) audioEl.pause(); },
+    playing: () => pl.id === x.rec && playing(),
     onTime: cb => { x.onTime = cb; },
     status: t => { x.applyMsg = false; rvStatus(x, t); },
+    changed: () => { if (x.ed && rv === x) drawRvBar(); },
+    people: () => (voices || []).map(p => p.name),
   });
+  if (shown) { x.ed.show(true); drawRvBar(); }
 }
-function rvStatus(x, t) {
+function rvStatus(x, t) {   // строка над текстом: модель · что сейчас
   x.status = t;
-  if (rv === x) $("rvStatus").textContent = $("rvStatus").title = t;
+  if (rv !== x) return;
+  $("rvModel").textContent = modelTitle(x.tag) + (t ? " · " : ""); $("rvSay").textContent = t;
 }
+function drawRvBar() {   // кнопки над текстом: отмена, «Применить»; лента в плеере
+  const x = rv;
+  if (!x || !x.ed) return;
+  $("rvUndo").disabled = !x.ed.canUndo; $("rvRedo").disabled = !x.ed.canRedo;
+  $("rvSave").disabled = !!x.saving || !rvDirty(x);
+  drawLane();
+}
+function drawLane() {   // в правках плеер этой записи показывает, кто когда говорит; щелчок по ленте – к месту
+  if (!$("player").dataset.ready) return;   // player.js ещё не загружен
+  const on = tabNow === "t-review" && !!rv && !!rv.ed && pl.id === rv.rec, dur = audioEl.duration || +$("plSeek").max || 0;
+  plBox.classList.toggle("laned", on);
+  const html = on ? rv.ed.lane(dur) : "";
+  if ($("lane")._html !== html) { $("lane").innerHTML = html; $("lane")._html = html; }
+}
+$("lane").onclick = e => {
+  if (!rv || !rv.ed || !isFinite(audioEl.duration)) return;
+  const r = e.currentTarget.getBoundingClientRect(), sec = (e.clientX - r.left) / r.width * audioEl.duration;
+  seekTo(sec); rv.ed.reach(sec);
+};
 function showReview(id) {
-  rv = rvs.get(id);
-  for (const x of rvs.values()) x.el.hidden = x !== rv;
-  $("rvTitle").textContent = $("rvTitle").title = rv.title;
-  $("rvStatus").textContent = $("rvStatus").title = rv.status;
+  const x = rvs.get(id), here = tabNow === "t-review";
+  if (rv && rv !== x && here) rv.ed.show(false);
+  rv = x;
+  for (const y of rvs.values()) { y.el.hidden = y !== rv; y.side.hidden = y !== rv; }
+  $("t-review").setAttribute("aria-label", "Правки: " + x.name);
+  rvStatus(x, x.status);
   showTab("t-review");
-  rv.tab.scrollIntoView({inline: "nearest"});
+  x.ed.show(true); drawRvBar();
+  x.tab.scrollIntoView({inline: "nearest"});
+  // плеер – этой записи, на паузе, пока ничего другого не играет; уйдёте из правок, не послушав, – уберётся
+  const it = snap && snap.items.find(y => y.id === x.rec);
+  if (it && pl.id !== x.rec && !playing()) { loadSource(it, false, 0, null, false).then(drawLane); pl.byReview = true; }   // pl – уже новый; послушают реплику – будет другой
+}
+function leaveReview() {   // ушли на «Записи» или «Диктофон»
+  if (rv && rv.ed) rv.ed.show(false);
+  if (pl.byReview && !playing()) closePlayer();
 }
 function draftSoon(x, d) {   // правки идут подряд: файл – не чаще раза в полсекунды; null – сразу
   clearTimeout(x.draftTimer);
@@ -501,39 +517,39 @@ function flushDraft(x) {
   if (body === undefined) return rvDraftChain;
   const n = x.ed.edits;
   return draftOp(x.id, body).then(ok => {   // видно, что правки не пропадут, хоть их ещё не применили
-    // только поверх счётчика правок: сообщение о применении (или его ошибке) не затирать
-    if (ok && body && rvs.get(x.id) === x && x.ed.edits === n && !x.applyMsg)
-      rvStatus(x, `правок: ${n} · черновик сохранён ${new Date().toLocaleTimeString("ru", {hour: "2-digit", minute: "2-digit"})}`);
+    // только поверх счётчика правок: «Реплика → …», «⚑ 1 из 3» и сообщение о применении не затирать
+    if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && /^правок: /.test(x.status)) rvStatus(x, `правок: ${n} · черновик сохранён ${rvTime()}`);
   });
 }
 async function saveReview(x = rv) {
-  if (!x || x.saving) return false;
-  if (!rvDirty(x)) {   // применять нечего: второй раз те же голоса легли бы в профили ещё раз
-    rvStatus(x, x.ed.edits ? "Эти правки уже применены" : "Правок нет");
-    return true;
-  }
-  x.saving = true;
-  const out = x.ed.payload(), n = x.ed.edits;
+  if (!x || !x.ed || x.saving) return false;   // ещё применяется: закрывать рано
+  if (!rvDirty(x)) return true;   // применять нечего: второй раз те же голоса легли бы в профили ещё раз
+  const out = x.ed.payload(), n = x.ed.edits, b = $("rvSave");
+  if (!x.ed.dirty) return true;   // дописанный текст вернул всё как было
+  x.saving = true; drawRvBar();
+  b.innerHTML = I("loader-circle", "s-spin"); b.setAttribute("aria-label", "Применяю правки"); rvStatus(x, "Применяю правки…");
   let r;
   try {
     await flushDraft(x);
     r = await api.review_save(x.id, JSON.stringify(out, null, 1));
-  } finally { x.saving = false; }
+  } catch (e) { r = {ok: false, text: String(e.message || e)}; }
+  finally { x.saving = false; b.textContent = "Применить"; b.removeAttribute("aria-label"); }
   x.applyMsg = true;   // сообщения о применении не затирать временем черновика
-  if (!r.ok) { rvStatus(x, r.text); return false; }
-  x.savedEdits = n;
+  if (!r.ok) { rvStatus(x, r.text); drawRvBar(); return false; }
+  x.savedEdits = n; x.ed.applied();
   rvStatus(x, r.text);
   if (x.ed.edits !== n) x.ed.keepDraft();   // правили, пока сохранялось: черновик (прежний убран) – заново
+  drawRvBar();
   return true;
 }
 async function reviewEvent(e) {
   const x = rvs.get(e.id);
   if (e.askNamesakes) askNamesakes(e.askNamesakes, e.id);
   if (!x) {   // правки этой записи уже закрыты: итог – всплывающим сообщением
-    if (!e.askNamesakes && e.done != null) toast(e.text);
+    if (!e.askNamesakes && e.done != null) toast(e.text, !!e.failed);
     return;
   }
-  if (e.failed) x.savedEdits = -1;   // не применились: правки снова не применены, черновик – вернуть
+  if (e.failed) { x.savedEdits = -1; x.ed.failed(); }   // не применились: правки снова не применены, черновик – вернуть
   if (e.text) { x.applyMsg = true; rvStatus(x, e.text); }
   // правили, пока применялось (или не применились): черновик – заново, к пересобранной странице
   if (e.done != null && x.ed.edits && x.ed.edits !== x.savedEdits) x.ed.keepDraft();
@@ -551,68 +567,85 @@ async function closeReview(id) {   // -> true, если закрыли
     if (rv !== x || tabNow !== "t-review") showReview(id);   // спрашивают про эту – её и видно
     const how = await ask3("Применить правки?", "Черновик подхватится, когда снова откроете запись", "Оставить черновиком", "Применить");
     if (!how || (how === "yes" && !await saveReview(x))) return false;
+    if (how === "mid") x.ed.payload();   // недописанный текст – в черновик
   }
   await flushDraft(x);   // «оставить черновиком»: подхватится при следующем открытии
   if (rvs.get(id) !== x) return true;
   api.review_close(id);
-  rvs.delete(id); x.ed.destroy(); x.el.remove(); x.tab.remove();
+  const here = rv === x && tabNow === "t-review", k = [...rvs.keys()].indexOf(id);
+  rvs.delete(id); x.ed.destroy(); x.el.remove(); x.side.remove(); x.tab.remove();
   if (rv === x) {   // закрыли показанную: соседняя вкладка правок, иначе очередь
     rv = null;
-    const next = [...rvs.values()].pop();
-    if (tabNow === "t-review") next ? showReview(next.id) : showTab("t-queue");
+    const rest = [...rvs.values()], next = rest[k] || rest[k - 1];
+    if (here) next ? showReview(next.id) : showTab("t-queue");
   }
   saysoUI.place($("tabs"));
   return true;
 }
 $("rvSave").onclick = () => saveReview();
+$("rvUndo").onclick = () => { if (rv) rv.ed.undo(); };
+$("rvRedo").onclick = () => { if (rv) rv.ed.redo(); };
+$("rvFind").onclick = () => { if (rv) rv.ed.find("find"); };
+$("rvFlag").onclick = () => { if (rv) rv.ed.nextFlag(); };
+$("rvMore").onclick = e => {
+  const x = rv;
+  if (!x) return;
+  saysoUI.pop(e.currentTarget, [{icon: "folder-open", text: "Открыть папку", id: "folder"}, "-", {icon: "rotate-ccw", text: "Сбросить правки", danger: true, id: "reset"}], {pick: async (t, o) => {
+    if (o.id === "folder") return toast(await api.open_folder(x.rec, x.tag), true);
+    if (await saysoUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить") && rvs.get(x.id) === x) x.ed.reset();
+  }});
+};
+$("help").addEventListener("beforetoggle", e => {   // справка – под «?», правым краем к ней
+  if (e.newState !== "open") return;
+  const r = $("rvHelp").getBoundingClientRect();
+  e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 440) + "px";
+});
+$("voiceAdd").onkeydown = e => { const v = e.target.value.trim(); if (e.key === "Enter" && v && rv) { rv.ed.addVoice(v); e.target.value = ""; } };
 document.addEventListener("keydown", e => {   // Ctrl+S во вкладке правок – «Применить»
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyS" || !rv || tabNow !== "t-review") return;
   e.preventDefault();
   if (e.repeat || document.querySelector("dialog[open]")) return;   // открыт вопрос – не применять поверх
   saveReview();
 });
-$("rvFind").onclick = () => { if (rv) rv.ed.find("replace"); };
-$("rvFlag").onclick = () => { if (rv) rv.ed.nextFlag(); };
-$("rvReset").onclick = async () => { const x = rv; if (x && await ask("Сбросить все правки?", "Сбросить", "Расшифровка станет такой, как была до них") && rvs.get(x.id) === x) x.ed.reset(); };
 
 // голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
-let nsId = "";   // чья вкладка правок спрашивает
 function askNamesakes(list, id) {
-  nsId = id;
-  const box = $("nsList");
-  box.innerHTML = "";
-  list.forEach(u => {
-    const d = document.createElement("div");
-    d.className = "ns"; d.dataset.name = u.name;
-    d.innerHTML = `<div class="q">Голос «<b></b>» не похож на сохранённый голос с этим именем</div>
-      <div class="ch"><button data-a="same">Тот же человек</button><button data-a="other">Другой человек</button></div>
-      <input type="text" hidden maxlength="200" spellcheck="false">`;
-    d.querySelector("b").textContent = u.name;
-    const inp = d.querySelector("input");
-    d.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
-      d.querySelectorAll("[data-a]").forEach(x => x.classList.toggle("on", x === b));
-      d.dataset.a = b.dataset.a;
-      inp.hidden = b.dataset.a !== "other";
-      if (!inp.hidden) { if (!inp.value) inp.value = u.name + " "; inp.focus(); }
-    });
-    box.appendChild(d);
-  });
-  $("nsErr").textContent = "";
-  if (!$("nsDlg").open) $("nsDlg").showModal();
+  document.querySelectorAll("dialog.same-ask").forEach(d => d.close());
+  const d = document.createElement("dialog");
+  d.className = "s-dialog s-app same-ask";
+  d.innerHTML = `<h2>Кто это?</h2>` + list.map((u, i) => `<div class="same" data-name="${esc(u.name)}"><p>Голос «${esc(u.name)}» не похож на сохранённый голос с этим именем</p>`
+      + `<div class="s-seg" role="group" aria-label="Кто это"><i class="s-mark" style="opacity:0"></i><button aria-pressed="false" data-a="same">Тот же человек</button><button aria-pressed="false" data-a="other">Другой человек</button></div>`
+      + `<div class="s-input" hidden><input placeholder="Имя" aria-label="Новое имя для «${esc(u.name)}»" maxlength="200" spellcheck="false"></div></div>`).join("")
+    + `<div class="s-help err" role="alert"></div><footer><button class="s-btn" data-x>Позже</button><button class="s-btn primary" data-ok>Готово</button></footer>`;
+  document.body.append(d);
+  const err = d.querySelector(".err");
+  d.onclick = async e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const q = b.closest(".same");
+    if (b.dataset.a) {
+      q.dataset.a = b.dataset.a; saysoUI.choose(b); q.querySelector(".s-mark").style.opacity = 1;
+      const f = q.querySelector("input"); f.parentNode.hidden = b.dataset.a !== "other"; err.textContent = "";
+      if (b.dataset.a === "other") f.focus();
+      return;
+    }
+    if (b.dataset.x !== undefined) return d.close();
+    const answers = {};
+    for (const s of d.querySelectorAll(".same")) {
+      const name = s.dataset.name, v = s.querySelector("input").value.trim();
+      if (!s.dataset.a) { err.textContent = `«${name}»: тот же человек или другой?`; return; }
+      if (s.dataset.a === "other" && (!v || v === name)) { err.textContent = `Другое имя для «${name}»`; return; }
+      answers[name] = s.dataset.a === "other" ? v : "";
+    }
+    const r = await api.review_namesakes(id, answers);
+    if (!r.ok) { err.textContent = r.text; return; }
+    d.close();
+    const x = rvs.get(id);
+    if (x) { x.ed.rename(answers); rvStatus(x, r.text); }   // имена уже в файле правок
+    else toast(r.text);
+  };
+  d.addEventListener("input", () => { err.textContent = ""; });
+  d.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.matches("input")) { e.preventDefault(); d.querySelector("[data-ok]").click(); } });
+  d.onclose = () => setTimeout(() => d.remove(), 220);
+  d.showModal();
 }
-$("nsLater").onclick = () => $("nsDlg").close();
-$("nsOk").onclick = async () => {
-  const answers = {}, err = $("nsErr");
-  for (const d of document.querySelectorAll("#nsList .ns")) {
-    if (!d.dataset.a) { err.textContent = `«${d.dataset.name}»: тот же человек или другой?`; return; }
-    const v = d.dataset.a === "other" ? d.querySelector("input").value.trim() : "";
-    if (d.dataset.a === "other" && (!v || v === d.dataset.name)) { err.textContent = `Другое имя для «${d.dataset.name}»`; return; }
-    answers[d.dataset.name] = v;
-  }
-  const r = await api.review_namesakes(nsId, answers);
-  if (!r.ok) { err.textContent = r.text; return; }
-  $("nsDlg").close();
-  const x = rvs.get(nsId);
-  if (x) { x.ed.rename(answers); rvStatus(x, r.text); }   // имена уже в файле правок
-  else toast(r.text);
-};
