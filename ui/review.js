@@ -643,6 +643,7 @@ window.SaysoReview = (() => {
       const f = t === "rep" && F("fQ").value ? F("fR") : F("fQ");
       f.focus(); f.select();
     }
+    let fBack = null, fAt = null;
     function findOpen(t) {
       if (!fnd) return;
       if (finder && finder !== fapi) finder.close();
@@ -653,6 +654,11 @@ window.SaysoReview = (() => {
       hit = -1; keep = null; finder = fapi;
       ["q", "r"].forEach(k => { F(`f${k.toUpperCase()}l`).innerHTML = HIST[k].map(v => `<option value="${h(v)}">`).join(""); });
       const fresh = fnd.hidden;
+      if (fresh) {   // закроют – фокус и курсор туда, откуда открыли; место – номером знака: строку перерисуют, пока фокус в поиске
+        fBack = document.activeElement; fAt = null;
+        const say = inText && s.focusNode && (s.focusNode.nodeType === 1 ? s.focusNode : s.focusNode.parentElement).closest(".s-say"), tr = say && say.closest(".s-turn[data-id]");
+        if (tr) { const pre = document.createRange(); pre.selectNodeContents(say); pre.setEnd(s.focusNode, s.focusOffset); const n = pre.toString().length; fAt = {id: +tr.dataset.id, a: n, b: n}; }
+      }
       fnd.hidden = false;
       if (fresh) { saysoUI.place(fnd.querySelector(".s-seg"), true); saysoUI.move(fnd, {opacity: [0, 1], transform: ["translateY(-8px) scale(.96)", "none"]}, {duration: 350, easing: saysoUI.ease("spring")}); }
       findTab(t);
@@ -661,6 +667,15 @@ window.SaysoReview = (() => {
     function findClose() {
       if (finder !== fapi) return;
       finder = null;
+      const was = fBack, sel = fAt && rangeOf(fAt), cur = hit >= 0 && hits[hit] ? rangeOf(hits[hit]) : null; fBack = fAt = null;
+      if (fnd && fnd.contains(document.activeElement)) {
+        if (was && was.isConnected && was.offsetParent && was.matches(".s-say") && box.contains(was)) {
+          // из текста: курсор – у найденного слова, как в Word; ничего не нашли – где был
+          const r = cur || sel, say = r && r.startContainer.parentElement && r.startContainer.parentElement.closest(".s-say");
+          (say || was).focus({preventScroll: true});
+          if (r && say) { r.collapse(false); getSelection().removeAllRanges(); getSelection().addRange(r); }
+        } else (was && was.isConnected && was.offsetParent && was !== document.body ? was : document.getElementById("rvFind")).focus({preventScroll: true});
+      }
       if (fnd) fnd.hidden = true;
       hits = []; hit = -1; keep = null;
       if (HL) { CSS.highlights.delete("s-find"); CSS.highlights.delete("s-find-cur"); }

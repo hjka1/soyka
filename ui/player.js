@@ -45,7 +45,7 @@ async function playItem(it) { if (pl.id === it.id) togglePlay(); else await load
 async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true) {   // autoplay = false – правки открыли: запись наготове, на паузе
   pl = {...noPl, id: it.id, name: it.name, converted: convert, start, stopAt, autoplay};
   plBox.classList.add("loading");
-  if (plBox.hidden) { plBox.getAnimations().forEach(a => a.cancel()); plBox.hidden = false; saysoUI.move(plBox, {transform: ["translateY(100%)", "none"], opacity: [0, 1]}, {duration: 350, easing: saysoUI.ease("spring")}); }
+  plSlide(true);
   cutName($("plName"), convert ? "Готовлю звук…" : it.name);
   $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start; plFill($("plSeek"));
   audioEl.removeAttribute("src"); audioEl.load(); playButtons();
@@ -71,9 +71,21 @@ async function playRange(id, a, b) {   // правки: реплика запи�
 }
 function closePlayer() {
   pl = {...noPl}; audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load(); playButtons(); drawLane();
-  const hide = () => { if (!pl.id) plBox.hidden = true; };
-  if (!plBox.hidden) saysoUI.move(plBox, {transform: ["none", "translateY(100%)"], opacity: [1, 0]}, {duration: 180, easing: saysoUI.ease("ease-out")})
-    .finished.then(hide, hide);   // перенос под очередь обрывает анимацию – спрятать всё равно
+  plSlide(false);
+}
+// плеер выезжает снизу и уезжает вниз – всегда с того места, где он сейчас: передумать можно на полпути
+let plGoing = null;   // уезжает: открыли снова – разворачивается, а не доезжает до конца и не выскакивает целиком
+function plSlide(on) {
+  const going = !!plGoing;
+  if (on ? plBox.hidden === false && !going : plBox.hidden || going) return;
+  const c = getComputedStyle(plBox), from = plBox.hidden ? ["translateY(100%)", 0] : [c.transform === "none" ? "none" : c.transform, +c.opacity];
+  plGoing = null; plBox.getAnimations().forEach(a => a.cancel());
+  plBox.hidden = false;
+  if (on) { saysoUI.move(plBox, {transform: [from[0], "none"], opacity: [from[1], 1]}, {duration: 350, easing: saysoUI.ease("spring")}); return; }
+  const a = plGoing = saysoUI.move(plBox, {transform: [from[0], "translateY(100%)"], opacity: [from[1], 0]}, {duration: 180, easing: saysoUI.ease("ease-out"), fill: "forwards"});
+  // перенос под очередь обрывает анимацию – спрятать всё равно
+  const hide = () => { if (plGoing !== a) return; plGoing = null; if (!pl.id) plBox.hidden = true; a.cancel(); };
+  a.finished.then(hide, hide);
 }
 const playing = () => !!pl.id && !!audioEl.getAttribute("src") && !audioEl.paused;
 function markPlay(b, me, still) {   // кнопка у записи: still – только что нарисована, без перехода

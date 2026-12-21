@@ -86,14 +86,14 @@ function drawNeeds() {   // строки появляются и уходят с
   drawPct();
 }
 function fold(e, on) {   // высота вместе с отступом: то, что ниже, едет, а не прыгает
-  const h = e.hidden ? 0 : e.offsetHeight;
+  const c = getComputedStyle(e), h = e.hidden ? 0 : e.offsetHeight, o = e.hidden ? 0 : +c.opacity, pad = e.hidden ? "0px" : c.paddingTop;   // с того места, где она сейчас
   e.getAnimations().forEach(a => a.cancel());
   if (!on && e.hidden) return;
   e.hidden = false;
   const full = e.offsetHeight, end = () => { e.style.overflow = ""; if (!on) { e.hidden = true; e.innerHTML = ""; } };
   if (!e.offsetParent) return end();
   e.style.overflow = "clip";
-  saysoUI.move(e, {height: [h + "px", (on ? full : 0) + "px"], paddingTop: [h ? "8px" : "0px", on ? "8px" : "0px"], opacity: [h ? 1 : 0, on ? 1 : 0]},
+  saysoUI.move(e, {height: [h + "px", (on ? full : 0) + "px"], paddingTop: [pad, on ? "8px" : "0px"], opacity: [o, on ? 1 : 0]},
     {duration: on ? 350 : 200, easing: saysoUI.ease(on ? "spring" : "ease-out")}).finished.then(end, () => {});
 }
 function drawPct() {
@@ -158,15 +158,18 @@ tide.addEventListener("keydown", e => {
   const n = {ArrowLeft: hot < 0 ? DAYS - 1 : hot - 1, ArrowRight: hot + 1, Home: 0, End: DAYS - 1}[e.key];
   if (n !== undefined) { e.preventDefault(); showDay(Math.max(0, Math.min(DAYS - 1, n))); }
 });
+let sumT = [];   // шаги набегания числа: при новом открытии прежние не должны догонять
 sum.addEventListener("beforetoggle", e => {
+  sumT.forEach(clearTimeout); sumT = [];
   if (e.newState !== "open") return;
+  const back = +getComputedStyle(sum).opacity > .05;   // открыли, пока гасла: число и столбики уже на месте – не набегать заново
   const r = total.getBoundingClientRect(), all = allMin(), zero = k => { const m = all * k | 0; return `${String(m / 60 | 0).padStart(String(all / 60 | 0).length, "0")} ч ${String(m % 60).padStart(2, "0")} мин`; };
   sum.style.left = Math.max(8, r.right - 320) + "px"; sum.style.bottom = innerHeight - r.top + 8 + "px";
   hot = -1; tide.classList.remove("hot"); $("sumSay").textContent = "распознано за всё время"; $("sumFrom").textContent = dayName(0); tideH();
   // число набегает до итога, волна проходит слева направо
-  const now = $("sumNow"); now.className = "s-clock"; now.innerHTML = ""; delete now.dataset.v; big(calmNow() ? span(all) : zero(0));
-  if (calmNow()) return;
-  [.45, .75, .92, 1].forEach((k, i) => setTimeout(() => { if (sum.matches(":popover-open") && hot < 0) big(k === 1 ? span(allMin()) : zero(k)); }, 90 + i * 110));
+  const now = $("sumNow"); now.className = "s-clock"; now.innerHTML = ""; delete now.dataset.v; big(calmNow() || back ? span(all) : zero(0));
+  if (calmNow() || back) return;
+  sumT = [.45, .75, .92, 1].map((k, i) => setTimeout(() => { if (sum.matches(":popover-open") && hot < 0) big(k === 1 ? span(allMin()) : zero(k)); }, 90 + i * 110));
   [...tide.children].forEach((b, i) => saysoUI.move(b, {transform: ["scaleY(.04)", "none"], opacity: [.2, 1]}, {duration: 600, delay: 60 + i * 9, easing: saysoUI.ease("spring-pop")}));
 });
 sum.addEventListener("toggle", e => total.setAttribute("aria-expanded", String(e.newState === "open")));
