@@ -1,4 +1,5 @@
-"""На чём можно считать: процессор, встроенная видеокарта Intel (OpenVINO), NVIDIA (CUDA).
+"""На чём можно считать: процессор, встроенная видеокарта Intel (OpenVINO), NVIDIA (CUDA),
+любая видеокарта через Vulkan (transcribe.cpp).
 
 Программа ничего не выбирает молча: detect() говорит, что есть и почему чего-то нет,
 выбор устройства за пользователем (ключ --device, в окне – список).
@@ -17,8 +18,9 @@ from dataclasses import dataclass
 from errors import SaysoError
 from places import NO_WINDOW
 
-CPU, INTEL, CUDA = "cpu", "intel", "cuda"
-TITLES = {CPU: "Процессор", INTEL: "Видеокарта Intel (OpenVINO)", CUDA: "Видеокарта NVIDIA (CUDA)"}
+CPU, INTEL, CUDA, VULKAN = "cpu", "intel", "cuda", "vulkan"
+TITLES = {CPU: "Процессор", INTEL: "Видеокарта Intel (OpenVINO)", CUDA: "Видеокарта NVIDIA (CUDA)",
+          VULKAN: "Видеокарта (Vulkan)"}
 # RTX 50 (Blackwell, вычислительная версия 12.0) работает с CUDA 12.8, а ей нужен драйвер 570 или новее
 MIN_DRIVER_BLACKWELL = 570
 
@@ -310,14 +312,36 @@ def nvidia_gpu(need: str) -> Device:
     return Device(CUDA, TITLES[CUDA], True, f"{name}, драйвер {driver}" if cards else name)
 
 
+@functools.lru_cache(maxsize=1)
+def vulkan_gpu() -> Device:
+    """Видеокарта для transcribe.cpp (asr/tcpp.py). Если их две, берётся дискретная – её и видно в названии."""
+    from . import tcpp
+
+    try:
+        card = tcpp.vulkan_card(tcpp.library().backends())
+    except (SaysoError, RuntimeError, OSError) as e:
+        return Device(VULKAN, TITLES[VULKAN], False, str(e))
+    if card is None:
+        return Device(VULKAN, TITLES[VULKAN], False, "видеокарты с Vulkan нет (или не установлен её драйвер)")
+    place = "Дискретная" if card.device_type == "gpu" else "Встроенная"
+    return Device(VULKAN, f"{place} видеокарта {_vendor(card.description)}".strip(), True, f"{card.description}, Vulkan")
+
+
+def gpu(key: str, cuda_runtime: str) -> Device:
+    """Видеокарта по ключу --device: есть ли она на этой машине и почему нет."""
+    if key == INTEL:
+        return intel_gpu()
+    return vulkan_gpu() if key == VULKAN else nvidia_gpu(cuda_runtime)
+
+
 def detect(backend_devices: tuple[str, ...], cuda_runtime: str) -> list[Device]:
-    """Все три устройства для модели: доступно ли и почему нет. backend_devices – что модель умеет вообще."""
+    """Все устройства для модели: доступно ли и почему нет. backend_devices – что модель умеет вообще."""
     out = [Device(CPU, TITLES[CPU], True, f"{cpu_threads()} потоков")]
-    for key in (INTEL, CUDA):
+    for key in (INTEL, CUDA, VULKAN):
         if key not in backend_devices:
             out.append(Device(key, TITLES[key], False, "эта модель на ней не работает"))
         else:
-            out.append(intel_gpu() if key == INTEL else nvidia_gpu(cuda_runtime))
+            out.append(gpu(key, cuda_runtime))
     return out
 
 

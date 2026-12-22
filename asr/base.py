@@ -69,6 +69,7 @@ class Backend:
     devices: tuple[str, ...] = ("cpu",)
     languages: tuple[str, ...] | None = None  # None: модель принимает любой код языка (Whisper)
     language_free = False  # язык модели не задаётся: распознаёт свои языки сама (GigaAM v4 – русский и английский)
+    one_build = False  # файлы модели одни на все устройства; иначе сборку для видеокарты докачивает сам запуск
     cuda_runtime = "onnxruntime"  # через что модель работает с NVIDIA: onnxruntime или ctranslate2
 
     @classmethod

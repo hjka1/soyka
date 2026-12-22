@@ -4,6 +4,7 @@ sherpa-onnx>=2.0
 soundfile>=0.13
 numpy>=2.0
 onnxruntime>=1.20
+transcribe-cpp==0.6.0
 onnx>=1.17
 sentencepiece>=0.2
 pywebview>=6.0

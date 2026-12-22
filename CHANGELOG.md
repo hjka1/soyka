@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- GigaAM v4 on any graphics card with Vulkan: the model "GigaAM v4 (Vulkan)" (`--asr gigaam-v4-rnnt-cpp`, devices `cpu` and `vulkan`), the same RNN-T model on transcribe.cpp (`asr/tcpp.py`). It stands next to the old engine, with its own file (GGUF, 255 MB, one for all devices) and its own results folder, until it is tried on more cards. On a 7-minute meeting, i5-13500H with Iris Xe: old engine on the CPU 24.5 s, new one 21.6 s on the CPU and 13.7 s on the card; word errors 18.8, 18.6 and 18.7%, speakers right in 80.7% each. The model loads in half a second instead of eight. `--device vulkan` without `--asr` picks it. The packages `transcribe-cpp` and `transcribe-cpp-native` are in `requirements.txt` and in the built program.
 - The window's new look on all four screens: "Записи", the settings, the recorder and corrections. The design system (`.claude/skills/sayso-ui`) is copied into `ui/` by its own build script (Inter, icons, light and dark theme after Windows), and a test keeps the copies the same. What is new in use:
   - Only the buttons that can be pressed now are shown under the queue: "Начать", "Продолжить", "Скачать и начать", "Пауза", "Остановить после текущей", "Стоп", with the time left next to them.
   - A missing model is downloaded from the right column, next to the model itself; several downloads wait in line and each can be cancelled. "Скачать и начать" starts the queue when they finish. "Стоп" cancels the downloads too.

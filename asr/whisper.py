@@ -46,6 +46,7 @@ class WhisperBackend(Backend):
     name = "whisper"
     title = "Whisper (faster-whisper)"
     devices = ("cpu", "cuda")
+    one_build = True
     cuda_runtime = "ctranslate2"
 
     @classmethod

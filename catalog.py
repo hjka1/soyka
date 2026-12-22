@@ -35,6 +35,7 @@ class Model:
 # остальные размеры Whisper не мерили – прикидка по числу слоёв
 MODELS = [
     Model("gigaam-v4-rnnt", "gigaam-v4-rnnt", None, "GigaAM v4 RNN-T", 255, 1.0),
+    Model("gigaam-v4-rnnt-cpp", "gigaam-v4-rnnt-cpp", None, "GigaAM v4 (Vulkan)", 255, 0.88),  # замер в asr/tcpp.py
     Model("gigaam-v4-ctc", "gigaam-v4-ctc", None, "GigaAM v4 CTC", 243, 1.12),
     Model("gigaam-ml-v2", "gigaam-ml-v2", None, "GigaAM Multilingual-v2", 811, 2.05),
     Model("whisper-small", "whisper", "small", "Whisper small", 484, 3.5),
@@ -110,10 +111,10 @@ def missing(opts, models_dir: Path) -> list[dict]:
     out = []
     key = key_of(opts)
     m = next((m for m in MODELS if m.key == key), None)
-    # GigaAM на видеокарте берёт свою сборку и докачивает её сама при запуске (кнопка качает сборку
-    # для процессора); Whisper один на все устройства. Модель не из окна (Whisper tiny, base) скачать
+    # прежняя GigaAM на видеокарте берёт свою сборку и докачивает её сама при запуске (кнопка качает сборку
+    # для процессора); у Whisper и transcribe.cpp файлы одни на все устройства. Модель не из окна (Whisper tiny, base) скачать
     # в окне негде – её скачает сам запуск
-    if m and m.window and (opts.device == "cpu" or m.asr == "whisper") and not downloaded(key, models_dir):
+    if m and m.window and (opts.device == "cpu" or asr.backend_class(m.asr).one_build) and not downloaded(key, models_dir):
         out.append({"key": key, "field": "model", "what": "модель", "title": f"модель {m.title}", "mb": m.mb})
     for device, lib, title in (("intel", OPENVINO, "OpenVINO"), ("cuda", CUBLAS, "NVIDIA cuBLAS")):
         if opts.device == device and not downloaded(lib, models_dir):

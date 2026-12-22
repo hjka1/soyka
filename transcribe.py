@@ -70,7 +70,8 @@ def main() -> int:
     ap.add_argument("--asr", default=None, choices=asr.names(),
                     help=f"модель распознавания (по умолчанию {asr.DEFAULT}, а с --model – whisper)")
     ap.add_argument("--device", default="cpu",
-                    help="на чём считать распознавание: cpu, intel (встроенная видеокарта Intel) или cuda (NVIDIA); "
+                    help="на чём считать распознавание: cpu, intel (встроенная видеокарта Intel), cuda (NVIDIA) "
+                         "или vulkan (любая видеокарта, модель gigaam-v4-rnnt-cpp); "
                          "что есть на этой машине – --list-devices")
     ap.add_argument("--list-devices", action="store_true", help="показать, на чём может работать каждая модель, и выйти")
     ap.add_argument("--model", default=None,
@@ -136,11 +137,11 @@ def list_devices() -> None:
             seen[key] = devices.detect(cls.devices, cls.cuda_runtime)
         print(f"{name}{' (по умолчанию)' if name == asr.DEFAULT else ''}:")
         for d in seen[key]:
-            print(f"  {'да ' if d.ok else 'нет'}  --device {d.key:5}  {d.title}: {d.why}"
+            print(f"  {'да ' if d.ok else 'нет'}  --device {d.key:6}  {d.title}: {d.why}"
                   + (f" ({d.note})" if d.note else ""))
 
 
-FALLBACK = ("gigaam-ml-v2", "whisper")  # если модель по умолчанию не умеет язык или устройство
+FALLBACK = ("gigaam-v4-rnnt-cpp", "gigaam-ml-v2", "whisper")  # если модель по умолчанию не умеет язык или устройство
 
 
 def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru", device: str = "cpu",

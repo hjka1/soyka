@@ -159,6 +159,7 @@ transcribe.bat "C:\записи\встреча.mp4" --speakers
 4. **Модели** скачиваются сами при первой нужде, с докачкой и проверкой sha256: GigaAM (250 МБ) при первом прогоне, модели ролей (47 МБ из релизов sherpa-onnx на GitHub) при первом `--speakers`, Whisper – при первом выборе `--asr whisper`. Скачать заранее, например перед работой без интернета: `get_models.bat` (с `--asr gigaam-v4-rnnt` – и модель распознавания). Папку моделей можно перенести на другой диск: файл `settings.json` в папке программы, `{"models_dir": "D:/sayso-models"}`.
    Встроенная видеокарта Intel (Iris Xe, Arc) считает GigaAM вдвое быстрее процессора, но пока экспериментально: на Iris Xe со старым драйвером на тестовой встрече было на 3 пункта больше ошибок в словах. Включить: скачать OpenVINO в окне (Настройки → Модели, 87 МБ, распаковывается в `models\openvino`) или `get_models.bat --device intel`, потом ключ `--device intel` (при первом запуске скачается fp16-вариант модели, 466 МБ).
    Видеокарта NVIDIA считает только Whisper (работает на RTX 4070 и RTX 5050). Нужна библиотека cuBLAS: окно (Настройки → Модели, 568 МБ) или `get_models.bat --device cuda`, потом `--asr whisper --device cuda`.
+   GigaAM на любой видеокарте с Vulkan (Intel, NVIDIA, AMD) считает модель «GigaAM v4 (Vulkan)», `--asr gigaam-v4-rnnt-cpp --device vulkan` (на проверке): та же GigaAM v4 RNN-T через [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), отдельный файл 255 МБ, один и для процессора. На Iris Xe семь минут встречи – 14 с против 24 с на процессоре, от батареи 18–32 с; ошибок в словах столько же. Если видеокарт две, берётся дискретная. Первый запуск на видеокарте дольше.
    Что доступно на этой машине и почему: `transcribe.bat --list-devices`.
 5. **Первый прогон.** Вырежьте две минуты записи, `ffmpeg -i встреча.mp4 -t 120 -c copy кусок.mp4`, и запустите
    ```
@@ -190,6 +191,7 @@ sayso\
     diar\sherpa-onnx-pyannote-segmentation-3-0\model.int8.onnx
     diar\nemo_en_titanet_small.onnx
     gigaam-v4\, vad\   GigaAM и детектор речи, качаются при первом прогоне
+    gigaam-v4-cpp\    GigaAM v4 для transcribe.cpp, если выбрана
     openvino\         OpenVINO для видеокарты Intel (около 260 МБ), если скачан из окна
     openvino-cache\   подготовленные для видеокарты Intel модели (до 2,5 ГБ); удалить можно, следующий запуск будет на ~15 с дольше
     (сюда же Whisper скачает свои папки)

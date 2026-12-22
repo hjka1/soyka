@@ -20,7 +20,7 @@ from asr import chunks
 def main() -> int:
     ap = argparse.ArgumentParser(description="Скачать модели заранее")
     ap.add_argument("--asr", choices=asr.names(), help="ещё и модель распознавания (Whisper – размер medium)")
-    ap.add_argument("--device", default="cpu", help="для какого устройства модель распознавания: cpu, intel, cuda "
+    ap.add_argument("--device", default="cpu", help="для какого устройства модель распознавания: cpu, intel, cuda, vulkan "
                                                    "(для видеокарты другая сборка модели)")
     args = ap.parse_args()
     d = places.models()

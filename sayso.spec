@@ -1,11 +1,11 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Сборка sayso.exe одной папкой (dist\\sayso): build_exe.bat. Модели в сборку не входят – программа
 скачивает их сама; данные – в %LOCALAPPDATA%\\sayso (places.py). ffmpeg рядом кладёт build_exe.bat."""
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
 
 # модули моделей подключаются по имени (asr.backend_class) – сборщик их сам не видит
 MODELS = ["asr.whisper", "asr.gigaam", "asr.chunks", "asr.devices", "asr.download", "asr.ovruntime",
-          "asr.cudalibs"]
+          "asr.cudalibs", "asr.tcpp", "transcribe_cpp", "transcribe_cpp_native", "transcribe_cpp_native._contract"]
 # OpenVINO программа скачивает сама, уже после сборки (asr/ovruntime.py): что он импортирует, должно быть внутри
 OPENVINO = ["packaging", "packaging.version", "functools", "importlib.util", "importlib.metadata", "importlib.resources",
             "inspect", "io", "logging", "pathlib", "traceback", "types", "typing", "warnings", "ctypes", "tempfile",
@@ -19,8 +19,11 @@ a = Analysis(
            ("ui/sayso-ui.js", "ui"), ("ui/icons.js", "ui"), ("ui/app.js", "ui"), ("ui/side.js", "ui"), ("ui/queue.js", "ui"), ("ui/settings.js", "ui"),
            ("ui/player.js", "ui"), ("ui/review.js", "ui"), ("ui/fonts", "ui/fonts"), ("ui/licenses", "ui/licenses"), ("LICENSE", "."),
            *collect_data_files("faster_whisper"),  # детектор речи Whisper
+           *copy_metadata("transcribe-cpp-native"),  # по нему transcribe_cpp находит свои dll
+           *collect_data_files("transcribe_cpp_native"),
            *collect_data_files("soundcard")],  # описания функций Windows для cffi
-    binaries=collect_dynamic_libs("sherpa_onnx"),  # свой onnxruntime.dll – в своей папке, не общий с пакетом onnxruntime
+    binaries=collect_dynamic_libs("transcribe_cpp_native") +  # ggml-*.dll она выбирает сама, по процессору и видеокарте
+    collect_dynamic_libs("sherpa_onnx"),  # свой onnxruntime.dll – в своей папке, не общий с пакетом onnxruntime
     excludes=["tkinter", "pytest", "_pytest", "setuptools", "pip", "pygments"],
     noarchive=False,
 )

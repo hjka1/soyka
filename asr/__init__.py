@@ -16,6 +16,7 @@ from .base import THREADS, Backend, Segment, Word
 BACKENDS: dict[str, tuple[str, str]] = {
     "whisper": ("whisper", "WhisperBackend"),
     "gigaam-v4-rnnt": ("gigaam", "RNNTBackend"),
+    "gigaam-v4-rnnt-cpp": ("tcpp", "GGMLBackend"),
     "gigaam-v4-ctc": ("gigaam", "CTCBackend"),
     "gigaam-ml-v2": ("gigaam", "MultilingualBackend"),
 }
@@ -44,7 +45,7 @@ def create(name: str, device: str = "cpu", models_dir: Path | None = None, model
     if device != "cpu":  # есть ли оно на этой машине – до скачивания и загрузки модели
         from . import devices
 
-        dev = devices.intel_gpu() if device == devices.INTEL else devices.nvidia_gpu(cls.cuda_runtime)
+        dev = devices.gpu(device, cls.cuda_runtime)
         if not dev.ok:
             raise SaysoError(f"{dev.title} недоступна: {dev.why}")
         if dev.note:
