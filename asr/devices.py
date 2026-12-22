@@ -186,7 +186,9 @@ def _nvidia() -> list[tuple[str, int, float]]:
 
 
 def _dxgi_adapters() -> list[str]:
-    """Названия видеокарт из DXGI – напрямую, без программной «Microsoft Basic Render Driver»."""
+    """Названия видеокарт из DXGI – напрямую, без программной «Microsoft Basic Render Driver». Её узнают
+    по отметке «программная» и по номеру (Microsoft 0x1414, устройство 0x8C): в виртуальной машине без
+    видеокарты Windows отметку не ставит."""
     ptr, u32 = ctypes.c_void_p, ctypes.c_uint32
 
     class Guid(ctypes.Structure):
@@ -211,7 +213,8 @@ def _dxgi_adapters() -> list[str]:
             break
         ok = not call(card, 10, ctypes.POINTER(Desc))(card, ctypes.byref(d))  # GetDesc1
         call(card, 2)(card)  # Release
-        if ok and not d.flags & 2 and d.name.strip() not in out:  # 2 – программная
+        soft = d.flags & 2 or (d.ids[0], d.ids[1]) == (0x1414, 0x8C)  # 2 – программная
+        if ok and not soft and d.name.strip() not in out:
             out.append(d.name.strip())
     call(factory, 2)(factory)
     return out
