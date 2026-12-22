@@ -418,3 +418,47 @@ impl Store {
         !self.working() && self.worker.reset() && places::save_settings(json!({"models_dir": path})).is_ok()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::io::{BufRead, BufReader};
+
+    /// Сервер с докачкой, который обрывает первые cuts ответов на середине.
+    fn server(data: Vec<u8>, mut cuts: usize) -> String {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/файл", l.local_addr().unwrap());
+        std::thread::spawn(move || for mut s in l.incoming().flatten() {
+            let from = BufReader::new(&s).lines().map_while(Result::ok).take_while(|l| !l.is_empty())
+                .filter_map(|l| l.to_lowercase().strip_prefix("range: bytes=")?.trim_end_matches('-').parse::<usize>().ok()).last();
+            let body = &data[from.unwrap_or(0)..];
+            let head = if from.is_some() { "206 Partial Content" } else { "200 OK" };
+            write!(s, "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
+            let n = if cuts > 0 { cuts -= 1; body.len() / 2 } else { body.len() };
+            s.write_all(&body[..n]).ok();
+        });
+        url
+    }
+
+    #[test]
+    fn a_cut_download_goes_on_and_a_wrong_file_is_refused() {
+        let data: Vec<u8> = (0..700_000u32).map(|i| (i * 7 % 251) as u8).collect();
+        let sha: String = Sha256::digest(&data).iter().map(|b| format!("{b:02x}")).collect();
+        let d = crate::testing::folder("models");
+        let (dst, part) = (d.join("м.gguf"), d.join("м.gguf.part"));
+        let mut most = 0;
+        assert!(download(&server(data.clone(), 1), &dst, &sha, &mut |n| { most = n; true }).unwrap());
+        assert_eq!((std::fs::read(&dst).unwrap() == data, most, part.exists()), (true, 700_000, false));
+        // отменили: скачанное остаётся и потом докачивается
+        let other = d.join("д.gguf");
+        assert!(!download(&server(data.clone(), 0), &other, &sha, &mut |n| n < 100_000).unwrap());
+        assert!(!other.exists() && places::with_suffix(&other, ".part").exists());
+        assert!(download(&server(data.clone(), 0), &other, &sha, &mut |_| true).unwrap() && std::fs::read(&other).unwrap() == data);
+        // отмена слышна и без связи: никто не отвечает
+        let t = std::time::Instant::now();
+        assert!(!download("http://127.0.0.1:9/", &d.join("н"), &sha, &mut |_| false).unwrap() && t.elapsed().as_secs() < 10);
+        let bad = d.join("п.gguf");
+        assert!(download(&server(vec![1; 5000], 0), &bad, &sha, &mut |_| true).unwrap_err().to_string().contains("не совпал"));
+        assert!(!bad.exists() && !places::with_suffix(&bad, ".part").exists());
+    }
+}
