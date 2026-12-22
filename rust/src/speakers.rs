@@ -88,7 +88,7 @@ pub fn extractor(models: &Path, threads: i32) -> Result<SpeakerEmbeddingExtracto
         .context("модель голосов не загрузилась")
 }
 
-fn embed(ext: &SpeakerEmbeddingExtractor, samples: &[f32]) -> Result<Vec<f32>> {
+pub fn embed(ext: &SpeakerEmbeddingExtractor, samples: &[f32]) -> Result<Vec<f32>> {
     let st = ext.create_stream().context("голос: поток не создан")?;
     st.accept_waveform(SR as i32, samples);
     st.input_finished();

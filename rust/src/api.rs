@@ -8,6 +8,7 @@ use std::thread::JoinHandle;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
+use crate::dictaphone::{Dictaphone, HOLD};
 use crate::models::Store;
 use crate::player::Player;
 use crate::queue::{Added, Emit, Item, Queue, Worker};
@@ -17,8 +18,6 @@ use crate::{apply, asr, cpu, estimate, models, people, places, rename, transcrip
 const CLOSE_WAIT: u64 = 20; // секунд ждать при закрытии, пока остановленная запись сохранит место
 const VOICES_BUSY: &str = "Имя меняется, когда очередь стоит и правки применены";
 const QUEUE_BUSY: &str = "Настройки меняются, когда очередь стоит";
-const HOLD: &str = "Очередь на паузе, пока идёт текст на ходу";
-const NO_RECORDER: &str = "диктофон на Rust ещё не перенесён";
 
 /// Окна выбора файлов: их умеет только само окно.
 pub trait Dialogs: Send + Sync {
@@ -30,6 +29,7 @@ pub struct Api {
     queue: Arc<Queue>,
     worker: Arc<Worker>,
     models: Arc<Store>,
+    dictaphone: Arc<Dictaphone>,
     player: Player,
     emit: Emit,
     dialogs: Box<dyn Dialogs>,
@@ -127,9 +127,11 @@ impl Api {
     pub fn new(emit: Emit, dialogs: Box<dyn Dialogs>) -> Result<Arc<Self>> {
         let queue = Arc::new(Queue::load());
         let worker = Worker::new(queue.clone(), emit.clone());
-        let find = queue.clone();
+        let models = Store::new(worker.clone(), emit.clone());
+        let (find, start) = (queue.clone(), models.clone());
         Ok(Arc::new(Self {
-            models: Store::new(worker.clone(), emit.clone()),
+            dictaphone: Dictaphone::new(queue.clone(), worker.clone(), emit.clone(), Box::new(move || start.start())),
+            models,
             player: Player::new(Arc::new(move |id| Some(find.get(id)?.path)))?,
             queue, worker, emit, dialogs, removed: Default::default(), reviews: Default::default(), applying: Default::default(),
         }))
@@ -262,11 +264,17 @@ impl Api {
             "cancel_download" => done(self.models.cancel(id)),
             "delete_model" => self.models.delete(id),
 
-            "rec_info" | "rec_state" | "rec_source" => json!({"recording": false, "sec": 0, "on": {"mic": false, "sys": false}, "levels": {}, "missing": {},
-                                                              "path": "", "available": {"mic": NO_RECORDER, "sys": NO_RECORDER}, "live": false}),
-            "rec_start" | "rec_stop" => error(NO_RECORDER),
-            "live_set" => json!({"on": false, "error": NO_RECORDER}),
-            "live_people" | "live_add" | "live_rename" | "live_merge" | "live_remove" => json!({"rows": [], "labels": {}}),
+            "rec_info" => self.dictaphone.info(),
+            "rec_state" => self.dictaphone.now(),
+            "rec_source" => self.dictaphone.source(a.str(0), a.on(1)),
+            "rec_start" => self.dictaphone.start(),
+            "rec_stop" => self.dictaphone.stop(a.on(0)),
+            "live_set" => self.dictaphone.live_set(a.on(0)),
+            "live_people" => self.dictaphone.panel(),
+            "live_add" => self.dictaphone.add(a.str(0).trim()),
+            "live_rename" => self.dictaphone.rename(a.int(0)? as usize, a.str(1).trim()),
+            "live_merge" => self.dictaphone.merge(a.int(0)? as usize, a.int(1)? as usize),
+            "live_remove" => self.dictaphone.remove(a.int(0)? as usize),
             _ => bail!("нет метода {name}"),
         })
     }
@@ -277,6 +285,7 @@ impl Api {
 
     /// Окно закрывается: место записи в работе сохраняется, правки дописываются.
     pub fn close(&self) {
+        self.dictaphone.close();
         if self.worker.busy() {
             self.worker.resume();
             self.worker.hold(false);

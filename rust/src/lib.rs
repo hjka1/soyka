@@ -6,6 +6,7 @@ pub mod asr;
 pub mod audio;
 pub mod chunks;
 pub mod cpu;
+pub mod dictaphone;
 pub mod diarizer;
 pub mod estimate;
 pub mod live;
@@ -16,10 +17,13 @@ pub mod places;
 pub mod player;
 pub mod progress;
 pub mod queue;
+pub mod recorder;
 pub mod rename;
 pub mod results;
+pub mod session;
 pub mod speakers;
 pub mod transcript;
+pub mod voices;
 
 /// Слово: время в секундах от начала записи, текст с пробелом впереди (фраза – слова подряд).
 #[derive(Debug, Clone, PartialEq)]
@@ -30,7 +34,7 @@ pub struct Word {
 }
 
 /// Откуда фраза в записи диктофона.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Src {
     Mic,
     Sys,

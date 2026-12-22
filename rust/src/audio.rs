@@ -103,6 +103,33 @@ pub fn to_m4a(src: &Path, dst: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Дорожки -> .m4a. Источники складываются без ослабления, пики срезает лимитер; both – после общей дорожки остаются и сами
+/// микрофон со звуком компьютера, помеченные: так распознавание знает, что сказано в микрофон.
+pub fn mix(parts: &[PathBuf], out: &Path, both: bool) -> Result<()> {
+    let o = run("ffmpeg", |c| {
+        c.args(&QUIET[..5]);
+        parts.iter().for_each(|p| { c.arg("-i").arg(p); });
+        let sum = format!("amix=inputs={}:duration=longest:normalize=0,alimiter=limit=0.97", parts.len());
+        if both {
+            c.args(["-filter_complex", &format!("[0:a][1:a]{sum}[mix]"), "-map", "[mix]", "-map", "0:a", "-map", "1:a", "-ac", "1", "-c:a", "aac",
+                    "-b:a:0", "96k", "-disposition:a:0", "default", "-b:a:1", "64k", "-disposition:a:1", "0", "-b:a:2", "64k", "-disposition:a:2", "0"]);
+            for (i, name) in ["mix", "mic", "sys"].iter().enumerate() {
+                c.args([format!("-metadata:s:a:{i}"), format!("handler_name=sayso-{name}")]);
+            }
+        } else {
+            if parts.len() > 1 {
+                c.args(["-filter_complex", &sum]);
+            }
+            c.args(["-ac", "1", "-c:a", "aac", "-b:a", "96k"]);
+        }
+        c.arg(out);
+    }, None)?;
+    if !o.status.success() {
+        bail!("ffmpeg не собрал запись: {}", String::from_utf8_lossy(&o.stderr).trim());
+    }
+    Ok(())
+}
+
 fn probe(src: &Path, args: &[&str]) -> Option<String> {
     let o = run("ffprobe", |c| { c.args(["-v", "error"]).args(args).args(["-of", "csv=p=0"]).arg(src); }, None).ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
