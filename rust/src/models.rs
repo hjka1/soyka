@@ -1,0 +1,420 @@
+//! Модели: что есть, скачать, удалить, устройства этой машины (catalog.py, modelstore.py, asr/download.py).
+//! Перенесены GigaAM v4 (Vulkan) и модели разметки голосов.
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use transcribe_cpp as tc;
+
+use crate::queue::{Emit, Worker};
+use crate::{asr, cpu, places};
+
+pub const TITLE: &str = "GigaAM v4 (Vulkan)";
+pub const ROLES: &str = "roles";
+const RELEASES: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/";
+const SEG: &str = "sherpa-onnx-pyannote-segmentation-3-0";
+
+struct File {
+    path: &'static str, // от папки моделей
+    url: &'static str,
+    sha256: &'static str,
+}
+
+const ASR_FILES: [File; 2] = [
+    File { path: "gigaam-v4-cpp/gigaam-v4-e2e-rnnt-Q8_0.gguf",
+           url: "https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/442d9ac7b0e71f6db48ad8021600a51bf48509c8/gigaam-v4-e2e-rnnt-Q8_0.gguf",
+           sha256: "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29" },
+    File { path: "vad/silero_vad.onnx", url: "asr-models/silero_vad.onnx",
+           sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6" },
+];
+const ROLE_FILES: [File; 2] = [
+    File { path: "diar/sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx",
+           url: "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
+           sha256: "24615ee884c897d9d2ba09bb4d30da6bb1b15e685065962db5b02e76e4996488" }, // архива, не модели
+    File { path: "diar/nemo_en_titanet_small.onnx", url: "speaker-recongition-models/nemo_en_titanet_small.onnx",
+           sha256: "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e" },
+];
+
+/// Скорость модели относительно GigaAM v4 RNN-T: для оценки времени по чужим прогонам (catalog.py).
+pub fn speed(key: &str) -> Option<f64> {
+    Some(match key {
+        "gigaam-v4-rnnt" => 1.0,
+        "gigaam-v4-rnnt-cpp" => 0.88,
+        "gigaam-v4-ctc" => 1.12,
+        "gigaam-ml-v2" => 2.05,
+        "whisper-small" => 3.5,
+        "whisper-medium" => 9.3,
+        "whisper-large-v3-turbo" => 12.0,
+        "whisper-large-v3" => 18.0,
+        _ => return None,
+    })
+}
+
+fn files(key: &str) -> &'static [File] {
+    if key == ROLES { &ROLE_FILES } else { &ASR_FILES }
+}
+
+fn full_mb(key: &str) -> u64 {
+    if key == ROLES { 47 } else { 256 }
+}
+
+pub fn downloaded(key: &str, models: &Path) -> bool {
+    files(key).iter().all(|f| models.join(f.path).exists())
+}
+
+/// Чего не хватает, чтобы начать: строка в «Моделях», где в окне сказать, что скачать.
+pub fn missing(speakers: bool, models: &Path) -> Vec<Value> {
+    let mut out = vec![];
+    if !downloaded(asr::TAG, models) {
+        out.push(json!({"key": asr::TAG, "field": "model", "what": "модель", "title": format!("модель {TITLE}"), "mb": full_mb(asr::TAG)}));
+    }
+    if speakers && !downloaded(ROLES, models) {
+        out.push(json!({"key": ROLES, "field": "speakers", "what": "модели разметки голоса", "title": "модели разметки голоса", "mb": full_mb(ROLES)}));
+    }
+    out
+}
+
+// ---------------------------------------------------------------- скачивание
+
+/// Файл с докачкой с места обрыва и проверкой sha256. tick(байт этого файла) вернула false – отменили (Ok(false)).
+fn download(url: &str, dst: &Path, sha256: &str, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
+    let part = places::with_suffix(dst, ".part");
+    std::fs::create_dir_all(dst.parent().unwrap())?;
+    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(30)).timeout_read(Duration::from_secs(30)).user_agent("sayso").build();
+    let mut failed = 0;
+    let go_on = |tick: &mut dyn FnMut(u64) -> bool| tick(part.metadata().map_or(0, |m| m.len()));
+    loop {
+        match piece(&agent, url, &part, tick) {
+            Ok(true) => break,
+            Ok(false) => return Ok(false),
+            Err(e) => {
+                failed += 1;
+                if failed >= 8 || matches!(e.downcast_ref(), Some(ureq::Error::Status(401 | 403 | 404, _))) {
+                    return Err(anyhow!("{e}. Запустите ещё раз, скачанное не пропадёт"));
+                }
+                for _ in 0..(2 * failed).min(10) * 5 { // отмену слышно и без связи
+                    if !go_on(tick) {
+                        return Ok(false);
+                    }
+                    std::thread::sleep(Duration::from_millis(200));
+                }
+            }
+        }
+    }
+    let mut hash = Sha256::new();
+    std::io::copy(&mut std::fs::File::open(&part)?, &mut hash)?;
+    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    if got != sha256 {
+        std::fs::remove_file(&part)?;
+        bail!("{}: файл не совпал с проверенным. Запустите ещё раз", crate::results::name(dst));
+    }
+    std::fs::rename(&part, dst)?;
+    Ok(true)
+}
+
+fn piece(agent: &ureq::Agent, url: &str, part: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
+    let mut have = part.metadata().map_or(0, |m| m.len());
+    let mut request = agent.get(url);
+    if have > 0 {
+        request = request.set("Range", &format!("bytes={have}-"));
+    }
+    let r = match request.call() {
+        Err(ureq::Error::Status(416, _)) => return Ok(true), // докачивать нечего; целый ли – скажет sha256
+        r => r?,
+    };
+    if have > 0 && r.status() != 206 {
+        have = 0; // сервер не умеет докачку: заново
+    }
+    let total = have + r.header("Content-Length").and_then(|v| v.parse::<u64>().ok()).unwrap_or(0);
+    let mut f = std::fs::OpenOptions::new().create(true).write(true).append(have > 0).truncate(have == 0).open(part)?;
+    let (mut body, mut buf) = (r.into_reader(), vec![0; 1 << 18]);
+    loop {
+        let n = body.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        f.write_all(&buf[..n])?;
+        have += n as u64;
+        if !tick(have) {
+            return Ok(false);
+        }
+    }
+    if have < total {
+        bail!("связь прервалась");
+    }
+    Ok(true)
+}
+
+/// Модель сегментации – из архива; на место – последним шагом: оборванная распаковка не оставит половину.
+fn unpack(archive: &Path, dst: &Path) -> Result<()> {
+    let mut tar = tar::Archive::new(bzip2::read::BzDecoder::new(std::fs::File::open(archive)?));
+    for e in tar.entries()? {
+        let mut e = e?;
+        if e.path()? == Path::new(SEG).join("model.int8.onnx") {
+            std::fs::create_dir_all(dst.parent().unwrap())?;
+            let tmp = places::with_suffix(dst, ".tmp");
+            e.unpack(&tmp)?;
+            std::fs::rename(&tmp, dst)?;
+            return Ok(std::fs::remove_file(archive)?);
+        }
+    }
+    bail!("в архиве нет модели")
+}
+
+/// Скачать недостающие файлы модели. false – отменили.
+pub fn fetch(key: &str, models: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
+    let mut before = 0;
+    for f in files(key) {
+        let dst = models.join(f.path);
+        if !dst.exists() {
+            let archive = f.url.ends_with(".tar.bz2");
+            let to = if archive { models.join("diar").join(format!("{SEG}.tar.bz2")) } else { dst.clone() };
+            let url = if f.url.starts_with("https:") { f.url.into() } else { format!("{RELEASES}{}", f.url) };
+            let mut last = 0;
+            if !download(&url, &to, f.sha256, &mut |n| { last = n; tick(before + n) })? {
+                return Ok(false);
+            }
+            before += last;
+            if archive {
+                unpack(&to, &dst)?;
+            }
+        }
+    }
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- для окна
+
+/// Модели, их языки и устройства этой машины.
+pub fn info() -> Value {
+    tc::disable_logging();
+    let card = tc::init_backends_default().ok().and_then(|_| asr::vulkan_card(tc::devices()));
+    let mut devices = vec![json!({"key": "cpu", "title": "Процессор", "ok": true, "note": "", "setup": ""})];
+    if let Some(card) = card {
+        let name = card.description.to_lowercase();
+        let vendor = [("nvidia", "NVIDIA"), ("intel", "Intel"), ("amd", "AMD"), ("radeon", "AMD")].iter().find(|v| name.contains(v.0)).map_or("", |v| v.1);
+        let place = if card.device_type == tc::DeviceType::Gpu { "Дискретная" } else { "Встроенная" };
+        devices.push(json!({"key": "vulkan", "title": format!("{place} видеокарта {vendor}").trim(), "ok": true, "note": format!("{}, Vulkan", card.description), "setup": ""}));
+    }
+    json!({"models": [{"key": asr::TAG, "asr": asr::TAG, "model": null, "title": TITLE, "languages": ["auto"], "devices": devices}],
+           "cpu_threads": cpu::threads(), "cpu_hybrid": cpu::hybrid(), "cpu_total": std::thread::available_parallelism().map_or(0, |n| n.get())})
+}
+
+#[derive(Default)]
+struct State {
+    jobs: Vec<String>, // первая качается, остальные ждут
+    pct: u64,
+    auto: bool, // очередь запустится сама, когда всё скачается
+    working: bool,
+}
+
+/// Скачивание по одной в фоне, «Начать» с проверкой, что всё скачано.
+pub struct Store {
+    worker: Arc<Worker>,
+    emit: Emit,
+    state: Mutex<State>,
+}
+
+impl Store {
+    pub fn new(worker: Arc<Worker>, emit: Emit) -> Arc<Self> {
+        Arc::new(Self { worker, emit, state: Default::default() })
+    }
+
+    pub fn downloads(&self) -> Value {
+        let s = self.state.lock().unwrap();
+        json!({"jobs": s.jobs, "pct": s.pct, "auto": s.auto})
+    }
+
+    pub fn auto(&self) -> bool {
+        self.state.lock().unwrap().auto
+    }
+
+    pub fn working(&self) -> bool {
+        self.state.lock().unwrap().working
+    }
+
+    fn changed(&self) {
+        let mut e = self.downloads();
+        e["type"] = json!("download");
+        (self.emit)(e);
+    }
+
+    pub fn missing(&self) -> Vec<Value> {
+        places::models().map_or(vec![], |d| missing(self.worker.needs_speakers(), &d))
+    }
+
+    pub fn rows(&self) -> Value {
+        let d = match places::models() {
+            Ok(d) => d,
+            Err(e) => return json!({"error": e.to_string(), "rows": []}),
+        };
+        let row = |key: &str, title: &str, group: &str| {
+            let disk: u64 = files(key).iter().filter_map(|f| Some([d.join(f.path), places::with_suffix(&d.join(f.path), ".part")].iter().find_map(|p| p.metadata().ok())?.len())).sum::<u64>() / 1_000_000;
+            let have = downloaded(key, &d);
+            json!({"key": key, "title": title, "group": group, "downloaded": have, "present": have || disk > 0,
+                   "mb": if have || disk > 0 { disk } else { full_mb(key) }, "full": full_mb(key), "problem": ""})
+        };
+        let mut out = self.downloads();
+        out["rows"] = json!([row(asr::TAG, TITLE, "asr"), row(ROLES, "pyannote segmentation 3.0 и TitaNet-small", "roles")]);
+        out["downloading"] = json!(out["jobs"][0].as_str().unwrap_or(""));
+        out
+    }
+
+    /// Запустить очередь, если всё скачано; иначе – что мешает.
+    pub fn start(self: &Arc<Self>) -> String {
+        if self.working() {
+            return "Дождитесь, пока скачается модель".into();
+        }
+        let need: Vec<String> = self.missing().iter().map(|x| x["title"].as_str().unwrap().to_string()).collect();
+        if !need.is_empty() {
+            return format!("Скачайте {}: Настройки → Модели", need.join(", "));
+        }
+        if self.worker.start() { String::new() } else { "Очередь уже идёт".into() }
+    }
+
+    /// «Скачать и начать»: чего не хватает – скачивается, потом очередь запускается сама.
+    pub fn start_or_fetch(self: &Arc<Self>) -> String {
+        let need = self.missing();
+        if need.is_empty() && !self.working() {
+            return self.start();
+        }
+        self.state.lock().unwrap().auto = true;
+        for x in need {
+            let msg = self.download(x["key"].as_str().unwrap());
+            if !msg.is_empty() {
+                self.state.lock().unwrap().auto = false;
+                return msg;
+            }
+        }
+        self.changed();
+        String::new()
+    }
+
+    pub fn download(self: &Arc<Self>, key: &str) -> String {
+        let d = match places::models() {
+            Ok(d) => d,
+            Err(e) => return e.to_string(),
+        };
+        if self.worker.busy() {
+            return "Модели скачиваются, когда очередь стоит".into();
+        }
+        {
+            let mut s = self.state.lock().unwrap();
+            if !s.jobs.iter().any(|j| j == key) {
+                s.jobs.push(key.into());
+            }
+            if !std::mem::replace(&mut s.working, true) {
+                let me = self.clone();
+                std::thread::spawn(move || me.work(d));
+            }
+        }
+        self.changed();
+        String::new()
+    }
+
+    pub fn cancel(&self, key: &str) {
+        let need = self.missing().iter().any(|x| x["key"] == key);
+        {
+            let mut s = self.state.lock().unwrap();
+            s.jobs.retain(|j| j != key);
+            s.auto &= !need;
+        }
+        self.changed();
+    }
+
+    /// «Стоп», пока очередь ждёт скачивания.
+    pub fn cancel_auto(&self) {
+        for x in self.missing() {
+            self.cancel(x["key"].as_str().unwrap());
+        }
+        self.state.lock().unwrap().auto = false;
+        self.changed();
+    }
+
+    fn work(self: Arc<Self>, d: PathBuf) {
+        loop {
+            let key = {
+                let mut s = self.state.lock().unwrap();
+                s.pct = 0;
+                match s.jobs.first() {
+                    Some(k) => k.clone(),
+                    None => {
+                        s.working = false;
+                        break;
+                    }
+                }
+            };
+            self.changed();
+            let had: u64 = files(&key).iter().filter_map(|f| d.join(f.path).metadata().ok()).map(|m| m.len()).sum();
+            let got = fetch(&key, &d, &mut |n| {
+                let pct = ((had + n) * 100 / (full_mb(&key) * 1_000_000)).min(99);
+                let mut s = self.state.lock().unwrap();
+                if s.jobs.first() != Some(&key) {
+                    return false;
+                }
+                if std::mem::replace(&mut s.pct, pct) != pct {
+                    drop(s);
+                    self.changed();
+                }
+                true
+            });
+            let mut text = String::new();
+            {
+                let mut s = self.state.lock().unwrap();
+                match &got {
+                    Ok(true) => s.jobs.retain(|j| *j != key),
+                    Ok(false) => {} // отменили; поставили снова – качается заново
+                    Err(_) if !s.jobs.contains(&key) => {} // отменили, пока ждали связи
+                    Err(e) => {
+                        s.jobs.retain(|j| *j != key);
+                        s.auto = false;
+                        text = format!("Не скачалось: {e:#}");
+                    }
+                }
+            }
+            (self.emit)(json!({"type": "models", "text": text, "key": if matches!(got, Ok(true)) { &key } else { "" }}));
+        }
+        if std::mem::take(&mut self.state.lock().unwrap().auto) {
+            let msg = self.start();
+            if !msg.is_empty() {
+                (self.emit)(json!({"type": "queue", "message": msg}));
+            }
+        }
+        self.changed();
+    }
+
+    pub fn delete(&self, key: &str) -> Value {
+        if self.working() {
+            return json!({"error": "Идёт скачивание модели"});
+        }
+        if !self.worker.reset() { // загруженная модель держит свои файлы
+            return json!({"error": "Модели удаляются, когда очередь стоит"});
+        }
+        let gone = || -> Result<()> {
+            let d = places::models()?;
+            for p in files(key).iter().map(|f| d.join(f.path)).filter(|p| !p.ends_with("silero_vad.onnx")) {
+                for p in [places::with_suffix(&p, ".part"), p].iter().filter(|p| p.exists()) {
+                    std::fs::remove_file(p).with_context(|| p.display().to_string())?;
+                }
+            }
+            Ok(())
+        };
+        match gone() {
+            Ok(()) => {
+                let mut r = self.rows();
+                r["message"] = json!("");
+                r
+            }
+            Err(e) => json!({"error": format!("Не удалилась: {e:#}")}),
+        }
+    }
+
+    /// Новая папка моделей – если очередь стоит и ничего не скачивается.
+    pub fn set_folder(&self, path: &str) -> bool {
+        !self.working() && self.worker.reset() && places::save_settings(json!({"models_dir": path})).is_ok()
+    }
+}

@@ -1,0 +1,699 @@
+//! Очередь окна и поток, который распознаёт записи по порядку (jobqueue.py).
+//! Состояние записи не хранится, а каждый раз выясняется по файлам рядом с ней.
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Instant;
+
+use anyhow::{anyhow, bail, Result};
+use serde_json::{json, Value};
+
+use crate::people::same_name;
+use crate::pipeline::{self, Job, Options, Report, Runner, Stop};
+use crate::progress::Progress;
+use crate::rename::{self, RenameError};
+use crate::results::{self, Res, AUTO, SPEAKERS, TEXT};
+use crate::{asr, audio, estimate, live, places};
+
+/// Событие в окно.
+pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Item {
+    pub path: PathBuf,
+    pub id: String,
+    pub clusters: i64,
+    pub people: Vec<String>,
+    pub expected: Vec<String>, // участники из панели диктофона: только для «не найден»
+    pub duration: Option<f64>,
+    pub restart: bool,
+    pub pending_name: String, // новое имя, когда распознавание этой записи закончится
+    pub error: String,
+    pub rename_error: String,
+    pub speakers: Option<bool>, // своя настройка «Спикеры»; None – общая очереди
+}
+
+impl Item {
+    pub fn new(path: PathBuf) -> Self {
+        static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let time = results::seconds(std::time::SystemTime::now()) * 1e3;
+        let id = format!("{:08x}", (time as u64 as u32).wrapping_mul(2654435761).wrapping_add(N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
+        Self { path, id, clusters: -1, people: vec![], expected: vec![], duration: None, restart: false, pending_name: String::new(),
+               error: String::new(), rename_error: String::new(), speakers: None }
+    }
+
+    fn json(&self) -> Value {
+        json!({"path": self.path.to_string_lossy(), "id": self.id, "clusters": self.clusters, "people": self.people, "expected": self.expected,
+               "duration": self.duration, "restart": self.restart, "pending_name": self.pending_name, "error": self.error,
+               "rename_error": self.rename_error, "speakers": self.speakers})
+    }
+
+    /// Чужое значение в файле (правили руками, старая версия) – по умолчанию.
+    fn read(v: &Value) -> Option<Self> {
+        let mut i = Self::new(v["path"].as_str()?.into());
+        let text = |k: &str| v[k].as_str().unwrap_or("").to_string();
+        let list = |k: &str| v[k].as_array().into_iter().flatten().filter_map(|p| Some(p.as_str()?.to_string())).collect();
+        if !text("id").is_empty() {
+            i.id = text("id");
+        }
+        (i.clusters, i.people, i.expected) = (v["clusters"].as_i64().unwrap_or(-1), list("people"), list("expected"));
+        (i.duration, i.restart, i.speakers) = (v["duration"].as_f64(), v["restart"] == true, v["speakers"].as_bool());
+        (i.pending_name, i.error, i.rename_error) = (text("pending_name"), text("error"), text("rename_error"));
+        Some(i)
+    }
+
+    fn uses_speakers(&self, o: &Options) -> bool {
+        self.speakers.unwrap_or(o.speakers)
+    }
+
+    fn job(&self, o: &Options) -> Job {
+        Job { recording: self.path.clone(), clusters: self.clusters, people: self.people.clone(), restart: self.restart, speakers: self.uses_speakers(o) }
+    }
+}
+
+fn options_json(o: &Options) -> Value {
+    json!({"asr": o.asr, "device": o.device, "model": o.model, "lang": o.lang, "speakers": o.speakers, "threads": o.threads,
+           "threshold": o.threshold, "voice_sim": o.voice_sim})
+}
+
+/// Изменения настроек; чужое значение не меняет ничего.
+fn change_options(o: &mut Options, v: &Value) {
+    if v["device"].as_str().is_some_and(|d| ["cpu", "vulkan"].contains(&d)) {
+        o.device = v["device"].as_str().unwrap().into();
+    }
+    o.speakers = v["speakers"].as_bool().unwrap_or(o.speakers);
+    o.threads = v["threads"].as_u64().map_or(o.threads, |n| n as usize);
+    o.threshold = v["threshold"].as_f64().unwrap_or(o.threshold);
+    o.voice_sim = v["voice_sim"].as_f64().unwrap_or(o.voice_sim);
+}
+
+// ---------------------------------------------------------------- список записей
+
+pub struct List {
+    pub items: Vec<Item>,
+    pub opts: Options,
+}
+
+pub struct Queue {
+    list: Mutex<List>,
+}
+
+#[derive(Default)]
+pub struct Added {
+    pub items: Vec<Item>,
+    pub duplicates: Vec<String>,
+    pub unsupported: Vec<String>,
+    pub missing: Vec<String>,
+    pub failed: Vec<String>,
+}
+
+fn same(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+        || matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a == b)
+}
+
+/// Записи папки со вложенными; дорожки идущей записи диктофона (.part.wav) – мимо.
+fn media_files(d: &Path) -> Vec<PathBuf> {
+    let mut all: Vec<PathBuf> = std::fs::read_dir(d).into_iter().flatten().flatten().map(|e| e.path()).collect();
+    all.sort();
+    all.into_iter().flat_map(|p| {
+        if p.is_dir() { media_files(&p) }
+        else if results::is_media(&p) && !results::name(&p).to_lowercase().ends_with(".part.wav") { vec![p] }
+        else { vec![] }
+    }).collect()
+}
+
+impl Queue {
+    pub fn load() -> Self {
+        let data: Value = std::fs::read_to_string(places::queue()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        let mut opts = Options::default();
+        let mut items = vec![];
+        if data["version"] == 1 {
+            change_options(&mut opts, &data["options"]);
+            items = data["items"].as_array().into_iter().flatten().filter_map(Item::read).collect();
+        }
+        Self { list: Mutex::new(List { items, opts }) }
+    }
+
+    pub fn lock(&self) -> MutexGuard<'_, List> {
+        self.list.lock().unwrap()
+    }
+
+    pub fn opts(&self) -> Options {
+        self.lock().opts.clone()
+    }
+
+    pub fn get(&self, id: &str) -> Option<Item> {
+        self.lock().items.iter().find(|i| i.id == id).cloned()
+    }
+
+    /// Изменить список и сохранить – под одним замком: окно и поток распознавания сохраняют одновременно.
+    pub fn change<T>(&self, change: impl FnOnce(&mut List) -> T) -> T {
+        let mut l = self.lock();
+        let out = change(&mut l);
+        let data = json!({"version": 1, "options": options_json(&l.opts), "items": l.items.iter().map(Item::json).collect::<Vec<_>>()});
+        places::write_whole(&places::queue(), &places::pretty(&data)).ok(); // не сохранилась – живёт в памяти до следующей попытки
+        out
+    }
+
+    pub fn edit(&self, id: &str, change: impl FnOnce(&mut Item)) {
+        self.change(|l| l.items.iter_mut().find(|i| i.id == id).map(change));
+    }
+
+    pub fn set_options(&self, changes: &Value) {
+        self.change(|l| change_options(&mut l.opts, changes));
+    }
+
+    /// Добавить записи: каждая – в свою папку. first – в начало очереди; speakers – своя настройка «Спикеры».
+    pub fn add(&self, paths: &[PathBuf], first: bool, speakers: Option<bool>) -> Added {
+        let mut out = Added::default();
+        let mut files = vec![];
+        for p in paths {
+            if p.is_dir() { files.extend(media_files(p)); }
+            else if !results::is_media(p) { out.unsupported.push(results::name(p)); }
+            else if p.is_file() { files.push(p.clone()); }
+            else { out.missing.push(results::name(p)); }
+        }
+        for p in files {
+            let known = |q: &Path| self.lock().items.iter().any(|i| same(q, &i.path) || same(&p, &i.path));
+            let placed = results::home_of(&p).and_then(|home| if known(&home) { Ok(None) } else { results::place(&p).map(Some) });
+            match placed {
+                Err(e) => out.failed.push(format!("{} ({e})", results::name(&p))),
+                Ok(None) => out.duplicates.push(results::name(&p)),
+                Ok(Some(home)) => {
+                    let mut item = Item::new(std::path::absolute(&home).unwrap_or(home));
+                    (item.duration, item.speakers) = (audio::duration(&item.path), speakers);
+                    let at = if first { out.items.len() } else { usize::MAX };
+                    self.change(|l| l.items.insert(at.min(l.items.len()), item.clone()));
+                    out.items.push(item);
+                }
+            }
+        }
+        out
+    }
+
+    /// -> (запись, её место), чтобы вернуть.
+    pub fn remove(&self, id: &str) -> Option<(Item, usize)> {
+        self.change(|l| l.items.iter().position(|i| i.id == id).map(|at| (l.items.remove(at), at)))
+    }
+
+    pub fn restore(&self, item: Item, at: usize) -> bool {
+        self.change(|l| {
+            let free = !l.items.iter().any(|i| i.id == item.id || same(&i.path, &item.path));
+            if free {
+                l.items.insert(at.min(l.items.len()), item);
+            }
+            free
+        })
+    }
+
+    pub fn move_to(&self, id: &str, at: usize) {
+        self.change(|l| {
+            if let Some(from) = l.items.iter().position(|i| i.id == id) {
+                let item = l.items.remove(from);
+                l.items.insert(at.min(l.items.len()), item);
+            }
+        });
+    }
+
+    pub fn set_clusters(&self, id: &str, n: i64) -> String {
+        let Some(item) = self.get(id) else { return "Записи больше нет в очереди".into() };
+        if n != -1 && n < 1 {
+            return "Участников не меньше одного".into();
+        }
+        if n != -1 && n < item.people.len() as i64 {
+            return format!("На записи уже {} человек – уберите лишних", item.people.len());
+        }
+        self.edit(id, |i| i.clusters = n);
+        String::new()
+    }
+
+    pub fn add_person(&self, id: &str, name: &str) -> String {
+        let Some(item) = self.get(id) else { return "Записи больше нет в очереди".into() };
+        if item.people.iter().any(|p| p == name) {
+            return format!("{name} уже в этой записи");
+        }
+        if item.clusters != -1 && item.people.len() as i64 >= item.clusters {
+            return format!("Участников {} – сначала увеличьте число", item.clusters);
+        }
+        self.edit(id, |i| i.people.push(name.into()));
+        String::new()
+    }
+
+    /// Человека переименовали или его голос удалили (new – None): поправить во всех записях.
+    pub fn rename_person(&self, old: &str, new: Option<&str>) {
+        self.change(|l| for i in &mut l.items {
+            i.people = i.people.iter().filter_map(|p| if p == old { new.map(String::from) } else { Some(p.clone()) }).collect();
+        });
+    }
+}
+
+// ---------------------------------------------------------------- состояние записи по файлам
+
+const WAITING: [&str; 3] = ["queued", "paused", "error"];
+
+/// Почему участников записи сейчас менять нельзя ("" – можно).
+fn people_block(item: &Item, state: &str, o: &Options) -> &'static str {
+    match state {
+        "running" => "Запись уже распознаётся",
+        "done" => "Запись готова – участников меняют в «Правках»",
+        s if !WAITING.contains(&s) => "Участников меняют, пока запись ждёт в очереди",
+        _ if !item.uses_speakers(o) => "Включите «Спикеры» у записи",
+        _ => "",
+    }
+}
+
+/// Готовые расшифровки записи, новые первыми.
+fn versions(recording: &Path) -> Vec<Value> {
+    if !recording.exists() {
+        return vec![];
+    }
+    let when = |r: &Res| [TEXT, SPEAKERS].iter().filter_map(|k| r.path(k).metadata().ok()?.modified().ok()).map(results::seconds).fold(0.0, f64::max);
+    let mut out: Vec<Value> = results::find(recording.parent().unwrap(), &results::stem(recording), TEXT).iter()
+        .filter(|r| pipeline::text_complete(&r.path(TEXT))).map(|r| json!({"tag": r.tag, "when": when(r), "review": r.path(AUTO).exists()})).collect();
+    out.sort_by(|a, b| b["when"].as_f64().unwrap().total_cmp(&a["when"].as_f64().unwrap()));
+    out
+}
+
+/// Кто говорит в готовой расшифровке, по её шапке «- Имя: 00:01:23 речи».
+fn found(p: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(p).unwrap_or_default();
+    text.lines().skip(1).skip_while(|l| l.is_empty()).map_while(|l| l.strip_prefix("- ")).map(|l| l.split(": ").next().unwrap().to_string()).collect()
+}
+
+/// Отмечены на записи, но в готовой расшифровке их нет.
+fn lost(item: &Item, found: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for p in item.people.iter().chain(&item.expected).filter(|_| !found.is_empty()) {
+        if !found.iter().chain(&out).any(|f| same_name(f, p)) {
+            out.push(p.clone());
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------- поток распознавания
+
+#[derive(Default)]
+struct State {
+    busy: bool,
+    running: Option<String>, // id записи в работе
+    stop: Option<Arc<Stop>>,
+    stop_after: bool,
+    stopping: bool,
+    paused: bool, // «Пауза» пользователя
+    held: bool,   // держит диктофон: «Продолжить» её не снимает
+}
+
+impl State {
+    fn paused(&self) -> bool {
+        (self.paused || self.held) && self.busy
+    }
+}
+
+pub struct Worker {
+    pub queue: Arc<Queue>,
+    emit: Emit,
+    state: Mutex<State>,
+    runner: Mutex<Option<(Options, Runner)>>, // модель – одна на очередь
+    /// Голоса: распознавание их читает, применение правок пишет – не одновременно.
+    pub files: Mutex<()>,
+}
+
+/// Ход прогона: тот же .progress.txt, что у командной строки, и события окну (доля – не чаще 4 раз в секунду).
+struct Events<'a> {
+    id: &'a str,
+    file: Progress,
+    emit: &'a Emit,
+    sent: Option<Instant>,
+}
+
+impl Report for Events<'_> {
+    fn stage(&mut self, name: &str) {
+        self.file.stage(name);
+        self.sent = None;
+        (self.emit)(json!({"type": "stage", "id": self.id, "stage": name, "index": self.file.index}));
+    }
+    fn update(&mut self, done: f64, total: f64, what: &str) {
+        self.file.update(done, total, what);
+        if done <= 0.0 || done >= total || self.sent.is_none_or(|t| t.elapsed().as_millis() >= 250) {
+            self.sent = Some(Instant::now());
+            (self.emit)(json!({"type": "progress", "id": self.id, "frac": if total > 0.0 { done / total } else { 0.0 }, "what": what}));
+        }
+    }
+    fn note(&mut self, text: &str) {
+        (self.emit)(json!({"type": "note", "id": self.id, "text": text}));
+    }
+    fn end(&mut self, text: &str) {
+        self.file.end(text);
+    }
+    fn fail(&mut self, error: &str) {
+        self.file.fail(error);
+    }
+}
+
+impl Worker {
+    pub fn new(queue: Arc<Queue>, emit: Emit) -> Arc<Self> {
+        Arc::new(Self { queue, emit, state: Default::default(), runner: Mutex::new(None), files: Mutex::new(()) })
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap()
+    }
+
+    pub fn busy(&self) -> bool {
+        self.state().busy
+    }
+
+    pub fn running(&self) -> Option<String> {
+        self.state().running.clone()
+    }
+
+    pub fn held(&self) -> bool {
+        self.state().held
+    }
+
+    // ---------------------------------------------------------------- кнопки
+
+    pub fn start(self: &Arc<Self>) -> bool {
+        let mut s = self.state();
+        if s.busy {
+            return false;
+        }
+        (s.busy, s.stop_after, s.stopping, s.paused) = (true, false, false, false);
+        let me = self.clone();
+        std::thread::Builder::new().name("sayso-queue".into()).spawn(move || {
+            if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.work())).is_err() {
+                (me.emit)(json!({"type": "fatal", "text": "Очередь остановилась из-за ошибки в программе"}));
+            }
+            {
+                let mut s = me.state.lock().unwrap_or_else(|e| e.into_inner());
+                (s.busy, s.running, s.stop) = (false, None, None);
+            }
+            (me.emit)(json!({"type": "idle"}));
+        }).is_ok()
+    }
+
+    fn set(&self, change: impl FnOnce(&mut State)) {
+        let (was, now, running) = {
+            let mut s = self.state();
+            let was = s.paused();
+            change(&mut s);
+            if let Some(stop) = &s.stop {
+                stop.pause(s.paused || s.held);
+            }
+            (was, s.paused(), s.running.clone())
+        };
+        if was != now {
+            (self.emit)(json!({"type": if now { "paused" } else { "resumed" }, "id": running}));
+        }
+    }
+
+    pub fn pause(&self) {
+        self.set(|s| s.paused = s.busy);
+    }
+
+    pub fn resume(&self) {
+        self.set(|s| s.paused = false);
+    }
+
+    /// Подержать очередь (текст на ходу), не трогая «Паузу» пользователя.
+    pub fn hold(&self, on: bool) {
+        self.set(|s| s.held = on);
+    }
+
+    pub fn stop_now(&self) {
+        let mut s = self.state();
+        s.stopping = true;
+        if let Some(stop) = &s.stop {
+            stop.now();
+        }
+    }
+
+    pub fn set_stop_after(&self, on: bool) {
+        self.state().stop_after = on;
+    }
+
+    /// Выгрузить модель: сменилась папка моделей или модель удаляют. false – очередь идёт.
+    pub fn reset(&self) -> bool {
+        let s = self.state();
+        if !s.busy {
+            *self.runner.lock().unwrap() = None;
+        }
+        !s.busy
+    }
+
+    // ---------------------------------------------------------------- переименование
+
+    pub fn rename(&self, id: &str, name: &str) -> Result<Value, RenameError> {
+        let gone = || RenameError { text: "Записи больше нет в очереди".into(), busy: false };
+        let s = self.state(); // поток не возьмёт запись в работу посреди переименования
+        let item = self.queue.get(id).ok_or_else(gone)?;
+        if s.running.as_deref() == Some(id) { // результаты пишутся под старым именем: после конца распознавания
+            let bad = rename::check(&rename::stem_of(&item.path, name));
+            if !bad.is_empty() {
+                return Err(RenameError { text: bad, busy: false });
+            }
+            self.queue.edit(id, |i| (i.pending_name, i.rename_error) = (name.into(), String::new()));
+            return Ok(json!({"pending": name}));
+        }
+        let new = rename::rename(&item.path, name)?;
+        self.queue.edit(id, |i| (i.path, i.pending_name, i.rename_error) = (new.clone(), String::new(), String::new()));
+        Ok(json!({"path": new.to_string_lossy()}))
+    }
+
+    pub fn cancel_rename(&self, id: &str) {
+        self.queue.edit(id, |i| (i.pending_name, i.rename_error) = (String::new(), String::new()));
+    }
+
+    fn apply_pending(&self, id: &str) {
+        let Some(item) = self.queue.get(id).filter(|i| !i.pending_name.is_empty()) else { return };
+        let event = match rename::rename(&item.path, &item.pending_name) {
+            Ok(new) => {
+                self.queue.edit(id, |i| (i.path, i.pending_name, i.rename_error) = (new.clone(), String::new(), String::new()));
+                json!({"type": "renamed", "id": id, "path": new.to_string_lossy()})
+            }
+            Err(e) => {
+                self.queue.edit(id, |i| {
+                    i.rename_error = e.text.clone();
+                    if !e.busy { // занят – можно повторить тем же именем
+                        i.pending_name.clear();
+                    }
+                });
+                json!({"type": "rename_error", "id": id, "text": e.text, "busy": e.busy})
+            }
+        };
+        (self.emit)(event);
+    }
+
+    // ---------------------------------------------------------------- состояние записей
+
+    fn status(&self, item: &Item, o: &Options, running: Option<&str>, paused: bool) -> Value {
+        if running == Some(&item.id) {
+            return json!({"state": "running", "paused": paused});
+        }
+        if !item.path.exists() {
+            return json!({"state": "missing", "error": "Файл записи не найден"});
+        }
+        let job = item.job(o);
+        let ready = |tag: &str| json!({"state": "done", "result": tag, "found": found(&Res::of(&item.path, tag).path(SPEAKERS))});
+        if !item.restart && pipeline::done(&job) {
+            return ready(asr::TAG);
+        }
+        if !item.error.is_empty() { // раньше места остановки: такую запись очередь сама не берёт
+            return json!({"state": "error", "error": item.error});
+        }
+        let why = match pipeline::resumable(&job) {
+            Ok(t) => return json!({"state": "paused", "pos": t.pos, "total": t.spans.last().map_or(item.duration.unwrap_or(0.0), |s| s.1)}),
+            Err(why) => why,
+        };
+        if !item.restart { // распознана другой моделью: тоже готова
+            if let Some(v) = versions(&item.path).iter().find(|v| v["review"] == true || !job.speakers) {
+                return ready(v["tag"].as_str().unwrap());
+            }
+        }
+        json!({"state": "queued", "note": why})
+    }
+
+    fn state_of(&self, item: &Item) -> Value {
+        let (running, paused) = { let s = self.state(); (s.running.clone(), s.paused()) };
+        self.status(item, &self.queue.opts(), running.as_deref(), paused)
+    }
+
+    /// Поменять участников записи, если можно, иначе – почему нельзя.
+    pub fn change_people(&self, id: &str, change: impl FnOnce() -> String) -> String {
+        let s = self.state(); // поток не возьмёт запись в работу между проверкой и правкой
+        let Some(item) = self.queue.get(id) else { return "Записи больше нет в очереди".into() };
+        let o = self.queue.opts();
+        let st = self.status(&item, &o, s.running.as_deref(), false);
+        let block = people_block(&item, st["state"].as_str().unwrap(), &o);
+        if block.is_empty() { change() } else { block.into() }
+    }
+
+    /// Нужны ли модели разметки: спикеры нужны хоть одной ждущей записи (нет таких – по общей настройке).
+    pub fn needs_speakers(&self) -> bool {
+        let (items, o) = { let l = self.queue.lock(); (l.items.clone(), l.opts.clone()) };
+        let waiting: Vec<&Item> = items.iter().filter(|i| WAITING.contains(&self.state_of(i)["state"].as_str().unwrap())).collect();
+        if waiting.is_empty() { o.speakers } else { waiting.iter().any(|i| i.uses_speakers(&o)) }
+    }
+
+    /// Готовый результат записи: этой модели (tag) или той, что показана в списке.
+    pub fn result_of(&self, id: &str, tag: &str) -> Option<Res> {
+        let item = self.queue.get(id)?;
+        if !tag.is_empty() { // эта модель сейчас распознаёт запись: результат вот-вот заменится
+            let busy = tag == asr::TAG && self.running().as_deref() == Some(id);
+            return (!busy).then(|| Res::of(&item.path, tag));
+        }
+        Some(Res::of(&item.path, self.state_of(&item)["result"].as_str()?))
+    }
+
+    /// Всё для отрисовки окна.
+    pub fn snapshot(&self) -> Value {
+        let (items, o) = { let l = self.queue.lock(); (l.items.clone(), l.opts.clone()) };
+        let (busy, running, paused, user_paused, stop_after, stopping) = {
+            let s = self.state();
+            (s.busy, s.running.clone(), s.paused(), s.paused && s.busy, s.stop_after, s.stopping && s.busy)
+        };
+        let runs = estimate::load_runs();
+        let (mut rows, mut total, mut waiting) = (vec![], 0.0, vec![]);
+        for it in &items {
+            let st = self.status(it, &o, running.as_deref(), paused);
+            let state = st["state"].as_str().unwrap().to_string();
+            let (v, speakers) = (versions(&it.path), it.uses_speakers(&o));
+            let tags = |all: bool| v.iter().filter(|x| all || x["review"] == true).map(|x| x["tag"].clone()).collect::<Vec<_>>();
+            let have: Vec<String> = st["found"].as_array().into_iter().flatten().filter_map(|n| Some(n.as_str()?.into())).collect();
+            let mut row = it.json();
+            let r = row.as_object_mut().unwrap();
+            r.extend(st.as_object().unwrap().clone());
+            r.extend(json!({"name": results::name(&it.path), "recognized": tags(true), "reviews": tags(false), "versions": v, "uses_speakers": speakers,
+                            "people_block": people_block(it, &state, &o), "lost": if state == "done" { lost(it, &have) } else { vec![] }}).as_object().unwrap().clone());
+            if WAITING.contains(&state.as_str()) {
+                waiting.push(speakers);
+            }
+            if let Some(d) = it.duration.filter(|_| ["queued", "paused", "running"].contains(&state.as_str())) {
+                let mut done = if state == "paused" { st["pos"].as_f64().unwrap() / st["total"].as_f64().unwrap().max(1e-9) } else { 0.0 };
+                if state != "running" && !it.restart { // текст на ходу уже прослушал эту часть
+                    done = live::load(&it.path).map_or(done, |l| done.max(l.share(d)));
+                }
+                let (sec, basis) = estimate::estimate(d, asr::TAG, &o.device, speakers, it.clusters, done, &runs);
+                r.insert("eta".into(), json!(sec.round()));
+                if state != "running" {
+                    r.insert("eta_basis".into(), json!(basis));
+                    total += sec;
+                }
+            }
+            rows.push(row);
+        }
+        json!({"options": options_json(&o), "items": rows, "eta_total": total.round(),
+               "needs_speakers": if waiting.is_empty() { o.speakers } else { waiting.contains(&true) },
+               "running": running, "busy": busy, "paused": paused, "user_paused": user_paused, "stop_after": stop_after, "stopping": stopping})
+    }
+
+    // ---------------------------------------------------------------- поток
+
+    fn next(&self) -> Option<Item> {
+        let (items, o) = { let l = self.queue.lock(); (l.items.clone(), l.opts.clone()) };
+        items.into_iter().find(|i| i.error.is_empty() && ["queued", "paused"].contains(&self.status(i, &o, None, false)["state"].as_str().unwrap()))
+    }
+
+    fn work(&self) {
+        let fatal = |e: anyhow::Error| (self.emit)(json!({"type": "fatal", "text": format!("{e:#}")}));
+        let opts = self.queue.opts();
+        let mut slot = self.runner.lock().unwrap();
+        if slot.as_ref().is_none_or(|r| r.0 != opts) {
+            *slot = None; // прежняя модель – из памяти до загрузки новой
+            match places::models() {
+                Ok(d) => *slot = Some((opts.clone(), Runner::new(opts.clone(), d))),
+                Err(e) => return fatal(e),
+            }
+        }
+        let runner = &mut slot.as_mut().unwrap().1;
+        if !runner.loaded() && self.next().is_some() {
+            (self.emit)(json!({"type": "loading"}));
+            if let Err(e) = runner.load() {
+                return fatal(e);
+            }
+            (self.emit)(json!({"type": "loaded"}));
+        }
+        loop {
+            let Some(item) = self.next() else { return };
+            let stop = Arc::new(Stop::default());
+            {
+                let mut s = self.state();
+                if s.stop_after || s.stopping {
+                    return;
+                }
+                stop.pause(s.paused || s.held);
+                (s.running, s.stop) = (Some(item.id.clone()), Some(stop.clone()));
+            }
+            // пока выбирали, запись могли переименовать, сменить участников или убрать; занятую уже не тронут
+            let Some(item) = self.queue.get(&item.id) else { continue };
+            (self.emit)(json!({"type": "start", "id": item.id}));
+            let r = self.one(runner, &item, &opts, &stop);
+            let event = match &r {
+                Ok(o) => {
+                    self.queue.edit(&item.id, |i| {
+                        i.error.clear();
+                        i.restart &= !o.stopped.is_empty(); // «Заново» и «Стоп»: заново – и в следующий раз
+                    });
+                    json!({"type": if !o.stopped.is_empty() { "stopped" } else if o.skipped { "skipped" } else { "done" }, "id": item.id, "text": o.stopped, "people": o.people})
+                }
+                Err(e) => {
+                    let text = format!("{e:#}");
+                    self.queue.edit(&item.id, |i| i.error = text.clone());
+                    json!({"type": "error", "id": item.id, "text": text})
+                }
+            };
+            {
+                let mut s = self.state();
+                (s.running, s.stop) = (None, None);
+            }
+            (self.emit)(event);
+            self.apply_pending(&item.id);
+            if stop.requested() {
+                return;
+            }
+        }
+    }
+
+    fn one(&self, runner: &mut Runner, item: &Item, o: &Options, stop: &Arc<Stop>) -> Result<pipeline::Outcome> {
+        let mut item = item.clone();
+        if item.path.exists() && !results::placed(&item.path) { // очередь прежней версии: запись – в свою папку
+            item.path = results::place(&item.path)?;
+            self.queue.edit(&item.id, |i| i.path = item.path.clone());
+        }
+        let (_files, job) = (self.files.lock().unwrap_or_else(|e| e.into_inner()), item.job(o));
+        let stages = pipeline::stages(&job);
+        (self.emit)(json!({"type": "stages", "id": item.id, "stages": stages}));
+        let mut events = Events { id: &item.id, file: Progress::new(&job.recording, stages), emit: &self.emit, sent: None };
+        // сбой внутри одной записи не должен остановить очередь
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runner.run(&job, stop, &mut events)))
+            .unwrap_or_else(|_| Err(anyhow!("Ошибка в программе: запись не распозналась")))
+    }
+
+    pub fn retry(&self, id: &str) {
+        self.queue.edit(id, |i| i.error.clear());
+        if self.queue.get(id).is_some_and(|i| self.state_of(&i)["state"] == "done") { // есть расшифровка другой моделью: повторяют не ради неё
+            self.queue.edit(id, |i| i.restart = true);
+        }
+    }
+
+    pub fn restart(&self, id: &str) {
+        self.queue.edit(id, |i| (i.restart, i.error) = (true, String::new()));
+    }
+
+    /// Подождать, пока остановится: при закрытии окна.
+    pub fn wait(&self, seconds: u64) {
+        let t = Instant::now();
+        while self.busy() && t.elapsed().as_secs() < seconds {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+    }
+}
+
+/// Проверить, что запись есть, и дать её путь.
+pub fn path_of(q: &Queue, id: &str) -> Result<PathBuf> {
+    match q.get(id) {
+        Some(i) => Ok(i.path),
+        None => bail!("Записи нет в очереди"),
+    }
+}

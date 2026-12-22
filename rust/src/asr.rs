@@ -1,0 +1,102 @@
+//! GigaAM v4 RNN-T через transcribe.cpp: процессор и любая видеокарта с Vulkan.
+use std::path::Path;
+
+use anyhow::{bail, Context, Result};
+use transcribe_cpp as tc;
+
+use crate::{chunks, Segment, Word};
+
+pub const TAG: &str = "gigaam-v4-rnnt-cpp";
+const FOLDER: &str = "gigaam-v4-cpp";
+const FILE: &str = "gigaam-v4-e2e-rnnt-Q8_0.gguf";
+const MIN_SAMPLES: usize = 400; // 25 мс, окно спектра: короче библиотека не принимает
+
+pub struct Recognizer {
+    session: tc::Session,
+    pub device: String,
+}
+
+/// Дискретная видеокарта важнее встроенной, из равных – та, где больше памяти. Программные не в счёт.
+pub fn vulkan_card(devices: Vec<tc::Device>) -> Option<tc::Device> {
+    devices
+        .into_iter()
+        .filter(|d| d.kind == "vulkan" && matches!(d.device_type, tc::DeviceType::Gpu | tc::DeviceType::Igpu))
+        .max_by_key(|d| (d.device_type == tc::DeviceType::Gpu, d.memory_total))
+}
+
+impl Recognizer {
+    pub fn load(models: &Path, device: &str, threads: i32) -> Result<Self> {
+        tc::disable_logging();
+        tc::init_backends_default().context("transcribe.cpp не загрузился")?;
+        let kind = match device {
+            "cpu" => tc::devices().into_iter().find(|d| d.kind == "cpu"),
+            "vulkan" => vulkan_card(tc::devices()),
+            other => bail!("устройство «{other}» неизвестно. Можно: cpu, vulkan"),
+        };
+        let Some(card) = kind else { bail!("устройство «{device}» на этом компьютере не найдено") };
+        let device = card.description.clone();
+        let file = models.join(FOLDER).join(FILE);
+        let model = tc::Model::load_with(&file, &tc::ModelOptions { device: Some(card), ..Default::default() })
+            .with_context(|| format!("модель не загрузилась: {}", file.display()))?;
+        let session = model.session_with(&tc::SessionOptions { n_threads: threads, ..Default::default() })?;
+        Ok(Self { session, device })
+    }
+
+    /// Кусок записи от lo до hi секунд -> фразы со временем записи.
+    pub fn recognize_at(&mut self, samples: &[f32], lo: f64, hi: f64) -> Result<Vec<Segment>> {
+        let mut out = self.recognize(crate::clip(samples, lo, hi))?;
+        for s in &mut out {
+            (s.start, s.end) = (s.start + lo, s.end + lo);
+            s.words.iter_mut().for_each(|w| (w.start, w.end) = (w.start + lo, w.end + lo));
+        }
+        Ok(out)
+    }
+
+    /// Кусок до 30 с -> фразы со временем от начала куска.
+    pub fn recognize(&mut self, samples: &[f32]) -> Result<Vec<Segment>> {
+        if samples.len() < MIN_SAMPLES {
+            return Ok(vec![]);
+        }
+        let options = tc::RunOptions { timestamps: tc::TimestampKind::Token, ..Default::default() };
+        let r = self.session.run(samples, &options)?;
+        let tokens = r.tokens.iter().map(|t| (t.text.as_str(), t.t0_ms as f64 / 1000.0, t.t1_ms as f64 / 1000.0));
+        Ok(chunks::to_segments(token_words(tokens)))
+    }
+}
+
+/// Токены -> слова: пробел (или «▁») в начале токена открывает новое слово. Конец слова – конец последнего
+/// токена с буквой или цифрой: знак препинания модель часто выдаёт уже в паузе.
+pub fn token_words<'a>(tokens: impl Iterator<Item = (&'a str, f64, f64)>) -> Vec<Word> {
+    let mut groups: Vec<Vec<(String, f64, f64)>> = vec![];
+    for (text, start, end) in tokens {
+        let text = text.replace('▁', " ");
+        if groups.is_empty() || text.starts_with(' ') {
+            groups.push(vec![]);
+        }
+        groups.last_mut().unwrap().push((text, start, end));
+    }
+    let mut words = vec![];
+    for g in groups {
+        let text: String = g.iter().map(|t| t.0.as_str()).collect();
+        let text = text.trim();
+        if text.is_empty() {
+            continue;
+        }
+        let end = g.iter().rev().find(|t| t.0.chars().any(char::is_alphanumeric)).unwrap_or(g.last().unwrap()).2;
+        words.push(Word { start: g[0].1, end, text: format!(" {text}") });
+    }
+    words
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_open_on_a_space_and_end_on_a_letter() {
+        let t = [("▁При", 0.0, 0.04), ("вет", 0.2, 0.24), (",", 0.9, 0.94), (" ", 1.0, 1.04), ("5", 1.04, 1.08),
+                 (" мир", 1.2, 1.24), (".", 1.6, 1.64), (" ", 1.7, 1.74)];
+        let got: Vec<_> = token_words(t.into_iter()).into_iter().map(|w| (w.text, w.start, w.end)).collect();
+        assert_eq!(got, [(" Привет,".into(), 0.0, 0.24), (" 5".into(), 1.0, 1.08), (" мир.".into(), 1.2, 1.24)]);
+    }
+}

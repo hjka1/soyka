@@ -1,0 +1,66 @@
+//! sayso-probe <запись> [--speakers] [--clusters N] [--device cpu|vulkan] [--force] – то же, что очередь окна, без окна.
+//! Папка данных (модели, голоса, журнал) – SAYSO_HOME, иначе %LOCALAPPDATA%\sayso-rust. Копия записи – в своей папке рядом.
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{bail, Context, Result};
+use sayso_probe::pipeline::{self, Job, Options, Report, Runner, Stop};
+use sayso_probe::progress::Progress;
+use sayso_probe::{places, results};
+
+const USAGE: &str = "sayso-probe <запись> [--speakers] [--clusters N] [--device cpu|vulkan] [--force]";
+
+struct Terminal {
+    file: Progress,
+    shown: String,
+}
+
+impl Report for Terminal {
+    fn stage(&mut self, name: &str) {
+        self.file.stage(name);
+        println!("  {name}");
+    }
+    fn update(&mut self, done: f64, total: f64, what: &str) {
+        self.file.update(done, total, what);
+        let line = format!("{:.0}%", if total > 0.0 { done / total * 100.0 } else { 0.0 });
+        if line != self.shown {
+            println!("      {line} {what}");
+            self.shown = line;
+        }
+    }
+    fn note(&mut self, text: &str) {
+        println!("  {text}");
+    }
+    fn end(&mut self, text: &str) {
+        self.file.end(text);
+        println!("{text}");
+    }
+    fn fail(&mut self, error: &str) {
+        self.file.fail(error);
+    }
+}
+
+fn main() -> Result<()> {
+    let mut job = Job { recording: PathBuf::new(), clusters: -1, people: vec![], restart: false, speakers: false };
+    let mut opts = Options::default();
+    let mut it = std::env::args_os().skip(1);
+    while let Some(x) = it.next() {
+        let mut value = || it.next().map(|v| v.to_string_lossy().into_owned()).with_context(|| format!("{}: нет значения", x.to_string_lossy()));
+        match x.to_str() {
+            Some("--speakers") => job.speakers = true,
+            Some("--force") => job.restart = true,
+            Some("--clusters") => job.clusters = value()?.parse().context("--clusters: нужно число")?,
+            Some("--device") => opts.device = value()?,
+            Some(s) if s.starts_with("--") => bail!("неизвестный ключ {s}\n{USAGE}"),
+            _ => job.recording = x.into(),
+        }
+    }
+    if !job.recording.is_file() {
+        bail!("нет такой записи\n{USAGE}");
+    }
+    job.recording = results::place(&job.recording)?;
+    let mut report = Terminal { file: Progress::new(&job.recording, pipeline::stages(&job)), shown: String::new() };
+    let o = Runner::new(opts, places::models()?).run(&job, &Arc::new(Stop::default()), &mut report)?;
+    println!("Текст за {:.1} с, спикеры за {:.1} с", o.text_sec, o.roles_sec.unwrap_or(0.0));
+    Ok(())
+}
