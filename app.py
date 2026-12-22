@@ -700,7 +700,7 @@ class Review:
             results.prepared(target).write_text(transcript.edits_body(body, res), encoding="utf-8")
             self.sig = self._current_sig(res)  # действуют уже эти правки: черновик дальше – к ним
         except (OSError, ValueError) as e:
-            return {"ok": False, "text": f"Не сохранилось: {e}"}
+            return {"ok": False, "text": f"Не сохранилось: {_busy(e) or e}"}
         res.path(DRAFT).unlink(missing_ok=True)  # правки в файле; новые после этого – новый черновик
         threading.Thread(target=self._apply, args=(target,), name=APPLY).start()
         return {"ok": True, "text": "Применяю правки…"}
@@ -749,7 +749,7 @@ class Review:
             unlike = apply_review.apply(js, threads, log=log, same=same, ask=True)
         except (Exception, SystemExit) as e:  # noqa: BLE001 – вкладка должна узнать о любой ошибке
             self._restore_draft(js)
-            self._status(f"Правки сохранены, но не применились: {e}", done=False, failed=True)
+            self._status(f"Правки сохранены, но не применились: {_busy(e) or e}", done=False, failed=True)
             return
         finally:
             files.release()
@@ -786,6 +786,19 @@ class Review:
                 pass
         # failed – не применились: окно вернёт правкам черновик (его убрали при сохранении)
         self._app._emit({"type": "review", "id": self.key, "text": text, "done": done, "failed": failed})
+
+
+def _busy(e: BaseException) -> str:
+    """Файл занят другой программой (Word держит открытый «– спикеры.txt»): понятный текст; иначе "".
+    open() в Windows говорит о занятом файле лишь «нет доступа» (errno 13, без winerror): тогда занят,
+    если это обычный файл и не «только чтение»."""
+    f = getattr(e, "filename", None)
+    held = getattr(e, "winerror", None) in (32, 33) or (
+        isinstance(e, PermissionError) and f and Path(f).is_file() and os.access(f, os.W_OK))
+    if not held:
+        return ""
+    name = f"«{Path(f).name}» " if f else ""
+    return f"файл {name}открыт в другой программе. Закройте его и нажмите «Применить» ещё раз"
 
 
 def _open(p: Path) -> str:

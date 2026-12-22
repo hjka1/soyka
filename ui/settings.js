@@ -106,9 +106,9 @@ $("chRec").onclick = async () => { const s = await api.choose_dir("recordings");
 $("openModels").onclick = async () => toast(await api.open_dir("models"));
 $("openRec").onclick = async () => toast(await api.open_dir("recordings"));
 
-const modelChoices = () => {   // и для модели очереди справа: Whisper – после черты, у нескачанных – размер
+const modelChoices = () => {   // и для модели очереди справа: Whisper – после черты, у нескачанных – значок (размер – под полем, когда выбрана)
   const at = info.models.findIndex(x => x.asr === "whisper");
-  const list = info.models.map(x => { const r = modelRows.find(r => r.key === x.key); return {id: x.key, text: x.title, ...(r && !r.downloaded ? {note: sizeText(r.mb), noteIcon: "download"} : {})}; });
+  const list = info.models.map(x => { const r = modelRows.find(r => r.key === x.key); return {id: x.key, text: x.title, ...(r && !r.downloaded ? {noteIcon: "download"} : {})}; });
   if (at > 0) list.splice(at, 0, "-");
   return list;
 };
@@ -173,7 +173,7 @@ function renderModels() {
     if (m.dataset.k === key) continue;
     const was = m.dataset.k || "", held = m.contains(document.activeElement), st = m.querySelector("[data-st]"), act = m.querySelector(".act");
     m.dataset.k = key;
-    const [yes, part] = r.tool ? ["Скачан", "Скачан не весь"] : ["Скачана", "Скачана не вся"];
+    const [yes, part] = r.tool ? ["Скачан", "Скачан не полностью"] : ["Скачана", "Скачана не полностью"];
     const del = `<button class="s-btn sm remove" data-del="${esc(r.key)}">${I("trash-2")}Удалить</button>`;
     st.innerHTML = k === "pending" ? `<span class="s-help">Удалится при следующем запуске</span>` : k === "load" || k === "wait" ? loadHtml(r.key)
       : k === "have" ? (r.cache ? "" : `<span class="s-state">${I("check")}${yes}</span>`) : k === "part" ? `<span class="s-help">${part}</span><button class="s-btn ghost icon sm" data-del="${esc(r.key)}" data-tip="Удалить скачанное" aria-label="Удалить скачанное">${I("trash-2")}</button>` : "";

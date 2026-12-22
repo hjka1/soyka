@@ -503,6 +503,33 @@ def test_failed_apply_brings_the_draft_back(tmp_path, monkeypatch):
     assert r.load()[1]["edits"] == 3  # открыли снова – правки на месте
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="запрет записи в открытый файл – как у Word, только в Windows")
+def test_apply_into_a_file_open_elsewhere_says_so(tmp_path, monkeypatch):
+    import ctypes
+    host = app.Api.__new__(app.Api)
+    host._queue = jobqueue.Queue(tmp_path / "queue.json", probe=lambda p: 10.0)
+    host._queue.set_options(threads=2)
+    host._worker = jobqueue.Worker(host._queue)
+    events = []
+    host._emit = events.append
+    b = res(tmp_path)
+    r = review(host, b)
+    monkeypatch.setattr(app.threading, "Thread", lambda target, args, name: type("T", (), {"start": lambda self: target(*args)})())
+    txt = results.prepared(b.path(results.SPEAKERS))
+    txt.write_text("было", encoding="utf-8")
+    k32 = ctypes.windll.kernel32
+    k32.CreateFileW.restype = ctypes.c_void_p
+    h = k32.CreateFileW(str(txt), 0x80000000, 1, None, 3, 0, None)  # чтение, другим – только чтение
+    try:
+        edited = {"title": b.base, "speakers": [{"name": "Аня"}],
+                  "turns": [{"spk": 0, "words": [{"w": " привет", "s": 0, "e": 1}]}]}
+        assert r.save_review(app.json.dumps(edited, ensure_ascii=False))["ok"]
+    finally:
+        k32.CloseHandle(ctypes.c_void_p(h))
+    text = events[-1]["text"]
+    assert events[-1]["failed"] is True and f"файл «{txt.name}» открыт в другой программе" in text and "Errno" not in text
+    assert txt.read_text(encoding="utf-8") == "было" and b.path(results.REVIEW).exists()  # правки не пропали
+
 def test_queue_started_or_resumed_during_live_text_waits_for_it(api, monkeypatch):
     a, tmp = api
     events = []

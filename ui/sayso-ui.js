@@ -200,7 +200,7 @@ const saysoUI = (() => {
     const box = el("div", "s-pop s-app s-scroll"); paint(box, anchor); box.setAttribute("role", role);
     for (const it of items) {
       if (it === "-") { box.append(el("div", "s-sep")); continue; }
-      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (it.note ? `<small>${it.noteIcon ? icon(it.noteIcon) : ""}${esc(it.note)}</small>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
+      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (it.note || it.noteIcon ? `<small>${it.noteIcon ? icon(it.noteIcon) : ""}${esc(it.note || "")}</small>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
       b.type = "button"; b.setAttribute("role", role === "listbox" ? "option" : "menuitem");
       if (it.key) b.dataset.key = it.key;
       if (role === "listbox") b.setAttribute("aria-selected", String(it.text === value));
