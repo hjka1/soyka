@@ -1,0 +1,169 @@
+//! Окно sayso: страница ui/app.html и мост к ней. Что страница может попросить – в ../src/api.rs.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
+
+use sayso_probe::api::{Api, Dialogs};
+use sayso_probe::{places, results};
+use serde_json::Value;
+use tauri::webview::PageLoadEvent;
+use tauri::{Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+/// Страница писалась для pywebview: тот же window.pywebview.api и событие готовности. Перетащенные файлы уходят
+/// сообщением WebView2: путь файла странице не виден, а программе – да (dropped_files).
+const BRIDGE: &str = r#"
+window.pywebview = {api: new Proxy({}, {get: (_, name) => (...args) => window.__TAURI_INTERNALS__.invoke("call", {name, args})})};
+addEventListener("DOMContentLoaded", () => {
+  document.addEventListener("dragover", e => e.preventDefault());
+  document.addEventListener("drop", e => {
+    if (![...e.dataTransfer.types].includes("Files")) return;
+    e.preventDefault();
+    chrome.webview.postMessageWithAdditionalObjects("sayso-drop", [...e.dataTransfer.files]);
+  });
+  setTimeout(() => dispatchEvent(new Event("pywebviewready")));
+});
+"#;
+
+type Shown = Arc<OnceLock<WebviewWindow>>;
+
+struct Pick(Shown);
+
+impl Pick {
+    fn dialog(&self) -> rfd::FileDialog {
+        let d = rfd::FileDialog::new();
+        match self.0.get() { Some(w) => d.set_parent(w), None => d }
+    }
+}
+
+impl Dialogs for Pick {
+    fn files(&self) -> Vec<PathBuf> {
+        let kinds: Vec<&str> = results::MEDIA.to_vec();
+        self.dialog().add_filter("Записи", &kinds).add_filter("Все файлы", &["*"]).pick_files().unwrap_or_default()
+    }
+    fn folder(&self, from: &Path) -> Option<PathBuf> {
+        let d = self.dialog();
+        if from.is_dir() { d.set_directory(from) } else { d }.pick_folder()
+    }
+}
+
+/// Каждый вызов – в своём потоке: скачивание, выбор файлов и проверка видеокарт не держат окно.
+#[tauri::command]
+async fn call(api: tauri::State<'_, Arc<Api>>, name: String, args: Vec<Value>) -> Result<Value, String> {
+    let api = api.inner().clone();
+    tauri::async_runtime::spawn_blocking(move || api.call(&name, args)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))
+}
+
+/// Без меню и горячих клавиш браузера: F5 и «Назад» увели бы из окна.
+#[cfg(windows)]
+fn webview_setup(w: &WebviewWindow, api: Arc<Api>) -> tauri::Result<()> {
+    use webview2_com::Microsoft::Web::WebView2::Win32::*;
+    use webview2_com::{take_pwstr, WebMessageReceivedEventHandler};
+    use windows_core::{Interface, PWSTR};
+
+    /// Пути перетащенных файлов; None – сообщение не наше.
+    unsafe fn dropped_files(args: &ICoreWebView2WebMessageReceivedEventArgs) -> windows_core::Result<Option<Vec<PathBuf>>> {
+        let mut text = PWSTR::null();
+        args.TryGetWebMessageAsString(&mut text)?;
+        if take_pwstr(text) != "sayso-drop" {
+            return Ok(None);
+        }
+        let (all, mut n, mut out) = (args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>()?.AdditionalObjects()?, 0, vec![]);
+        all.Count(&mut n)?;
+        for i in 0..n {
+            let mut path = PWSTR::null();
+            if let Ok(f) = all.GetValueAtIndex(i)?.cast::<ICoreWebView2File>() {
+                f.Path(&mut path)?;
+                out.push(PathBuf::from(take_pwstr(path)));
+            }
+        }
+        out.retain(|p| !p.as_os_str().is_empty());
+        Ok(Some(out))
+    }
+
+    w.with_webview(move |v| {
+        // SAFETY: вызовы WebView2 – в потоке окна, как он и требует
+        let set = || unsafe {
+            let web = v.controller().CoreWebView2()?;
+            let s = web.Settings()?;
+            s.SetAreDefaultContextMenusEnabled(false)?;
+            s.SetIsStatusBarEnabled(false)?;
+            s.cast::<ICoreWebView2Settings3>()?.SetAreBrowserAcceleratorKeysEnabled(false)?;
+            let got = WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                if let Some(Ok(Some(paths))) = args.map(|a| dropped_files(&a)) {
+                    let api = api.clone();
+                    std::thread::spawn(move || api.dropped(&paths)); // большие файлы копируются в свою папку не сразу
+                }
+                Ok(())
+            }));
+            web.add_WebMessageReceived(&got, &mut 0)
+        };
+        if let Err(e) = set() {
+            eprintln!("WebView2: {e}");
+        }
+    })
+}
+
+/// Сразу, без выгрузки библиотек: поток распознавания, застрявший внутри видеокарты, не дал бы программе закрыться.
+fn quit() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+        TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::process::exit(0);
+}
+
+fn main() {
+    let (shown, closing): (Shown, Arc<AtomicBool>) = Default::default();
+    let emit = {
+        let (shown, closing) = (shown.clone(), closing.clone());
+        Arc::new(move |e: Value| {
+            if let Some(w) = shown.get().filter(|_| !closing.load(Ordering::Relaxed)) {
+                w.eval(format!("window.sayso && sayso.event({e})")).ok(); // окно закрывается – сказать некому
+            }
+        })
+    };
+    let api = match Api::new(emit, Box::new(Pick(shown.clone()))) {
+        Ok(a) => a,
+        Err(e) => {
+            rfd::MessageDialog::new().set_title("Sayso").set_description(format!("Не запустилось: {e:#}")).show();
+            return;
+        }
+    };
+    let app = tauri::Builder::default().manage(api.clone()).invoke_handler(tauri::generate_handler![call]).setup(move |app| {
+        let look = places::look(); // вид – в адресе: страница ставит его до первого показа
+        let url = format!("app.html?v={}&theme={}&font={}&calm={}", env!("CARGO_PKG_VERSION"), look["theme"].as_str().unwrap_or("auto"),
+                          look["font"].as_str().unwrap_or("inter"), (look["calm"] == true) as u8);
+        let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
+            .title("Sayso").inner_size(1320.0, 820.0).min_inner_size(1040.0, 620.0).center()
+            .data_directory(places::home().join("webview"))
+            .disable_drag_drop_handler() // иначе Tauri забирает перетаскивание себе и участников диктофона не перетащить
+            .initialization_script(BRIDGE)
+            .visible(false) // до загрузки страницы: не мигать пустым
+            .on_page_load(|w, e| if e.event() == PageLoadEvent::Finished { w.show().ok(); })
+            .build()?;
+        let dark = look["theme"] == "dark" || look["theme"] == "auto" && matches!(w.theme(), Ok(Theme::Dark));
+        w.set_background_color(Some(if dark { (16, 19, 22).into() } else { (255, 255, 255).into() }))?;
+        #[cfg(windows)]
+        webview_setup(&w, api.clone())?;
+        shown.set(w.clone()).ok();
+        w.clone().on_window_event(move |e| {
+            if let WindowEvent::CloseRequested { api: close, .. } = e {
+                close.prevent_close();
+                if !closing.swap(true, Ordering::Relaxed) {
+                    w.hide().ok(); // место записи сохраняется до 20 секунд: не висеть всё это время «Не отвечает»
+                    let api = api.clone();
+                    std::thread::spawn(move || {
+                        api.close();
+                        quit();
+                    });
+                }
+            }
+        });
+        Ok(())
+    }).run(tauri::generate_context!());
+    if let Err(e) = app {
+        rfd::MessageDialog::new().set_title("Sayso").set_description(format!("Окно не открылось: {e}")).show();
+    }
+}

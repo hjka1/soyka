@@ -1,4 +1,7 @@
 # sayso на Rust: распознавание, спикеры, очередь (эта папка) и окно (window/). Как собрать и что проверено – README.md.
+[workspace]
+members = ["window"]
+
 [package]
 name = "sayso-probe"
 version = "0.0.1"
@@ -32,3 +35,10 @@ opt-level = 2
 lto = true
 codegen-units = 1
 strip = true
+
+# для разработки: окно собирается за минуту, а не за десять
+[profile.quick]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true

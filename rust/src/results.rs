@@ -60,10 +60,19 @@ pub fn read_text(p: &Path) -> std::io::Result<String> {
     Ok(std::fs::read_to_string(p)?.replace("\r\n", "\n"))
 }
 
-/// Записать файл результата, создав папки.
-pub fn write(p: &Path, text: &str) -> std::io::Result<()> {
+/// Файл держит другая программа: занят целиком (32) или занят его кусок (33).
+pub fn is_busy(e: &std::io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
+}
+
+/// Записать файл результата, создав папки. Занятый другой программой файл назван в ошибке по имени.
+pub fn write(p: &Path, text: &str) -> anyhow::Result<()> {
     std::fs::create_dir_all(p.parent().unwrap())?;
-    std::fs::write(p, newlines(text))
+    std::fs::write(p, newlines(text)).map_err(|e| {
+        let busy = is_busy(&e);
+        let e = anyhow::Error::from(e);
+        if busy { e.context(format!("файл «{}» открыт в другой программе", name(p))) } else { e }
+    })
 }
 
 #[derive(Debug, Clone, PartialEq)]

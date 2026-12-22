@@ -1,0 +1,7 @@
+{
+  "productName": "sayso",
+  "version": "0.0.1",
+  "identifier": "io.github.hjka1.sayso",
+  "build": {"frontendDist": "../../ui"},
+  "app": {"windows": [], "security": {"csp": null}}
+}

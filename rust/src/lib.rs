@@ -1,5 +1,6 @@
 //! sayso на Rust: запись -> текст -> спикеры -> те же файлы, что пишет Python; очередь и всё, что нужно окну.
 //! Соответствие модулям Python – в первой строке каждого файла.
+pub mod api;
 pub mod apply;
 pub mod asr;
 pub mod audio;

@@ -28,6 +28,13 @@ rust\target\release\sayso-probe.exe <запись> --speakers [--clusters N] [--
 
 Папка моделей берётся из `settings.json` в папке данных (`"models_dir"`), как у Python.
 
+Окно – та же страница `ui/`, что у Python, без изменений; мост к ней – `src/api.rs`, само окно (Tauri 2) – `window/`:
+
+```powershell
+cargo run --profile quick -p sayso-window      # для разработки
+cargo build --release -p sayso-window          # target\release\sayso.exe, 10 минут
+```
+
 ## Сверка с Python (22.12.2026, i5-13500H, Iris Xe)
 
 Файлы «– текст.txt», «– субтитры.srt», «– спикеры.txt» совпали побайтно, в `.auto.json` – все слова, время и говорящие:

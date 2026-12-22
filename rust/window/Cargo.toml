@@ -1,0 +1,25 @@
+[package]
+name = "sayso-window"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "sayso"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+anyhow = "1"
+rfd = { version = "0.15", default-features = false }
+sayso-probe = { path = ".." }
+serde_json = "1"
+tauri = { version = "2", features = ["custom-protocol"] }
+
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39" # та же версия, что у Tauri: через неё – настройки окна и пути перетащенных файлов
+windows-core = "0.62"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }

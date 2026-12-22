@@ -1,0 +1,697 @@
+//! Всё, что страница окна может попросить (Api в app.py): имя метода и его аргументы -> ответ. Само окно – в window/.
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::{Arc, Mutex, TryLockError};
+use std::thread::JoinHandle;
+
+use anyhow::{anyhow, bail, Context, Result};
+use serde_json::{json, Value};
+
+use crate::models::Store;
+use crate::player::Player;
+use crate::queue::{Added, Emit, Item, Queue, Worker};
+use crate::results::{self, Res, AUTO, DRAFT, REVIEW, SPEAKERS, TEXT};
+use crate::{apply, asr, cpu, estimate, models, people, places, rename, transcript};
+
+const CLOSE_WAIT: u64 = 20; // секунд ждать при закрытии, пока остановленная запись сохранит место
+const VOICES_BUSY: &str = "Имя меняется, когда очередь стоит и правки применены";
+const QUEUE_BUSY: &str = "Настройки меняются, когда очередь стоит";
+const HOLD: &str = "Очередь на паузе, пока идёт текст на ходу";
+const NO_RECORDER: &str = "диктофон на Rust ещё не перенесён";
+
+/// Окна выбора файлов: их умеет только само окно.
+pub trait Dialogs: Send + Sync {
+    fn files(&self) -> Vec<PathBuf>;
+    fn folder(&self, from: &Path) -> Option<PathBuf>;
+}
+
+pub struct Api {
+    queue: Arc<Queue>,
+    worker: Arc<Worker>,
+    models: Arc<Store>,
+    player: Player,
+    emit: Emit,
+    dialogs: Box<dyn Dialogs>,
+    removed: Mutex<HashMap<String, (Item, usize)>>, // убранные из списка: чтобы вернуть
+    reviews: Mutex<HashMap<String, Arc<Review>>>,   // открытые вкладки «Правки» по ключу
+    applying: Mutex<Vec<JoinHandle<()>>>,           // «Применить»: закрытие окна не должно оборвать запись голосов
+}
+
+/// Вкладка «Правки» одной расшифровки: той модели, с которой её открыли. Файлы ищутся по записи каждый раз: её могли переименовать.
+struct Review {
+    id: String,
+    tag: String,
+    sig: Mutex<String>, // отпечаток слов открытой расшифровки: черновик и сохранение – только к ней
+}
+
+impl Review {
+    fn new(id: &str, tag: &str) -> Arc<Self> {
+        Arc::new(Self { id: id.into(), tag: tag.into(), sig: Default::default() })
+    }
+
+    fn key(&self) -> String {
+        format!("{}:{}", self.id, self.tag)
+    }
+}
+
+/// Аргументы вызова из страницы: чего нет – пусто.
+struct Args(Vec<Value>);
+
+impl Args {
+    fn str(&self, i: usize) -> &str {
+        self.0.get(i).and_then(Value::as_str).unwrap_or("")
+    }
+    fn on(&self, i: usize) -> bool {
+        self.0.get(i).and_then(Value::as_bool).unwrap_or(false)
+    }
+    fn int(&self, i: usize) -> Result<i64> {
+        self.0.get(i).and_then(|v| v.as_i64().or(v.as_f64().map(|f| f as i64))).context("нужно число")
+    }
+    fn any(&self, i: usize) -> &Value {
+        self.0.get(i).unwrap_or(&Value::Null)
+    }
+}
+
+fn some_names(names: &[String]) -> String {
+    let more = names.len().saturating_sub(3);
+    names.iter().take(3).cloned().collect::<Vec<_>>().join(", ") + &if more > 0 { format!(" и ещё {more}") } else { String::new() }
+}
+
+/// Что сказать после добавления. Всё добавилось – ничего; иначе – что добавлено и что нет.
+fn added_message(r: &Added) -> String {
+    let added: Vec<String> = r.items.iter().map(|i| results::name(&i.path)).collect();
+    let (dup, bad, gone) = (&r.duplicates, &r.unsupported, &r.missing);
+    let mut parts = vec![];
+    if !dup.is_empty() && added.is_empty() {
+        parts.push(if dup.len() == 1 { "Файл уже добавлен в очередь" } else { "Файлы уже добавлены в очередь" }.to_string());
+    } else if !dup.is_empty() {
+        parts.push(format!("Добавлены: {}. Уже в очереди: {}", some_names(&added), some_names(dup)));
+    }
+    if dup.is_empty() && !added.is_empty() && !(bad.is_empty() && gone.is_empty()) {
+        parts.push(format!("Добавлены: {}", some_names(&added)));
+    }
+    if !bad.is_empty() {
+        let many = bad.len() + added.len() + dup.len() > 1;
+        parts.push(if many { format!("Неподдерживаемый формат: {}", some_names(bad)) } else { "Неподдерживаемый формат".into() });
+    }
+    if !gone.is_empty() {
+        parts.push(format!("{}: {}", if gone.len() == 1 { "Не найден" } else { "Не найдены" }, some_names(gone)));
+    }
+    if !r.failed.is_empty() { // не скопировалась в свою папку: места нет, нет прав
+        parts.push(format!("Не скопировались в свою папку: {}", r.failed.join(", ")));
+    }
+    if parts.is_empty() && added.is_empty() { "Записей не найдено".into() } else { parts.join(". ") }
+}
+
+/// Текст ошибки; занятый файл (Word держит «– спикеры.txt») – понятными словами.
+fn why(e: &anyhow::Error) -> String {
+    let busy = e.chain().filter_map(|c| c.downcast_ref::<std::io::Error>()).any(results::is_busy);
+    if busy { format!("{e}. Закройте его и нажмите «Применить» ещё раз") } else { format!("{e:#}") }
+}
+
+fn error(text: impl Into<String>) -> Value {
+    json!({"error": text.into()})
+}
+
+/// Показать в Проводнике: папку или файл в ней.
+fn explore(p: &Path, select: bool) -> String {
+    let mut c = Command::new("explorer");
+    if select {
+        c.arg("/select,");
+    }
+    c.arg(p).spawn().map_or_else(|e| format!("Не открылось: {e}"), |_| String::new())
+}
+
+impl Api {
+    pub fn new(emit: Emit, dialogs: Box<dyn Dialogs>) -> Result<Arc<Self>> {
+        let queue = Arc::new(Queue::load());
+        let worker = Worker::new(queue.clone(), emit.clone());
+        let find = queue.clone();
+        Ok(Arc::new(Self {
+            models: Store::new(worker.clone(), emit.clone()),
+            player: Player::new(Arc::new(move |id| Some(find.get(id)?.path)))?,
+            queue, worker, emit, dialogs, removed: Default::default(), reviews: Default::default(), applying: Default::default(),
+        }))
+    }
+
+    /// Вызов из страницы. Ошибка – только неизвестный метод или негодные аргументы: остальное сказано в ответе.
+    pub fn call(self: &Arc<Self>, name: &str, args: Vec<Value>) -> Result<Value> {
+        let a = Args(args);
+        let id = a.str(0);
+        Ok(match name {
+            "info" => models::info(),
+            "snapshot" => self.snapshot(),
+            "people" => people::rows(&places::me()),
+            "me" => match places::settings() {
+                Ok(s) => json!({"name": s.get("me").cloned().unwrap_or(json!("")), "asked": s.contains_key("me")}),
+                Err(_) => json!({"name": "", "asked": true}), // испорченные настройки скажет окно; с вопросом не приставать
+            },
+            "set_me" => self.set_me(a.str(0).trim(), a.on(1))?,
+            "person_usage" => json!({"files": self.transcripts_with(a.str(0)).len()}),
+            "rename_person" => self.rename_person(a.str(0), a.str(1).trim(), a.on(2), a.on(3))?,
+            "delete_voice" => {
+                if people::delete(id) && id != places::me() {
+                    self.queue.rename_person(id, None);
+                }
+                people::rows(&places::me())
+            }
+
+            "settings" => settings(),
+            "set_look" => set_look(a.any(0))?,
+            "choose_model" => json!(if self.worker.busy() { QUEUE_BUSY } else if id != asr::TAG { "Нет такой модели" } else { "" }),
+            "set_default_model" => {
+                if id != asr::TAG {
+                    return Ok(error("Нет такой модели"));
+                }
+                places::save_settings(json!({"default_model": id}))?;
+                with(settings(), json!({"message": ""}))
+            }
+            "choose_dir" => self.choose_dir(id)?,
+
+            "pick_files" => {
+                let files = self.dialogs.files();
+                if files.is_empty() { json!({"added": 0, "message": ""}) } else { self.add_paths(&files) }
+            }
+            "remove" => {
+                if self.worker.running().as_deref() != Some(id) {
+                    if let Some(gone) = self.queue.remove(id) {
+                        self.removed.lock().unwrap().insert(id.into(), gone);
+                    }
+                }
+                Value::Null
+            }
+            "restore" => {
+                let gone = self.removed.lock().unwrap().remove(id);
+                json!(if gone.is_some_and(|(item, at)| self.queue.restore(item, at)) { "" } else { "Запись уже в очереди" })
+            }
+            "move" => {
+                self.queue.move_to(id, a.int(1)?.max(0) as usize);
+                Value::Null
+            }
+            "set_clusters" => { let n = a.int(1)?; json!(self.worker.change_people(id, || self.queue.set_clusters(id, n))) }
+            "add_person" => json!(self.worker.change_people(id, || self.queue.add_person(id, a.str(1)))),
+            "remove_person" => json!(self.worker.change_people(id, || {
+                self.queue.edit(id, |i| i.people.retain(|p| p != a.str(1)));
+                String::new()
+            })),
+            "set_options" => {
+                if self.worker.busy() {
+                    return Ok(json!(QUEUE_BUSY));
+                }
+                self.queue.set_options(a.any(0));
+                json!("")
+            }
+            "rename" => {
+                if self.reviews.lock().unwrap().values().any(|r| r.id == id) { // в правках – прежние имена файлов
+                    return Ok(json!({"error": "Закройте правки этой записи, потом переименуйте", "busy": false}));
+                }
+                self.worker.rename(id, a.str(1)).unwrap_or_else(|e: rename::RenameError| json!({"error": e.text, "busy": e.busy}))
+            }
+            "cancel_rename" => done(self.worker.cancel_rename(id)),
+            "restart" => done(self.worker.restart(id)),
+            "retry" => done(self.worker.retry(id)),
+
+            "start" => {
+                let msg = if a.on(0) { self.models.start_or_fetch() } else { self.models.start() };
+                if msg.is_empty() && self.worker.held() {
+                    self.say(HOLD);
+                }
+                json!(msg)
+            }
+            "pause" => done(self.worker.pause()),
+            "resume" => {
+                self.worker.resume();
+                json!(if self.worker.held() && self.worker.busy() { format!("{HOLD}: продолжится сама") } else { String::new() })
+            }
+            "stop_now" => done(if self.models.auto() { self.models.cancel_auto() } else { self.worker.stop_now() }),
+            "stop_after" => done(self.worker.set_stop_after(a.on(0))),
+
+            "play_source" => self.player.source(id, a.on(1)),
+            "result_lines" => self.result_lines(id),
+            "delete_result" => json!(self.delete_result(id, a.str(1))),
+            "totals" => estimate::by_day(),
+            "open_folder" => json!(self.open_folder(id, a.str(1))),
+            "open_dir" => {
+                let d = if id == "models" { places::models() } else { places::recordings() };
+                json!(match d.and_then(|d| { std::fs::create_dir_all(&d)?; Ok(d) }) { Ok(d) => explore(&d, false), Err(e) => format!("{e:#}") })
+            }
+            "reveal" => json!(if Path::new(id).exists() { explore(Path::new(id), true) } else { "Файла уже нет".into() }),
+
+            "review_open" => self.review_open(id, a.str(1)),
+            "review_close" => {
+                let mut open = self.reviews.lock().unwrap();
+                if a.any(0).is_null() { open.clear() } else { open.remove(id); } // без ключа – все: окно перезагрузилось
+                Value::Null
+            }
+            "review_draft" => json!(match self.review(id) {
+                Some(r) => self.draft(&r, a.any(1).as_str()).map_or_else(|e| format!("Черновик правок не сохранился: {e:#}"), |_| String::new()),
+                None => String::new(),
+            }),
+            "review_save" => match self.review(id) {
+                Some(r) => applied(self.review_save(r, a.str(1))),
+                None => json!({"ok": false, "text": "Правки закрыты"}),
+            },
+            "review_namesakes" => {
+                let (item, tag) = id.split_once(':').context("нет такой вкладки")?; // вопрос мог прийти уже после её закрытия
+                applied(self.namesakes(self.review(id).unwrap_or_else(|| Review::new(item, tag)), a.any(1)))
+            }
+
+            "models" => self.models.rows(),
+            "download_model" => json!(self.models.download(id)),
+            "cancel_download" => done(self.models.cancel(id)),
+            "delete_model" => self.models.delete(id),
+
+            "rec_info" | "rec_state" | "rec_source" => json!({"recording": false, "sec": 0, "on": {"mic": false, "sys": false}, "levels": {}, "missing": {},
+                                                              "path": "", "available": {"mic": NO_RECORDER, "sys": NO_RECORDER}, "live": false}),
+            "rec_start" | "rec_stop" => error(NO_RECORDER),
+            "live_set" => json!({"on": false, "error": NO_RECORDER}),
+            "live_people" | "live_add" | "live_rename" | "live_merge" | "live_remove" => json!({"rows": [], "labels": {}}),
+            _ => bail!("нет метода {name}"),
+        })
+    }
+
+    fn say(&self, message: &str) {
+        (self.emit)(json!({"type": "queue", "message": message}));
+    }
+
+    /// Окно закрывается: место записи в работе сохраняется, правки дописываются.
+    pub fn close(&self) {
+        if self.worker.busy() {
+            self.worker.resume();
+            self.worker.hold(false);
+            self.worker.stop_now();
+            self.worker.wait(CLOSE_WAIT);
+        }
+        for t in std::mem::take(&mut *self.applying.lock().unwrap()) {
+            t.join().ok();
+        }
+        self.player.close();
+    }
+
+    fn snapshot(&self) -> Value {
+        let s = self.worker.snapshot();
+        // настройки испорчены: где модели, неизвестно – не звать скачивать, а сказать почему
+        let (need, trouble) = match places::models() {
+            Ok(d) => (models::missing(s["needs_speakers"] == true, &d), String::new()),
+            Err(e) => (vec![], e.to_string()),
+        };
+        with(s, json!({"model_key": asr::TAG, "missing": need, "downloads": self.models.downloads(), "settings_error": trouble}))
+    }
+
+    /// Записи и папки с ними: из окна выбора или перетащенные.
+    pub fn add_paths(&self, paths: &[PathBuf]) -> Value {
+        let r = self.queue.add(paths, false, None);
+        let message = added_message(&r);
+        self.say(&message);
+        json!({"added": r.items.len(), "message": message})
+    }
+
+    /// Перетащили в окно; у вложения из письма и картинки из браузера файла на диске нет.
+    pub fn dropped(&self, paths: &[PathBuf]) {
+        if paths.is_empty() {
+            self.say("Перетащите файл из папки: отсюда он не добавится");
+        } else {
+            self.add_paths(paths);
+        }
+    }
+
+    // ---------------------------------------------------------------- люди
+
+    /// Имя «Я». Пустое – «Пропустить» при первом запуске. Под этим именем уже есть голос, а своего нет – сначала спросить:
+    /// это может быть сам пользователь из прошлых правок, а может – другой человек.
+    fn set_me(&self, name: &str, sure: bool) -> Result<Value> {
+        let old = places::me();
+        if name.is_empty() {
+            if !old.is_empty() {
+                return Ok(error("Имя не может быть пустым"));
+            }
+            places::save_settings(json!({"me": ""}))?;
+            return Ok(json!({"people": people::rows("")}));
+        }
+        let bad = people::name_error(name);
+        if !bad.is_empty() {
+            return Ok(error(bad));
+        }
+        let mine = !old.is_empty() && people::has(&old);
+        if people::has(name) && !people::same_name(name, &old) && !mine && !sure {
+            return Ok(json!({"confirm": format!("Голос «{name}» уже сохранён. Это ваш голос?")}));
+        }
+        if !old.is_empty() && old != name {
+            let Some(_free) = self.voices_free() else { return Ok(error(VOICES_BUSY)) };
+            match people::rename(&old, name) {
+                Err(None) => return Ok(error(format!("Голос «{name}» уже сохранён: удалите его в «Людях» или выберите другое имя"))),
+                Err(Some(e)) => return Ok(error(format!("Не переименовалось: {e}"))),
+                Ok(()) => self.queue.rename_person(&old, Some(name)),
+            }
+        }
+        places::save_settings(json!({"me": name}))?;
+        (self.emit)(json!({"type": "people"}));
+        Ok(json!({"people": people::rows(name)}))
+    }
+
+    /// Голоса не заняты: их читает распознавание и пишут правки. None – заняты.
+    fn voices_free(&self) -> Option<std::sync::MutexGuard<'_, ()>> {
+        match self.worker.files.try_lock() {
+            Ok(g) => Some(g),
+            Err(TryLockError::Poisoned(e)) => Some(e.into_inner()),
+            Err(TryLockError::WouldBlock) => None,
+        }
+    }
+
+    fn transcripts_with(&self, name: &str) -> Vec<Res> {
+        let mut dirs: Vec<PathBuf> = self.queue.lock().items.iter().filter_map(|i| Some(i.path.parent()?.to_path_buf())).collect();
+        dirs.sort();
+        dirs.dedup();
+        transcript::with_person(name, &dirs, places::recordings().ok())
+    }
+
+    /// Человек из «Людей»: голос, записи очереди, у «Я» – имя в настройках; files – и в готовых расшифровках.
+    /// Под новым именем уже другой человек – отказ. «Я» без своего голоса может взять сохранённый (sure).
+    fn rename_person(&self, old: &str, new: &str, files: bool, sure: bool) -> Result<Value> {
+        let me = places::me();
+        let is_me = !me.is_empty() && people::same_name(old, &me);
+        let bad = people::name_error(new);
+        if !bad.is_empty() {
+            return Ok(error(bad));
+        }
+        if new == old {
+            return Ok(json!({"people": people::rows(&me)}));
+        }
+        let listed = || people::rows(&me).as_array().is_some_and(|l| l.iter().any(|p| people::same_name(p["name"].as_str().unwrap_or(""), new)));
+        let taken = !people::same_name(old, new) && (people::has(new) || listed());
+        if taken {
+            if !is_me || people::has(old) {
+                return Ok(error(format!("«{new}» уже есть в «Людях»: выберите другое имя")));
+            }
+            if !sure {
+                return Ok(json!({"confirm": format!("Голос «{new}» уже сохранён. Это ваш голос?")}));
+            }
+        }
+        let found = if files { self.transcripts_with(old) } else { vec![] };
+        for r in self.reviews.lock().unwrap().values() {
+            if let Some(open) = self.result_of(r).ok().filter(|o| found.contains(o)) {
+                return Ok(error(format!("Закройте правки «{}»: в них старое имя", open.stem)));
+            }
+        }
+        let mut failed = 0;
+        {
+            let Some(_free) = self.voices_free() else { return Ok(error(VOICES_BUSY)) };
+            if !taken {
+                match people::rename(old, new) {
+                    Err(None) => return Ok(error(format!("«{new}» уже есть в «Людях»: выберите другое имя"))),
+                    Err(Some(e)) => return Ok(error(format!("Не переименовалось: {e}"))),
+                    Ok(()) => {}
+                }
+            }
+            for r in &found {
+                failed += transcript::rename_person(r, old, new).is_err() as usize;
+            }
+        }
+        self.queue.rename_person(old, Some(new));
+        if is_me {
+            places::save_settings(json!({"me": new}))?;
+        }
+        (self.emit)(json!({"type": "people"}));
+        (self.emit)(json!({"type": "applied"})); // готовый текст – с новым именем
+        let mut out = json!({"people": people::rows(&places::me()), "changed": found.len() - failed});
+        if failed > 0 {
+            out["error"] = json!(format!("Не удалось поменять имя в {failed} из {} расшифровок: файлы открыты или испорчены", found.len()));
+        }
+        Ok(out)
+    }
+
+    // ---------------------------------------------------------------- настройки
+
+    fn choose_dir(&self, which: &str) -> Result<Value> {
+        let busy = || Ok(error("Папка моделей меняется, когда очередь стоит и ничего не скачивается"));
+        let models = which == "models";
+        if models && (self.worker.busy() || self.models.working()) {
+            return busy();
+        }
+        // испорченный settings.json: выбор папки его и починит
+        let now = if models { places::models() } else { places::recordings() }.unwrap_or_default();
+        if let Some(d) = self.dialogs.folder(&now) {
+            if !models {
+                places::save_settings(json!({"recordings_dir": d}))?;
+            } else if !self.models.set_folder(&d.to_string_lossy()) { // очередь успели запустить, пока было открыто окно
+                return busy();
+            }
+        }
+        Ok(settings())
+    }
+
+    // ---------------------------------------------------------------- готовые расшифровки
+
+    /// Файл готового результата записи (tag пуст – той модели, что показана в списке).
+    fn result(&self, id: &str, kind: &str, tag: &str) -> Option<PathBuf> {
+        self.worker.result_of(id, tag).map(|r| r.path(kind)).filter(|p| p.exists())
+    }
+
+    fn open_folder(&self, id: &str, tag: &str) -> String {
+        let Some(item) = self.queue.get(id) else { return "Записи больше нет в очереди".into() };
+        let made = || self.result(id, SPEAKERS, tag).or_else(|| self.result(id, TEXT, tag));
+        let p = if tag.is_empty() { item.path } else { made().unwrap_or(item.path) };
+        match p.parent() {
+            _ if p.exists() => explore(&p, true),
+            Some(d) if d.exists() => explore(d, false),
+            _ => "Папки записи нет".into(),
+        }
+    }
+
+    /// Готовый текст: [{start, who, text}] из «– спикеры.txt» или «– текст.txt».
+    fn result_lines(&self, id: &str) -> Value {
+        let spk = self.result(id, SPEAKERS, "");
+        let Some(p) = spk.clone().or_else(|| self.result(id, TEXT, "")) else { return json!({"lines": []}) };
+        let text = match results::read_text(&p) {
+            Ok(t) => t,
+            Err(e) => return json!({"lines": [], "error": format!("Текст не прочитался: {e}")}),
+        };
+        let line = |l: &str| -> Option<Value> { // [00:01:23] Имя: текст
+            let (time, rest) = l.strip_prefix('[')?.split_once("] ")?;
+            let t: Vec<u64> = time.split(':').map(|x| x.parse().ok()).collect::<Option<_>>()?;
+            let [h, m, s] = t[..] else { return None };
+            let (who, text) = rest.split_once(": ").filter(|_| spk.is_some()).unwrap_or(("", rest));
+            Some(json!({"start": h * 3600 + m * 60 + s, "who": who, "text": text}))
+        };
+        json!({"lines": text.lines().filter_map(line).collect::<Vec<_>>()})
+    }
+
+    fn delete_result(&self, id: &str, tag: &str) -> String {
+        if self.reviews.lock().unwrap().contains_key(&format!("{id}:{tag}")) {
+            return "Закройте правки этой расшифровки".into();
+        }
+        let Some(_free) = self.voices_free() else { return "Расшифровки удаляются, когда очередь стоит и правки применены".into() };
+        let Some(item) = self.queue.get(id) else { return "Не удалилась: записи больше нет в очереди".into() };
+        results::delete(&Res::of(&item.path, tag)).map_or_else(|e| format!("Не удалилась: {e}"), |_| String::new())
+    }
+
+    // ---------------------------------------------------------------- вкладка «Правки»
+
+    fn review(&self, key: &str) -> Option<Arc<Review>> {
+        self.reviews.lock().unwrap().get(key).cloned()
+    }
+
+    fn result_of(&self, r: &Review) -> Result<Res> {
+        let auto = self.result(&r.id, AUTO, &r.tag).context("записи или её расшифровки со спикерами больше нет в очереди")?;
+        Ok(results::parse(&auto).context("расшифровка лежит не у своего результата")?.0)
+    }
+
+    fn review_open(&self, id: &str, tag: &str) -> Value {
+        if self.result(id, AUTO, tag).is_none() {
+            return error("Править нечего: запись распознана без спикеров");
+        }
+        let r = Review::new(id, tag);
+        let load = || -> Result<Value> {
+            let res = self.result_of(&r)?;
+            let data = transcript::current(&res).context("расшифровка испорчена")?;
+            let sig = transcript::signature(&data);
+            // черновик другой расшифровки (распознали заново, слова другие) не подхватывается
+            let draft = std::fs::read_to_string(res.path(DRAFT)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|d| d["base"] == sig);
+            *r.sig.lock().unwrap() = sig;
+            Ok(json!({"id": r.key(), "title": res.stem, "data": data, "draft": draft}))
+        };
+        match load() {
+            Ok(v) => {
+                self.reviews.lock().unwrap().insert(r.key(), r);
+                v
+            }
+            Err(e) => error(format!("Правки не открылись: {e:#}")),
+        }
+    }
+
+    /// Черновик – к той расшифровке, что открыта: её могли заменить, пока правили. None – убрать.
+    fn draft(&self, r: &Review, body: Option<&str>) -> Result<()> {
+        let p = self.result_of(r)?.path(DRAFT);
+        match body {
+            None if p.exists() => std::fs::remove_file(p)?,
+            None => {}
+            Some(body) => {
+                let mut d: Value = serde_json::from_str(body)?;
+                d["base"] = json!(*r.sig.lock().unwrap());
+                results::write(&p, &places::json_line(&d))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// «Применить»: правки – в .review.json, затем пересобрать файлы и пополнить голоса.
+    fn review_save(self: &Arc<Self>, r: Arc<Review>, body: &str) -> Result<()> {
+        let res = self.result_of(&r)?;
+        let old = r.sig.lock().unwrap().clone();
+        if !old.is_empty() && current_sig(&res) != old {
+            bail!(Told("Запись распознана заново: закройте правки и откройте снова".into()));
+        }
+        results::write(&res.path(REVIEW), &transcript::edits_body(body, &res)?)?;
+        *r.sig.lock().unwrap() = current_sig(&res); // действуют уже эти правки: черновик дальше – к ним
+        std::fs::remove_file(res.path(DRAFT)).ok();
+        self.apply(r, res.path(REVIEW), vec![]);
+        Ok(())
+    }
+
+    /// Ответ «Кто это?» на непохожие голоса: {имя: ""} – тот же человек, {имя: "новое"} – другой, в правках он получает новое имя.
+    fn namesakes(self: &Arc<Self>, r: Arc<Review>, answers: &Value) -> Result<()> {
+        let js = self.result_of(&r)?.path(REVIEW);
+        let answers: Vec<(&String, &str)> = answers.as_object().into_iter().flatten().map(|(k, v)| (k, v.as_str().unwrap_or("").trim())).collect();
+        for (old, new) in answers.iter().filter(|a| !a.1.is_empty()) {
+            let bad = if old == new { format!("Укажите имя, отличное от «{old}»") } else { people::name_error(new) };
+            if !bad.is_empty() {
+                bail!(Told(bad));
+            }
+        }
+        for (old, new) in answers.iter().filter(|a| !a.1.is_empty()) {
+            transcript::rename_speaker(&js, old, new)?;
+        }
+        self.apply(r, js, answers.iter().filter(|a| a.1.is_empty()).map(|a| a.0.clone()).collect());
+        Ok(())
+    }
+
+    fn apply(self: &Arc<Self>, r: Arc<Review>, js: PathBuf, same: Vec<String>) {
+        let me = self.clone();
+        let mut all = self.applying.lock().unwrap();
+        all.retain(|t| !t.is_finished());
+        all.push(std::thread::spawn(move || {
+            let say = |text: &str| me.status(&r, text, None, false);
+            let _files = me.voices_free().unwrap_or_else(|| {
+                say("Сохранено. Правки применятся, когда закончится или остановится запись в работе");
+                me.worker.files.lock().unwrap_or_else(|e| e.into_inner())
+            }); // по одной и не во время распознавания: голоса общие
+            let threads = Some(me.queue.opts().threads).filter(|&n| n > 0).unwrap_or_else(cpu::threads);
+            cpu::pin(threads);
+            cpu::full_speed();
+            let run = || places::models().and_then(|d| apply::apply(&js, &d, threads, &same, &say));
+            let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| Err(anyhow!("ошибка в программе")));
+            match got {
+                Err(e) => {
+                    me.restore_draft(&r, &js);
+                    me.status(&r, &format!("Правки сохранены, но не применились: {}", why(&e)), Some(false), true);
+                    return;
+                }
+                Ok(unlike) if !unlike.is_empty() => { // голоса не записаны, пока человек не скажет, кто это
+                    me.status(&r, "Сохранено. Голоса не записаны: уточните, кто это", Some(false), false);
+                    (me.emit)(json!({"type": "review", "id": r.key(), "askNamesakes": unlike}));
+                }
+                Ok(_) => {
+                    me.status(&r, &format!("Сохранено и применено {}", chrono::Local::now().format("%H:%M")), Some(true), false);
+                    (me.emit)(json!({"type": "people"}));
+                }
+            }
+            (me.emit)(json!({"type": "applied"}));
+        }));
+    }
+
+    /// Не применились: черновик (его убрали при сохранении) – из .review.json. Уже есть новый – не трогать.
+    fn restore_draft(&self, r: &Review, js: &Path) {
+        let back = || -> Result<()> {
+            let res = self.result_of(r)?;
+            if !res.path(DRAFT).exists() {
+                let mut d: Value = serde_json::from_str(&std::fs::read_to_string(js)?)?;
+                d["base"] = json!(current_sig(&res));
+                results::write(&res.path(DRAFT), &places::json_line(&d))?;
+            }
+            Ok(())
+        };
+        back().ok();
+    }
+
+    /// done – действуют сохранённые правки: дальше черновик – к ним; failed – не применились, окно вернёт правкам черновик.
+    fn status(&self, r: &Review, text: &str, done: Option<bool>, failed: bool) {
+        if done.is_some() {
+            if let Ok(res) = self.result_of(r) {
+                *r.sig.lock().unwrap() = current_sig(&res);
+            }
+        }
+        (self.emit)(json!({"type": "review", "id": r.key(), "text": text, "done": done, "failed": failed}));
+    }
+}
+
+fn done(_: ()) -> Value {
+    Value::Null
+}
+
+/// Отказ, о котором окно говорит этими словами, без «Не сохранилось».
+#[derive(Debug)]
+struct Told(String);
+impl std::fmt::Display for Told {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Told {}
+
+fn applied(r: Result<()>) -> Value {
+    match r {
+        Ok(()) => json!({"ok": true, "text": "Применяю правки…"}),
+        Err(e) if e.is::<Told>() => json!({"ok": false, "text": e.to_string()}),
+        Err(e) => json!({"ok": false, "text": format!("Не сохранилось: {}", why(&e))}),
+    }
+}
+
+fn current_sig(res: &Res) -> String {
+    transcript::current(res).map_or_else(String::new, |d| transcript::signature(&d))
+}
+
+fn with(mut a: Value, more: Value) -> Value {
+    if let (Some(a), Value::Object(more)) = (a.as_object_mut(), more) {
+        a.extend(more);
+    }
+    a
+}
+
+fn settings() -> Value {
+    match (places::models(), places::recordings()) {
+        (Ok(m), Ok(r)) => with(json!({"models_dir": m, "recordings_dir": r, "default_model": asr::TAG}), places::look()),
+        (Err(e), _) | (_, Err(e)) => error(e.to_string()),
+    }
+}
+
+/// Тема, шрифт, «Меньше движения» – в настройки: при следующем запуске окно сразу такое.
+fn set_look(changes: &Value) -> Result<Value> {
+    let bad = changes.as_object().into_iter().flatten().find(|(k, v)| !places::look_values(k).contains(v));
+    if let Some((k, _)) = bad {
+        return Ok(error(format!("Неизвестная настройка вида: {k}")));
+    }
+    places::save_settings(changes.clone())?;
+    Ok(places::look())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_said_about_added_files() {
+        let item = |n: &str| Item::new(PathBuf::from(format!("C:/з/{n}/{n}.m4a")));
+        let names = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let say = |added: &[&str], dup: &[&str], bad: &[&str], gone: &[&str]| added_message(&Added {
+            items: added.iter().map(|n| item(n)).collect(), duplicates: names(dup), unsupported: names(bad), missing: names(gone), failed: vec![],
+        });
+        assert_eq!(say(&["а"], &[], &[], &[]), "");
+        assert_eq!(say(&[], &[], &[], &[]), "Записей не найдено");
+        assert_eq!(say(&[], &["а.m4a"], &[], &[]), "Файл уже добавлен в очередь");
+        assert_eq!(say(&["а"], &["б.m4a"], &["в.txt"], &[]), "Добавлены: а.m4a. Уже в очереди: б.m4a. Неподдерживаемый формат: в.txt");
+        assert_eq!(say(&["а"], &[], &["в.txt"], &[]), "Добавлены: а.m4a. Неподдерживаемый формат: в.txt");
+        assert_eq!(say(&["а", "б", "в", "г"], &[], &[], &["д"]), "Добавлены: а.m4a, б.m4a, в.m4a и ещё 1. Не найден: д");
+        assert_eq!(say(&[], &[], &["в.txt"], &[]), "Неподдерживаемый формат");
+    }
+}
