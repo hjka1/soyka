@@ -45,7 +45,11 @@ ECHO_WAIT = 3.0  # с: дольше фраза микрофона не ждёт 
 MAX_BACKLOG = 600  # кусков по 100 мс в очереди (~30 с звука двух источников): больше – не успевает
 LAGGING = "Текст на ходу не успевает за записью и выключен, запись продолжается"
 VERSION = 1
-MODEL = "gigaam-v4-rnnt"  # модель текста на ходу: быстрая, а Whisper на процессоре не успевает
+# Модель текста на ходу – GigaAM v4 RNN-T: быстрая, а Whisper на процессоре не успевает. Она есть на двух движках,
+# берётся первый скачанный. Всегда на процессоре: на коротких фразах он быстрее встроенной видеокарты (Iris Xe:
+# фраза 1 с – 0,06 и 0,45 с, 6 с – 0,30 и 0,4–0,75 с; прежний движок – 0,25 и 0,33 с, замер 2026-12-22).
+# Готовой записи подходит текст любого из двух: модель одна, расходятся около 1% слов.
+MODELS = ("gigaam-v4-rnnt-cpp", "gigaam-v4-rnnt")
 
 
 def hms(sec: float) -> str:
@@ -105,9 +109,10 @@ class Draft:
     phrases: list[Phrase] = field(default_factory=list)
     covered: list[tuple[str, float, float]] = field(default_factory=list)  # (источник, с, по) – прослушано целиком
     voices: dict = field(default_factory=dict)  # номер участника -> {"name", "user", "me"} (Voices.table)
+    model: str = MODELS[0]
 
     def to_json(self) -> dict:
-        return {"version": VERSION, "model": MODEL,
+        return {"version": VERSION, "model": self.model,
                 "covered": [[src, round(a, 3), round(b, 3)] for src, a, b in sorted(self.covered, key=lambda c: c[1])],
                 "voices": self.voices,
                 "phrases": [{"src": p.src, "start": round(p.start, 3), "end": round(p.end, 3), "text": p.text,
@@ -154,7 +159,7 @@ def load(recording: Path) -> Draft | None:
     """<запись>.live.json -> Draft; нет файла, другая версия или модель, другой файл записи, испорчен – None."""
     try:
         d = json.loads(data_path(recording).read_text(encoding="utf-8"))
-        if d.get("version") != VERSION or d.get("model") != MODEL:
+        if d.get("version") != VERSION or d.get("model") not in MODELS:
             return None
         if d.get("media") is None or d["media"] != fingerprint(recording):
             return None
@@ -162,7 +167,7 @@ def load(recording: Path) -> Draft | None:
         return Draft([Phrase(p["src"], p["start"], p["end"], p["text"], "",
                              [(w["s"], w["e"], w["w"]) for w in p["words"]], p.get("voice")) for p in d["phrases"]],
                      [(c[0], float(c[1]), float(c[2])) for c in d["covered"]],
-                     voices if isinstance(voices, dict) else {})
+                     voices if isinstance(voices, dict) else {}, d["model"])
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return None
 
@@ -256,7 +261,8 @@ class Live:
 
     def __init__(self, recognize: Callable[[np.ndarray, bool], tuple[str, Words]], vad_model: Path,
                  who: dict[str, str], emit: Callable[[dict], None], out: Path | None = None, labels: bool = True,
-                 prior: Draft | None = None, voices=None, embed: Callable[[np.ndarray], np.ndarray | None] | None = None):
+                 prior: Draft | None = None, voices=None, embed: Callable[[np.ndarray], np.ndarray | None] | None = None,
+                 model: str = MODELS[0]):
         """recognize(звук 16 кГц, нужно ли время слов) -> (текст, слова со временем от начала звука);
         out – запись: рядом пишутся <запись>.live.txt и .live.json;
         prior – прошлые сеансы той же записи (текст на ходу выключали и включили снова);
@@ -264,6 +270,7 @@ class Live:
         оба источника (созвон): по голосу размечается только звук компьютера, микрофон – пользователь."""
         self.recognize, self.vad_model, self.who, self.emit = recognize, vad_model, who, emit
         self.out = out
+        self.model = model  # чем распознаёт recognize: пишется в .live.json
         self.voices = voices if embed is not None else None
         self.embed = embed
         if self.voices is not None and labels:
@@ -301,7 +308,8 @@ class Live:
         if not self.done:
             self.q.put(None)
         self.thread.join()
-        draft = Draft(list(self.finals), list(self.covered), self.voices.table() if self.voices is not None else {})
+        draft = Draft(list(self.finals), list(self.covered), self.voices.table() if self.voices is not None else {},
+                      self.model)
         self._write_all(draft)
         return draft
 
@@ -473,15 +481,31 @@ class Live:
             pass
 
 
-def model_recognizer(models_dir: Path, threads: int):
-    """GigaAM v4 RNN-T для текста на ходу: фраза (16 кГц) -> текст."""
+def downloaded(models_dir: Path) -> list[str]:
+    """Скачанные модели, которые годятся для текста на ходу, лучшая – первой."""
     import asr
 
-    m = asr.create(MODEL, "cpu", models_dir, threads=threads)
+    return [k for k in MODELS if asr.backend_class(k).downloaded(models_dir)]
+
+
+def model_recognizer(models_dir: Path, threads: int) -> tuple[str, Callable[[np.ndarray, bool], tuple[str, Words]]]:
+    """Модель для текста на ходу: (её ключ, фраза 16 кГц -> текст). Не загрузилась одна (Windows не дала
+    загрузить библиотеку) – берётся другая скачанная."""
+    import asr
+    from errors import SaysoError
+
+    keys = downloaded(models_dir) or [MODELS[0]]
+    for key in keys:
+        try:
+            m = asr.create(key, "cpu", models_dir, threads=threads)
+            break
+        except SaysoError:
+            if key == keys[-1]:
+                raise
     m.start("ru")
 
     def recognize(x: np.ndarray, words: bool = False) -> tuple[str, Words]:
         segs = m.recognize(x, "ru", words)
         return " ".join(s.text for s in segs), [(w.start, w.end, w.text) for s in segs for w in s.words]
 
-    return recognize
+    return key, recognize

@@ -1,7 +1,9 @@
 """Текст на ходу (live.py): 48 -> 16 кГц, эхо, черновики и закреплённые фразы, черновой текст."""
+import json
 import sys
 import time
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -222,6 +224,43 @@ def test_broken_or_foreign_live_json_is_ignored(tmp_path):
     assert live.load(rec) is None
     live.data_path(rec).write_text('{"version": 1, "model": "whisper", "covered": [], "phrases": []}', encoding="utf-8")
     assert live.load(rec) is None
+
+
+def test_both_engines_of_the_model_are_accepted(tmp_path):
+    rec = tmp_path / "rec.m4a"
+    rec.write_bytes(b"m4a")
+    for key in live.MODELS:
+        live.results.prepared(live.data_path(rec)).write_text(json.dumps(live.Draft(model=key).to_json()), encoding="utf-8")
+        live.stamp(rec)
+        assert live.load(rec).model == key
+
+
+def test_live_model_prefers_the_new_engine_and_falls_back(monkeypatch, tmp_path):
+    import asr
+    from errors import SaysoError
+
+    have, broken, asked = set(live.MODELS), set(), []
+
+    def create(key, device, models_dir, threads):
+        asked.append((key, device))
+        if key in broken:
+            raise SaysoError("dll")
+        word = SimpleNamespace(start=0.1, end=0.4, text=" Да")
+        return SimpleNamespace(start=lambda lang: None,
+                               recognize=lambda x, lang, words: [SimpleNamespace(text="Да", words=[word])])
+    monkeypatch.setattr(asr, "create", create)
+    monkeypatch.setattr(asr, "backend_class", lambda k: SimpleNamespace(downloaded=lambda d: k in have))
+    new, old = live.MODELS
+    key, recognize = live.model_recognizer(tmp_path, 8)
+    assert key == new and asked == [(new, "cpu")] and recognize(np.zeros(16000), True) == ("Да", [(0.1, 0.4, " Да")])
+    broken.add(new)
+    assert live.model_recognizer(tmp_path, 8)[0] == old  # Windows blocked the library
+    have.discard(old)
+    with pytest.raises(SaysoError):
+        live.model_recognizer(tmp_path, 8)
+    broken.clear()
+    have.symmetric_difference_update({new, old})
+    assert live.model_recognizer(tmp_path, 8)[0] == old  # only the old one is downloaded
 
 
 def run_voices(monkeypatch, tmp_path, blocks, labels):

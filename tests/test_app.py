@@ -930,3 +930,14 @@ def test_look_is_saved_and_a_broken_value_falls_back(api):
     app.places.save_settings(theme="pink", calm="да")  # руками в settings.json
     assert app.places.look() == {"theme": "auto", "font": "segoe", "calm": False}
     assert app._background("dark") == "#101316" and app._background("light") == "#ffffff"
+
+
+def test_live_text_asks_for_the_model_the_queue_uses(api, monkeypatch):
+    a, tmp = api
+    d = recorder_of(a)
+    monkeypatch.setattr(app.places, "models", lambda: tmp / "models")
+    for picked, need in (("gigaam-v4-rnnt", "gigaam-v4-rnnt"), ("gigaam-v4-rnnt-cpp", "gigaam-v4-rnnt-cpp"),
+                         ("whisper", "gigaam-v4-rnnt-cpp")):
+        a._queue.opts.asr = picked
+        r = d.live_set(True)
+        assert not r["on"] and r["need"] == f"row-{need}" and "необходимо скачать" in r["error"]

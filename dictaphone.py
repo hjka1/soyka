@@ -33,6 +33,7 @@ class Dictaphone:
         self.path: Path | None = None
         self.live_on = False  # переключатель «Текст на ходу»
         self.model = None  # загруженная модель: фраза -> текст
+        self.model_key = live.MODELS[0]  # какая это модель
         self.vad: Path | None = None
         self.loader: threading.Thread | None = None
         self.err = ""
@@ -113,8 +114,9 @@ class Dictaphone:
             d = places.models()
         except SaysoError as e:
             return {"on": False, "error": str(e)}
-        if not catalog.downloaded(live.MODEL, d):
-            return {"on": False, "need": f"row-{live.MODEL}", "error": "Модель GigaAM v4 RNN-T необходимо скачать"}
+        if not live.downloaded(d):  # та, что выбрана для очереди, если годится: не качать две
+            need = self.queue.opts.asr if self.queue.opts.asr in live.MODELS else live.MODELS[0]
+            return {"on": False, "need": f"row-{need}", "error": f"Модель {catalog.get(need).title} необходимо скачать"}
         self.live_on = True
         self.load(d)
         if self.rec.recording:
@@ -139,7 +141,7 @@ class Dictaphone:
                     if not self.worker.busy:
                         devices.pin(devices.cpu_threads())
                     self.vad = chunks.vad_model(d)
-                    self.model = live.model_recognizer(d, devices.cpu_threads())
+                    self.model_key, self.model = live.model_recognizer(d, devices.cpu_threads())
                     if catalog.downloaded("roles", d):  # без моделей разметки – подписи по источнику
                         try:
                             self.embed = live_voices.embedder(d, 2)
@@ -181,7 +183,8 @@ class Dictaphone:
 
             self.session = live.Live(self.model, self.vad, {"mic": me, "sys": "Собеседники"}, emit,
                                      self.path, labels=both, prior=self.prev,
-                                     voices=self.voices_get() if self.embed else None, embed=self.embed)
+                                     voices=self.voices_get() if self.embed else None, embed=self.embed,
+                                     model=self.model_key)
             self.rec.set_tap(self.session.feed)
             self.worker.hold()
             if self.worker.busy:

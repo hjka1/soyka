@@ -298,7 +298,7 @@ class Runner:
     def live_draft(self, job: Job) -> live.Draft | None:
         """Текст на ходу этой записи, если его можно взять вместо распознавания: та же модель,
         не «Заново»."""
-        if job.restart or self.opts.force or self.tag != live.MODEL:
+        if job.restart or self.opts.force or self.tag not in live.MODELS:
             return None
         d = live.load(job.recording)
         return d if d and d.covered else None
@@ -306,7 +306,7 @@ class Runner:
     def live_share(self, job: Job, duration: float | None) -> float:
         """Какая доля записи длиной duration уже прослушана текстом на ходу (для оценки времени).
         .live.json бывает в мегабайты: прочитанное помнится, пока файл не изменится."""
-        if job.restart or self.opts.force or self.tag != live.MODEL or not duration:
+        if job.restart or self.opts.force or self.tag not in live.MODELS or not duration:
             return 0.0
         p = live.data_path(job.recording)
         try:
