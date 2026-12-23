@@ -77,8 +77,85 @@ pub fn full_speed() {
 #[cfg(not(windows))]
 pub fn full_speed() {}
 
+/// То же для всей программы, пока значение живо: потоки движка Whisper (OpenMP) сами этого не просят, и не на переднем
+/// плане он считает вдвое дольше. Насовсем нельзя: onnxruntime (разметка голосов) от этого медленнее. И закрепление за
+/// быстрыми ядрами (pin) ему во вред, в отличие от GigaAM: на всех ядрах текст готов на 15% раньше (i5-13500H).
+pub struct FullSpeed(usize); // прежнее закрепление
+
+impl FullSpeed {
+    pub fn new() -> Self {
+        process_throttling(true);
+        Self(affinity(None))
+    }
+}
+
+impl Default for FullSpeed {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for FullSpeed {
+    fn drop(&mut self) {
+        process_throttling(false);
+        affinity(Some(self.0));
+    }
+}
+
+/// Закрепить программу за ядрами маски, None – за всеми. Ответ – что было; 0 – не узнали или групп ядер несколько.
+#[cfg(windows)]
+fn affinity(mask: Option<usize>) -> usize {
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask, SetProcessAffinityMask};
+    let (mut was, mut all) = (0, 0);
+    unsafe {
+        GetProcessAffinityMask(GetCurrentProcess(), &mut was, &mut all);
+        let mask = mask.unwrap_or(all);
+        if mask != 0 && was != 0 && mask != was {
+            SetProcessAffinityMask(GetCurrentProcess(), mask);
+        }
+    }
+    was
+}
+
+#[cfg(not(windows))]
+fn affinity(_mask: Option<usize>) -> usize {
+    0
+}
+
+/// off – не притормаживать; иначе решает Windows, как обычно.
+#[cfg(windows)]
+fn process_throttling(off: bool) {
+    use windows_sys::Win32::System::Threading::*;
+    let state = PROCESS_POWER_THROTTLING_STATE {
+        Version: PROCESS_POWER_THROTTLING_CURRENT_VERSION,
+        ControlMask: if off { PROCESS_POWER_THROTTLING_EXECUTION_SPEED } else { 0 },
+        StateMask: 0,
+    };
+    unsafe { SetProcessInformation(GetCurrentProcess(), ProcessPowerThrottling, (&raw const state).cast(), size_of_val(&state) as u32) };
+}
+
+#[cfg(not(windows))]
+fn process_throttling(_off: bool) {}
+
 /// Есть ли у процессора и быстрые, и экономные ядра.
 pub fn hybrid() -> bool {
     let cores = cores();
     cores.iter().any(|c| c.0 != cores[0].0)
+}
+
+#[cfg(test)]
+#[cfg(windows)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn whisper_gets_all_cores_and_gives_them_back() {
+        let all = affinity(None);
+        affinity(Some(1));
+        {
+            let _fast = FullSpeed::new();
+            assert_eq!(affinity(None), all);
+        }
+        assert_eq!(affinity(Some(all)), 1);
+    }
 }

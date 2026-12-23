@@ -12,7 +12,7 @@ use crate::pipeline::{self, Job, Options, Report, Runner, Stop};
 use crate::progress::Progress;
 use crate::rename::{self, RenameError};
 use crate::results::{self, Res, AUTO, SPEAKERS, TEXT};
-use crate::{asr, audio, estimate, live, places};
+use crate::{asr, audio, estimate, live, models, places};
 
 /// Событие в окно.
 pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
@@ -66,7 +66,8 @@ impl Item {
     }
 
     fn job(&self, o: &Options) -> Job {
-        Job { recording: self.path.clone(), clusters: self.clusters, people: self.people.clone(), restart: self.restart, speakers: self.uses_speakers(o) }
+        Job { recording: self.path.clone(), clusters: self.clusters, people: self.people.clone(), restart: self.restart, speakers: self.uses_speakers(o),
+              tag: o.tag(), lang: o.lang.clone() }
     }
 }
 
@@ -77,6 +78,14 @@ fn options_json(o: &Options) -> Value {
 
 /// Изменения настроек; чужое значение не меняет ничего.
 fn change_options(o: &mut Options, v: &Value) {
+    let key = Options { asr: v["asr"].as_str().unwrap_or("").into(), model: v["model"].as_str().map(String::from), ..Default::default() }.tag();
+    if let Some(m) = models::get(&key) {
+        o.choose(m);
+    }
+    let code = |l: &&str| *l == "auto" || (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase());
+    if let Some(l) = v["lang"].as_str().filter(code).filter(|_| o.asr == models::WHISPER) {
+        o.lang = l.into();
+    }
     if v["device"].as_str().is_some_and(|d| ["cpu", "vulkan"].contains(&d)) {
         o.device = v["device"].as_str().unwrap().into();
     }
@@ -497,7 +506,7 @@ impl Worker {
         let job = item.job(o);
         let ready = |tag: &str| json!({"state": "done", "result": tag, "found": found(&Res::of(&item.path, tag).path(SPEAKERS))});
         if !item.restart && pipeline::done(&job) {
-            return ready(asr::TAG);
+            return ready(&o.tag());
         }
         if !item.error.is_empty() { // раньше места остановки: такую запись очередь сама не берёт
             return json!({"state": "error", "error": item.error});
@@ -540,7 +549,7 @@ impl Worker {
     pub fn result_of(&self, id: &str, tag: &str) -> Option<Res> {
         let item = self.queue.get(id)?;
         if !tag.is_empty() { // эта модель сейчас распознаёт запись: результат вот-вот заменится
-            let busy = tag == asr::TAG && self.running().as_deref() == Some(id);
+            let busy = tag == self.queue.opts().tag() && self.running().as_deref() == Some(id);
             return (!busy).then(|| Res::of(&item.path, tag));
         }
         Some(Res::of(&item.path, self.state_of(&item)["result"].as_str()?))
@@ -571,10 +580,10 @@ impl Worker {
             }
             if let Some(d) = it.duration.filter(|_| ["queued", "paused", "running"].contains(&state.as_str())) {
                 let mut done = if state == "paused" { st["pos"].as_f64().unwrap() / st["total"].as_f64().unwrap().max(1e-9) } else { 0.0 };
-                if state != "running" && !it.restart { // текст на ходу уже прослушал эту часть
+                if state != "running" && !it.restart && o.tag() == asr::TAG { // текст на ходу уже прослушал эту часть
                     done = live::load(&it.path).map_or(done, |l| done.max(l.share(d)));
                 }
-                let (sec, basis) = estimate::estimate(d, asr::TAG, &o.device, speakers, it.clusters, done, &runs);
+                let (sec, basis) = estimate::estimate(d, &o.tag(), &o.device, speakers, it.clusters, done, &runs);
                 r.insert("eta".into(), json!(sec.round()));
                 if state != "running" {
                     r.insert("eta_basis".into(), json!(basis));

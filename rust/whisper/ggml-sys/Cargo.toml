@@ -1,0 +1,8 @@
+[package]
+name = "ggml-rs-sys"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "ggml v0.22.0: готовые библиотеки и их функции для Rust (из vibe)"
+links = "ggml"

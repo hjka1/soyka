@@ -1,4 +1,4 @@
-//! sayso-probe <запись> [--speakers] [--clusters N] [--device cpu|vulkan] [--force] – то же, что очередь окна, без окна.
+//! sayso-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force] – то же, что очередь окна, без окна.
 //! Папка данных (модели, голоса, журнал) – SAYSO_HOME, иначе %LOCALAPPDATA%\sayso-rust. Копия записи – в своей папке рядом.
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -6,9 +6,9 @@ use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 use sayso_probe::pipeline::{self, Job, Options, Report, Runner, Stop};
 use sayso_probe::progress::Progress;
-use sayso_probe::{places, results};
+use sayso_probe::{models, places, results};
 
-const USAGE: &str = "sayso-probe <запись> [--speakers] [--clusters N] [--device cpu|vulkan] [--force]";
+const USAGE: &str = "sayso-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force]";
 
 struct Terminal {
     file: Progress,
@@ -41,7 +41,7 @@ impl Report for Terminal {
 }
 
 fn main() -> Result<()> {
-    let mut job = Job { recording: PathBuf::new(), clusters: -1, people: vec![], restart: false, speakers: false };
+    let mut job = Job { recording: PathBuf::new(), clusters: -1, people: vec![], restart: false, speakers: false, tag: String::new(), lang: String::new() };
     let mut opts = Options::default();
     let mut it = std::env::args_os().skip(1);
     while let Some(x) = it.next() {
@@ -51,6 +51,12 @@ fn main() -> Result<()> {
             Some("--force") => job.restart = true,
             Some("--clusters") => job.clusters = value()?.parse().context("--clusters: нужно число")?,
             Some("--device") => opts.device = value()?,
+            Some("--lang") => opts.lang = value()?,
+            Some("--model") => {
+                let key = value()?;
+                let all = || models::MODELS.iter().map(|m| m.key).collect::<Vec<_>>().join(", ");
+                opts.choose(models::get(&key).with_context(|| format!("нет модели {key}. Есть: {}", all()))?);
+            }
             Some(s) if s.starts_with("--") => bail!("неизвестный ключ {s}\n{USAGE}"),
             _ => job.recording = x.into(),
         }
@@ -59,6 +65,7 @@ fn main() -> Result<()> {
         bail!("нет такой записи\n{USAGE}");
     }
     job.recording = results::place(&job.recording)?;
+    (job.tag, job.lang) = (opts.tag(), opts.lang.clone());
     let mut report = Terminal { file: Progress::new(&job.recording, pipeline::stages(&job)), shown: String::new() };
     let o = Runner::new(opts, places::models()?).run(&job, &Arc::new(Stop::default()), &mut report)?;
     println!("Текст за {:.1} с, спикеры за {:.1} с", o.text_sec, o.roles_sec.unwrap_or(0.0));

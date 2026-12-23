@@ -1,0 +1,23 @@
+# Движок Whisper отдельной библиотекой sayso_whisper.dll: ggml здесь собран с динамической средой C++ (/MD), а sherpa-onnx
+# в самой программе – со статической (/MT), в один файл они не собираются. Собирать – build.bat.
+[workspace]
+members = ["engine", "ggml-sys"]
+
+[package]
+name = "sayso-whisper"
+version = "0.0.1"
+edition = "2021"
+publish = false
+
+[lib]
+name = "sayso_whisper"
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json = "1"
+whisper-rs = { path = "engine" }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,5 +1,5 @@
 //! Модели: что есть, скачать, удалить, устройства этой машины (catalog.py, modelstore.py, asr/download.py).
-//! Перенесены GigaAM v4 (Vulkan) и модели разметки голосов.
+//! Модели текста: GigaAM v4 (Vulkan) и Whisper; ещё модели разметки голосов.
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -13,7 +13,6 @@ use transcribe_cpp as tc;
 use crate::queue::{Emit, Worker};
 use crate::{asr, cpu, places};
 
-pub const TITLE: &str = "GigaAM v4 (Vulkan)";
 pub const ROLES: &str = "roles";
 const RELEASES: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/";
 const SEG: &str = "sherpa-onnx-pyannote-segmentation-3-0";
@@ -24,13 +23,25 @@ struct File {
     sha256: &'static str,
 }
 
-const ASR_FILES: [File; 2] = [
+const VAD: File = File { path: "vad/silero_vad.onnx", url: "asr-models/silero_vad.onnx",
+                         sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6" };
+const GIGAAM_FILES: [File; 2] = [
     File { path: "gigaam-v4-cpp/gigaam-v4-e2e-rnnt-Q8_0.gguf",
            url: "https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/442d9ac7b0e71f6db48ad8021600a51bf48509c8/gigaam-v4-e2e-rnnt-Q8_0.gguf",
            sha256: "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29" },
-    File { path: "vad/silero_vad.onnx", url: "asr-models/silero_vad.onnx",
-           sha256: "9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6" },
+    VAD,
 ];
+/// Whisper в сборке ggml, 8 бит (large-v3 – 5 бит, 8 для неё не выложены).
+macro_rules! whisper {
+    ($file:literal, $sha256:literal) => {
+        [File { path: concat!("whisper-cpp/", $file),
+                url: concat!("https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/", $file), sha256: $sha256 }, VAD]
+    };
+}
+const SMALL_FILES: [File; 2] = whisper!("ggml-small-q8_0.bin", "49c8fb02b65e6049d5fa6c04f81f53b867b5ec9540406812c643f177317f779f");
+const MEDIUM_FILES: [File; 2] = whisper!("ggml-medium-q8_0.bin", "42a1ffcbe4167d224232443396968db4d02d4e8e87e213d3ee2e03095dea6502");
+const TURBO_FILES: [File; 2] = whisper!("ggml-large-v3-turbo-q8_0.bin", "317eb69c11673c9de1e1f0d459b253999804ec71ac4c23c17ecf5fbe24e259a1");
+const LARGE_FILES: [File; 2] = whisper!("ggml-large-v3-q5_0.bin", "d75795ecff3f83b5faa89d1900604ad8c780abd5739fae406de19f23ecd98ad1");
 const ROLE_FILES: [File; 2] = [
     File { path: "diar/sherpa-onnx-pyannote-segmentation-3-0/model.int8.onnx",
            url: "speaker-segmentation-models/sherpa-onnx-pyannote-segmentation-3-0.tar.bz2",
@@ -38,6 +49,45 @@ const ROLE_FILES: [File; 2] = [
     File { path: "diar/nemo_en_titanet_small.onnx", url: "speaker-recongition-models/nemo_en_titanet_small.onnx",
            sha256: "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e" },
 ];
+
+/// Модель текста (catalog.py). Ключ – он же метка в именах результатов.
+pub struct Model {
+    pub key: &'static str,
+    pub asr: &'static str,
+    pub size: Option<&'static str>, // размер Whisper
+    pub title: &'static str,
+    mb: u64,
+    files: &'static [File],
+}
+
+pub const WHISPER: &str = "whisper";
+pub static MODELS: [Model; 5] = [
+    Model { key: asr::TAG, asr: asr::TAG, size: None, title: "GigaAM v4 (Vulkan)", mb: 256, files: &GIGAAM_FILES },
+    Model { key: "whisper-small", asr: WHISPER, size: Some("small"), title: "Whisper small", mb: 265, files: &SMALL_FILES },
+    Model { key: "whisper-medium", asr: WHISPER, size: Some("medium"), title: "Whisper medium", mb: 824, files: &MEDIUM_FILES },
+    Model { key: "whisper-large-v3-turbo", asr: WHISPER, size: Some("large-v3-turbo"), title: "Whisper large-v3-turbo", mb: 875, files: &TURBO_FILES },
+    Model { key: "whisper-large-v3", asr: WHISPER, size: Some("large-v3"), title: "Whisper large-v3", mb: 1082, files: &LARGE_FILES },
+];
+
+pub fn get(key: &str) -> Option<&'static Model> {
+    MODELS.iter().find(|m| m.key == key)
+}
+
+pub fn gigaam() -> &'static Model {
+    get(asr::TAG).unwrap()
+}
+
+impl Model {
+    /// Язык модели не задаётся: GigaAM распознаёт свои сама.
+    pub fn language_free(&self) -> bool {
+        self.asr != WHISPER
+    }
+
+    /// Файл самой модели.
+    pub fn file(&self, models: &Path) -> PathBuf {
+        models.join(self.files[0].path)
+    }
+}
 
 /// Скорость модели относительно GigaAM v4 RNN-T: для оценки времени по чужим прогонам (catalog.py).
 pub fn speed(key: &str) -> Option<f64> {
@@ -55,22 +105,22 @@ pub fn speed(key: &str) -> Option<f64> {
 }
 
 fn files(key: &str) -> &'static [File] {
-    if key == ROLES { &ROLE_FILES } else { &ASR_FILES }
+    if key == ROLES { &ROLE_FILES } else { get(key).map_or(&[], |m| m.files) }
 }
 
 fn full_mb(key: &str) -> u64 {
-    if key == ROLES { 47 } else { 256 }
+    if key == ROLES { 47 } else { get(key).map_or(0, |m| m.mb) }
 }
 
 pub fn downloaded(key: &str, models: &Path) -> bool {
-    files(key).iter().all(|f| models.join(f.path).exists())
+    !files(key).is_empty() && files(key).iter().all(|f| models.join(f.path).exists())
 }
 
 /// Чего не хватает, чтобы начать: строка в «Моделях», где в окне сказать, что скачать.
-pub fn missing(speakers: bool, models: &Path) -> Vec<Value> {
+pub fn missing(key: &str, speakers: bool, models: &Path) -> Vec<Value> {
     let mut out = vec![];
-    if !downloaded(asr::TAG, models) {
-        out.push(json!({"key": asr::TAG, "field": "model", "what": "модель", "title": format!("модель {TITLE}"), "mb": full_mb(asr::TAG)}));
+    if let Some(m) = get(key).filter(|_| !downloaded(key, models)) {
+        out.push(json!({"key": key, "field": "model", "what": "модель", "title": format!("модель {}", m.title), "mb": m.mb}));
     }
     if speakers && !downloaded(ROLES, models) {
         out.push(json!({"key": ROLES, "field": "speakers", "what": "модели разметки голоса", "title": "модели разметки голоса", "mb": full_mb(ROLES)}));
@@ -200,7 +250,9 @@ pub fn info() -> Value {
         let place = if card.device_type == tc::DeviceType::Gpu { "Дискретная" } else { "Встроенная" };
         devices.push(json!({"key": "vulkan", "title": format!("{place} видеокарта {vendor}").trim(), "ok": true, "note": format!("{}, Vulkan", card.description), "setup": ""}));
     }
-    json!({"models": [{"key": asr::TAG, "asr": asr::TAG, "model": null, "title": TITLE, "languages": ["auto"], "devices": devices}],
+    let row = |m: &Model| json!({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title, "devices": devices,
+                                 "languages": if m.language_free() { json!(["auto"]) } else { Value::Null }}); // null – около сотни, список у окна
+    json!({"models": MODELS.iter().map(row).collect::<Vec<_>>(),
            "cpu_threads": cpu::threads(), "cpu_hybrid": cpu::hybrid(), "cpu_total": std::thread::available_parallelism().map_or(0, |n| n.get())})
 }
 
@@ -244,7 +296,7 @@ impl Store {
     }
 
     pub fn missing(&self) -> Vec<Value> {
-        places::models().map_or(vec![], |d| missing(self.worker.needs_speakers(), &d))
+        places::models().map_or(vec![], |d| missing(&self.worker.queue.opts().tag(), self.worker.needs_speakers(), &d))
     }
 
     pub fn rows(&self) -> Value {
@@ -253,13 +305,14 @@ impl Store {
             Err(e) => return json!({"error": e.to_string(), "rows": []}),
         };
         let row = |key: &str, title: &str, group: &str| {
-            let disk: u64 = files(key).iter().filter_map(|f| Some([d.join(f.path), places::with_suffix(&d.join(f.path), ".part")].iter().find_map(|p| p.metadata().ok())?.len())).sum::<u64>() / 1_000_000;
+            let disk: u64 = files(key).iter().filter(|f| f.path != VAD.path).filter_map(|f| Some([d.join(f.path), places::with_suffix(&d.join(f.path), ".part")].iter().find_map(|p| p.metadata().ok())?.len())).sum::<u64>() / 1_000_000;
             let have = downloaded(key, &d);
             json!({"key": key, "title": title, "group": group, "downloaded": have, "present": have || disk > 0,
                    "mb": if have || disk > 0 { disk } else { full_mb(key) }, "full": full_mb(key), "problem": ""})
         };
         let mut out = self.downloads();
-        out["rows"] = json!([row(asr::TAG, TITLE, "asr"), row(ROLES, "pyannote segmentation 3.0 и TitaNet-small", "roles")]);
+        let texts = MODELS.iter().map(|m| row(m.key, m.title, "asr"));
+        out["rows"] = texts.chain([row(ROLES, "pyannote segmentation 3.0 и TitaNet-small", "roles")]).collect();
         out["downloading"] = json!(out["jobs"][0].as_str().unwrap_or(""));
         out
     }
@@ -295,6 +348,9 @@ impl Store {
     }
 
     pub fn download(self: &Arc<Self>, key: &str) -> String {
+        if files(key).is_empty() {
+            return "Нет такой модели".into();
+        }
         let d = match places::models() {
             Ok(d) => d,
             Err(e) => return e.to_string(),
@@ -396,7 +452,7 @@ impl Store {
         }
         let gone = || -> Result<()> {
             let d = places::models()?;
-            for p in files(key).iter().map(|f| d.join(f.path)).filter(|p| !p.ends_with("silero_vad.onnx")) {
+            for p in files(key).iter().filter(|f| f.path != VAD.path).map(|f| d.join(f.path)) {
                 for p in [places::with_suffix(&p, ".part"), p].iter().filter(|p| p.exists()) {
                     std::fs::remove_file(p).with_context(|| p.display().to_string())?;
                 }
@@ -423,6 +479,21 @@ impl Store {
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn a_missing_model_is_the_chosen_one() {
+        let d = crate::testing::folder("missing");
+        let keys = |key: &str, speakers: bool| missing(key, speakers, &d).iter().map(|x| x["key"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(keys("whisper-medium", true), ["whisper-medium", ROLES]);
+        for f in files("whisper-medium") {
+            crate::results::write(&d.join(f.path), "м").unwrap();
+        }
+        assert!(keys("whisper-medium", false).is_empty() && !downloaded("whisper-small", &d) && !downloaded("нет такой", &d));
+        assert_eq!(keys(asr::TAG, false), [asr::TAG]); // детектор речи общий, а модель – своя
+        for m in &MODELS {
+            assert!(crate::results::is_tag(m.key) && speed(m.key).is_some() && m.files[0].sha256.len() == 64, "{}", m.key);
+        }
+    }
 
     /// Сервер с докачкой, который обрывает первые cuts ответов на середине.
     fn server(data: Vec<u8>, mut cuts: usize) -> String {

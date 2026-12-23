@@ -24,16 +24,21 @@ pub fn vulkan_card(devices: Vec<tc::Device>) -> Option<tc::Device> {
         .max_by_key(|d| (d.device_type == tc::DeviceType::Gpu, d.memory_total))
 }
 
+/// Устройство по ключу: cpu или vulkan.
+pub fn device_of(key: &str) -> Result<tc::Device> {
+    tc::disable_logging();
+    tc::init_backends_default().context("transcribe.cpp не загрузился")?;
+    let found = match key {
+        "cpu" => tc::devices().into_iter().find(|d| d.kind == "cpu"),
+        "vulkan" => vulkan_card(tc::devices()),
+        other => bail!("устройство «{other}» неизвестно. Можно: cpu, vulkan"),
+    };
+    found.with_context(|| format!("устройство «{key}» на этом компьютере не найдено"))
+}
+
 impl Recognizer {
     pub fn load(models: &Path, device: &str, threads: i32) -> Result<Self> {
-        tc::disable_logging();
-        tc::init_backends_default().context("transcribe.cpp не загрузился")?;
-        let kind = match device {
-            "cpu" => tc::devices().into_iter().find(|d| d.kind == "cpu"),
-            "vulkan" => vulkan_card(tc::devices()),
-            other => bail!("устройство «{other}» неизвестно. Можно: cpu, vulkan"),
-        };
-        let Some(card) = kind else { bail!("устройство «{device}» на этом компьютере не найдено") };
+        let card = device_of(device)?;
         let device = card.description.clone();
         let file = models.join(FOLDER).join(FILE);
         let model = tc::Model::load_with(&file, &tc::ModelOptions { device: Some(card), ..Default::default() })
@@ -44,12 +49,7 @@ impl Recognizer {
 
     /// Кусок записи от lo до hi секунд -> фразы со временем записи.
     pub fn recognize_at(&mut self, samples: &[f32], lo: f64, hi: f64) -> Result<Vec<Segment>> {
-        let mut out = self.recognize(crate::clip(samples, lo, hi))?;
-        for s in &mut out {
-            (s.start, s.end) = (s.start + lo, s.end + lo);
-            s.words.iter_mut().for_each(|w| (w.start, w.end) = (w.start + lo, w.end + lo));
-        }
-        Ok(out)
+        Ok(shifted(self.recognize(crate::clip(samples, lo, hi))?, lo))
     }
 
     /// Кусок до 30 с -> фразы со временем от начала куска.
@@ -62,6 +62,15 @@ impl Recognizer {
         let tokens = r.tokens.iter().map(|t| (t.text.as_str(), t.t0_ms as f64 / 1000.0, t.t1_ms as f64 / 1000.0));
         Ok(chunks::to_segments(token_words(tokens)))
     }
+}
+
+/// Время от начала куска -> время записи.
+pub fn shifted(mut segments: Vec<Segment>, by: f64) -> Vec<Segment> {
+    for s in &mut segments {
+        (s.start, s.end) = (s.start + by, s.end + by);
+        s.words.iter_mut().for_each(|w| (w.start, w.end) = (w.start + by, w.end + by));
+    }
+    segments
 }
 
 /// Токены -> слова: пробел (или «▁») в начале токена открывает новое слово. Конец слова – конец последнего

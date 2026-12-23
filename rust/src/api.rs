@@ -13,7 +13,7 @@ use crate::models::Store;
 use crate::player::Player;
 use crate::queue::{Added, Emit, Item, Queue, Worker};
 use crate::results::{self, Res, AUTO, DRAFT, REVIEW, SPEAKERS, TEXT};
-use crate::{apply, asr, cpu, estimate, models, people, places, rename, transcript};
+use crate::{apply, cpu, estimate, models, people, places, rename, transcript};
 
 const CLOSE_WAIT: u64 = 20; // секунд ждать при закрытии, пока остановленная запись сохранит место
 const VOICES_BUSY: &str = "Имя меняется, когда очередь стоит и правки применены";
@@ -125,7 +125,11 @@ fn explore(p: &Path, select: bool) -> String {
 
 impl Api {
     pub fn new(emit: Emit, dialogs: Box<dyn Dialogs>) -> Result<Arc<Self>> {
+        let new = !places::queue().exists();
         let queue = Arc::new(Queue::load());
+        if new { // новая очередь начинает с модели по умолчанию
+            queue.change(|l| l.opts.choose(default_model()));
+        }
         let worker = Worker::new(queue.clone(), emit.clone());
         let models = Store::new(worker.clone(), emit.clone());
         let (find, start) = (queue.clone(), models.clone());
@@ -161,13 +165,21 @@ impl Api {
 
             "settings" => settings(),
             "set_look" => set_look(a.any(0))?,
-            "choose_model" => json!(if self.worker.busy() { QUEUE_BUSY } else if id != asr::TAG { "Нет такой модели" } else { "" }),
+            "choose_model" => json!(match models::get(id) {
+                _ if self.worker.busy() => QUEUE_BUSY,
+                None => "Нет такой модели",
+                Some(m) => {
+                    self.queue.change(|l| l.opts.choose(m));
+                    ""
+                }
+            }),
             "set_default_model" => {
-                if id != asr::TAG {
+                if models::get(id).is_none() {
                     return Ok(error("Нет такой модели"));
                 }
                 places::save_settings(json!({"default_model": id}))?;
-                with(settings(), json!({"message": ""}))
+                let message = if self.use_default_model() { "" } else { "Для очереди модель выбирается справа: сейчас её менять нельзя" };
+                with(settings(), json!({"message": message}))
             }
             "choose_dir" => self.choose_dir(id)?,
 
@@ -283,6 +295,16 @@ impl Api {
         (self.emit)(json!({"type": "queue", "message": message}));
     }
 
+    /// Модель по умолчанию – очереди, если она стоит и ни одна запись не ждёт продолжения (её продолжают той же моделью).
+    fn use_default_model(&self) -> bool {
+        let waits = |s: Value| s["items"].as_array().is_some_and(|l| l.iter().any(|i| i["state"] == "paused"));
+        if self.worker.busy() || waits(self.worker.snapshot()) {
+            return false;
+        }
+        self.queue.change(|l| l.opts.choose(default_model()));
+        true
+    }
+
     /// Окно закрывается: место записи в работе сохраняется, правки дописываются.
     pub fn close(&self) {
         self.dictaphone.close();
@@ -299,13 +321,13 @@ impl Api {
     }
 
     fn snapshot(&self) -> Value {
-        let s = self.worker.snapshot();
+        let (s, key) = (self.worker.snapshot(), self.queue.opts().tag());
         // настройки испорчены: где модели, неизвестно – не звать скачивать, а сказать почему
         let (need, trouble) = match places::models() {
-            Ok(d) => (models::missing(s["needs_speakers"] == true, &d), String::new()),
+            Ok(d) => (models::missing(&key, s["needs_speakers"] == true, &d), String::new()),
             Err(e) => (vec![], e.to_string()),
         };
-        with(s, json!({"model_key": asr::TAG, "missing": need, "downloads": self.models.downloads(), "settings_error": trouble}))
+        with(s, json!({"model_key": key, "missing": need, "downloads": self.models.downloads(), "settings_error": trouble}))
     }
 
     /// Записи и папки с ними: из окна выбора или перетащенные.
@@ -667,9 +689,14 @@ fn with(mut a: Value, more: Value) -> Value {
     a
 }
 
+/// Модель по умолчанию: из настроек, а если там пусто или не из списка – GigaAM.
+fn default_model() -> &'static models::Model {
+    places::default_model().ok().and_then(|k| models::get(&k)).unwrap_or_else(models::gigaam)
+}
+
 fn settings() -> Value {
     match (places::models(), places::recordings()) {
-        (Ok(m), Ok(r)) => with(json!({"models_dir": m, "recordings_dir": r, "default_model": asr::TAG}), places::look()),
+        (Ok(m), Ok(r)) => with(json!({"models_dir": m, "recordings_dir": r, "default_model": default_model().key}), places::look()),
         (Err(e), _) | (_, Err(e)) => error(e.to_string()),
     }
 }

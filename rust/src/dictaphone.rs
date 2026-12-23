@@ -137,7 +137,7 @@ impl Dictaphone {
             Err(e) => return json!({"on": false, "error": e.to_string()}),
         };
         if !models::downloaded(asr::TAG, &d) {
-            return json!({"on": false, "need": format!("row-{}", asr::TAG), "error": format!("Модель {} необходимо скачать", models::TITLE)});
+            return json!({"on": false, "need": format!("row-{}", asr::TAG), "error": format!("Модель {} необходимо скачать", models::gigaam().title)});
         }
         self.state().on = true;
         self.load(&d);

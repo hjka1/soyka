@@ -106,7 +106,7 @@ pub fn to_segments(words: Vec<Word>) -> Vec<Segment> {
         if !cur.is_empty() && (w.start - cur.last().unwrap().end > 1.0 || w.end - cur[0].start > 20.0) {
             flush(&mut cur);
         }
-        let ends = w.text.trim_end().ends_with(['.', '?', '!', '…']);
+        let ends = w.text.trim_end().ends_with(['.', '?', '!', '…', '。', '？', '！']);
         cur.push(w);
         if ends {
             flush(&mut cur);

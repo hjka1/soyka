@@ -24,6 +24,7 @@ pub mod session;
 pub mod speakers;
 pub mod transcript;
 pub mod voices;
+pub mod whisper;
 
 /// Слово: время в секундах от начала записи, текст с пробелом впереди (фраза – слова подряд).
 #[derive(Debug, Clone, PartialEq)]
