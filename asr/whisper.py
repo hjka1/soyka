@@ -13,6 +13,7 @@ from pathlib import Path
 import status
 from errors import SaysoError
 from .base import THREADS, Backend, Segment, Word, default_models
+from .devices import full_speed, thread_ids
 
 
 def convert(seg) -> Segment:
@@ -108,8 +109,11 @@ class WhisperBackend(Backend):
 
             cudalibs.load(models_dir or default_models())
             compute = cuda_type()
+        before = thread_ids()
         self.whisper = WhisperModel(self.model, device=device, compute_type=compute, cpu_threads=threads,
                                     download_root=str(models_dir) if models_dir else None)
+        self._threads = thread_ids() - before  # свои потоки; остальные – с первым куском (recognize)
+        self._all_threads = False
         if device == "cuda":
             self._try_card()
 
@@ -136,6 +140,7 @@ class WhisperBackend(Backend):
         self.language = None if lang == "auto" else lang  # без языка он определяется один раз, по первому куску
 
     def recognize(self, samples, lang: str, words: bool) -> list[Segment]:
+        before = None if self._all_threads else thread_ids()
         segments, info = self.whisper.transcribe(
             samples,
             language=self.language,
@@ -145,6 +150,10 @@ class WhisperBackend(Backend):
             word_timestamps=words,
         )
         out = [convert(seg) for seg in segments]
+        if before is not None:  # потоки Whisper появляются с первым вычислением: теперь они все есть. Только
+            # свои: между загрузкой и первым куском мог загрузиться GigaAM текста на ходу, ему это во вред
+            full_speed(self._threads | (thread_ids() - before))
+            self._all_threads = True
         self.language = self.language or info.language
         return out
 

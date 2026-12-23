@@ -742,10 +742,11 @@ class Review:
             self._status("Сохранено. Правки применятся, когда закончится или остановится запись в работе")
             files.acquire()
         try:  # под files – по одной и не во время распознавания: голоса и калибровка общие
-            from asr.devices import cpu_threads, pin
+            from asr.devices import cpu_threads, full_speed, pin
 
             threads = self._app._queue.opts.threads or cpu_threads()
             pin(threads)
+            full_speed()
             unlike = apply_review.apply(js, threads, log=log, same=same, ask=True)
         except (Exception, SystemExit) as e:  # noqa: BLE001 – вкладка должна узнать о любой ошибке
             self._restore_draft(js)

@@ -161,6 +161,41 @@ def test_pin_sets_and_releases_this_process(monkeypatch):
         k.SetProcessAffinityMask(me, ctypes.c_size_t(was))
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="притормаживание потоков – только Windows")
+def test_full_speed_lifts_throttling_from_the_given_threads_only():
+    import ctypes
+    import threading
+
+    k = ctypes.WinDLL("kernel32")
+    k.GetCurrentThread.restype = ctypes.c_void_p
+    seen, steps, ready, before = {}, threading.Event(), threading.Barrier(3), devices.thread_ids()
+
+    def lifted() -> bool:
+        s = (ctypes.c_ulong * 3)(1, 0, 0)
+        assert k.GetThreadInformation(ctypes.c_void_p(k.GetCurrentThread()), 3, ctypes.byref(s), 12)
+        return bool(s[1] & 1) and not s[2] & 1
+
+    def thread(name, own):
+        if own:
+            devices.full_speed()
+        tids[name] = threading.get_native_id()
+        ready.wait(10)
+        steps.wait(10)
+        seen[name] = lifted()
+    tids: dict = {}
+    both = [threading.Thread(target=thread, args=a) for a in (("own", True), ("other", False))]
+    for t in both:
+        t.start()
+    ready.wait(10)
+    assert set(tids.values()) <= devices.thread_ids() - before
+    steps.set()
+    for t in both:
+        t.join()
+    assert seen == {"own": True, "other": False}
+    devices.full_speed([tids["own"], threading.get_native_id()])  # первого потока уже нет – не мешает
+    assert lifted()
+
+
 def test_cards_come_from_dxgi_and_powershell_is_the_fallback(monkeypatch):
     monkeypatch.setattr(devices.sys, "platform", "win32")
     ran = []

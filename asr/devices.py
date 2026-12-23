@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from typing import Iterable
 
 from errors import SaysoError
 from places import NO_WINDOW
@@ -162,6 +163,56 @@ def pin(threads: int) -> None:
             _pinned = want
     except (OSError, AttributeError):
         pass  # не вышло – распознавание просто медленнее
+
+
+def thread_ids() -> set[int]:
+    """Номера потоков программы сейчас (Windows; иначе и при ошибке – пусто)."""
+    if sys.platform != "win32":
+        return set()
+
+    class Entry(ctypes.Structure):  # THREADENTRY32
+        _fields_ = [("size", ctypes.c_ulong), ("usage", ctypes.c_ulong), ("tid", ctypes.c_ulong),
+                    ("pid", ctypes.c_ulong), ("base", ctypes.c_long), ("delta", ctypes.c_long), ("flags", ctypes.c_ulong)]
+    k = ctypes.WinDLL("kernel32")
+    k.CreateToolhelp32Snapshot.restype = ctypes.c_void_p
+    snap = k.CreateToolhelp32Snapshot(4, 0)  # TH32CS_SNAPTHREAD: потоки всех программ
+    if snap in (None, ctypes.c_void_p(-1).value):
+        return set()
+    out, e, me = set(), Entry(size=ctypes.sizeof(Entry)), os.getpid()
+    more = k.Thread32First(ctypes.c_void_p(snap), ctypes.byref(e))
+    while more:
+        if e.pid == me:
+            out.add(e.tid)
+        more = k.Thread32Next(ctypes.c_void_p(snap), ctypes.byref(e))
+    k.CloseHandle(ctypes.c_void_p(snap))
+    return out
+
+
+def full_speed(tids: Iterable[int] | None = None) -> None:
+    """Не давать Windows притормаживать потоки, когда окно свёрнуто или закрыто другим; None – текущий поток.
+    onnxruntime (GigaAM, разметка голосов) ждёт свои потоки из вызывающего, и придержанный вызывающий держит
+    всех: снимать надо с него одного, со всеми потоками GigaAM считает втрое дольше. Whisper (CTranslate2)
+    считает в своих потоках – там снимать с них (asr/whisper.py). transcribe.cpp делает это сам.
+    i5-13500H, 7 минут встречи (2026-12-22): разметка 62 -> 35 с, GigaAM v4 24 -> 13 с."""
+    if sys.platform != "win32":
+        return
+
+    class State(ctypes.Structure):  # THREAD_POWER_THROTTLING_STATE: версия 1, управлять скоростью, не притормаживать
+        _fields_ = [("version", ctypes.c_ulong), ("control", ctypes.c_ulong), ("state", ctypes.c_ulong)]
+    s = State(1, 1, 0)
+    k = ctypes.WinDLL("kernel32")
+    k.GetCurrentThread.restype = k.OpenThread.restype = ctypes.c_void_p
+
+    def lift(handle) -> None:  # 3 – ThreadPowerThrottling; Windows старше 10 1709 откажет – всё идёт, как шло
+        k.SetThreadInformation(ctypes.c_void_p(handle), 3, ctypes.byref(s), ctypes.sizeof(s))
+    if tids is None:
+        lift(k.GetCurrentThread())
+        return
+    for tid in tids:
+        h = k.OpenThread(0x0020, False, tid)  # THREAD_SET_INFORMATION; потока уже нет – пропустить
+        if h:
+            lift(h)
+            k.CloseHandle(ctypes.c_void_p(h))
 
 
 # ---------- видеокарты ----------

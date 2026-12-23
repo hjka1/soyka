@@ -315,6 +315,9 @@ class Live:
 
     # ---------------------------------------------------------------- свой поток
     def _run(self) -> None:
+        from asr.devices import full_speed
+
+        full_speed()
         try:
             while True:
                 try:

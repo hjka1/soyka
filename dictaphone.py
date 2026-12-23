@@ -67,7 +67,7 @@ class Dictaphone:
             return {"error": str(e) or type(e).__name__}
         self.prev = None
         if self.live_on:
-            self.live_start()
+            self.live_begin()
         self.voices_event()
         return {**self.rec.state(), "live": self.live_on, "live_error": live_err}
 
@@ -124,7 +124,7 @@ class Dictaphone:
             if err:
                 self.live_on = False
                 return {"on": False, "error": err}
-            self.live_start()
+            self.live_begin()
         return {"on": True}
 
     def load(self, d: Path) -> None:
@@ -167,6 +167,12 @@ class Dictaphone:
         if loader:
             loader.join(120)
         return "" if self.model else self.err or "Модель для текста на ходу не успела загрузиться"
+
+    def live_begin(self) -> None:
+        """Новый сеанс – когда прежний закрылся: иначе его фразы не войдут в черновик этой записи
+        (выключили и сразу включили «Текст на ходу»)."""
+        with self.closing:
+            self.live_start()
 
     def live_start(self) -> None:
         with self.lock:

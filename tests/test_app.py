@@ -589,6 +589,51 @@ def test_queue_started_or_resumed_during_live_text_waits_for_it(api, monkeypatch
     assert a.resume() == "" and not a._worker.paused  # без текста на ходу – как раньше
 
 
+def test_live_text_switched_off_and_on_at_once_keeps_its_beginning(api, monkeypatch):
+    import threading
+
+    a, tmp = api
+    a._emit = lambda e: None
+    d = recorder_of(a)
+    closing, go, priors = threading.Event(), threading.Event(), []
+
+    class Session:
+        def __init__(self, *args, prior=None, **kw):
+            priors.append(prior)
+
+        def feed(self, *args):
+            pass
+
+        def close(self):  # дописывает последние фразы – несколько секунд
+            closing.set()
+            assert go.wait(10)
+            return "начало"
+
+    class Rec:
+        recording = True
+
+        def state(self):
+            return {"missing": {}}
+
+        def set_tap(self, fn):
+            pass
+    monkeypatch.setattr(dictaphone.live, "Live", Session)
+    monkeypatch.setattr(dictaphone.live, "downloaded", lambda models: ["gigaam-v4-rnnt"])
+    monkeypatch.setattr(app.places, "models", lambda: tmp)
+    d.rec, d.model = Rec(), object()
+    assert d.live_set(True)["on"]
+    off = threading.Thread(target=d.live_set, args=(False,))
+    off.start()
+    assert closing.wait(10)
+    on = threading.Thread(target=d.live_set, args=(True,))
+    on.start()
+    on.join(0.3)
+    go.set()
+    off.join(10)
+    on.join(10)
+    assert priors == [None, "начало"] and d.session and a._worker.held
+
+
 def test_participants_of_the_recording_go_to_its_queue_item(api, monkeypatch):
     import live_voices
     import numpy as np
