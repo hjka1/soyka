@@ -1,5 +1,5 @@
 //! Модели: что есть, скачать, удалить, устройства этой машины (catalog.py, modelstore.py, asr/download.py).
-//! Модели текста: GigaAM v4 (Vulkan) и Whisper; ещё модели разметки голосов.
+//! Модели текста: GigaAM v4, GigaAM Multilingual-v2 и Whisper; ещё модели разметки голосов.
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -31,6 +31,12 @@ const GIGAAM_FILES: [File; 2] = [
            sha256: "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29" },
     VAD,
 ];
+const MULTILINGUAL_FILES: [File; 2] = [
+    File { path: "gigaam-ml-v2-cpp/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf",
+           url: "https://huggingface.co/handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf/resolve/900498822f139362454a97a487a9e9778ca57b01/gigaam-multilingual-v2-e2e-rnnt-Q8_0.gguf",
+           sha256: "7918692c4479aef98a73df426df7d0487919676880f5ce667d8c484413cfaf03" },
+    VAD,
+];
 /// Whisper в сборке ggml, 8 бит (large-v3 – 5 бит, 8 для неё не выложены).
 macro_rules! whisper {
     ($file:literal, $sha256:literal) => {
@@ -58,15 +64,19 @@ pub struct Model {
     pub title: &'static str,
     mb: u64,
     files: &'static [File],
+    languages: Option<&'static [&'static str]>, // None – около сотни, список у окна
 }
 
 pub const WHISPER: &str = "whisper";
-pub static MODELS: [Model; 5] = [
-    Model { key: asr::TAG, asr: asr::TAG, size: None, title: "GigaAM v4 (Vulkan)", mb: 256, files: &GIGAAM_FILES },
-    Model { key: "whisper-small", asr: WHISPER, size: Some("small"), title: "Whisper small", mb: 265, files: &SMALL_FILES },
-    Model { key: "whisper-medium", asr: WHISPER, size: Some("medium"), title: "Whisper medium", mb: 824, files: &MEDIUM_FILES },
-    Model { key: "whisper-large-v3-turbo", asr: WHISPER, size: Some("large-v3-turbo"), title: "Whisper large-v3-turbo", mb: 875, files: &TURBO_FILES },
-    Model { key: "whisper-large-v3", asr: WHISPER, size: Some("large-v3"), title: "Whisper large-v3", mb: 1082, files: &LARGE_FILES },
+const AUTO_ONLY: &[&str] = &["auto"]; // язык не задаётся: русский и английский модель различает сама
+const MULTILINGUAL: &[&str] = &["auto", "ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka", "hy", "ro", "tk", "az", "tg", "de", "it", "nl", "pl", "pt", "tt"];
+pub static MODELS: [Model; 6] = [
+    Model { key: asr::TAG, asr: asr::TAG, size: None, title: "GigaAM v4 (Vulkan)", mb: 256, files: &GIGAAM_FILES, languages: Some(AUTO_ONLY) },
+    Model { key: "gigaam-ml-v2", asr: "gigaam-ml-v2", size: None, title: "GigaAM Multilingual-v2", mb: 828, files: &MULTILINGUAL_FILES, languages: Some(MULTILINGUAL) },
+    Model { key: "whisper-small", asr: WHISPER, size: Some("small"), title: "Whisper small", mb: 265, files: &SMALL_FILES, languages: None },
+    Model { key: "whisper-medium", asr: WHISPER, size: Some("medium"), title: "Whisper medium", mb: 824, files: &MEDIUM_FILES, languages: None },
+    Model { key: "whisper-large-v3-turbo", asr: WHISPER, size: Some("large-v3-turbo"), title: "Whisper large-v3-turbo", mb: 875, files: &TURBO_FILES, languages: None },
+    Model { key: "whisper-large-v3", asr: WHISPER, size: Some("large-v3"), title: "Whisper large-v3", mb: 1082, files: &LARGE_FILES, languages: None },
 ];
 
 pub fn get(key: &str) -> Option<&'static Model> {
@@ -78,9 +88,13 @@ pub fn gigaam() -> &'static Model {
 }
 
 impl Model {
-    /// Язык модели не задаётся: GigaAM распознаёт свои сама.
+    /// Язык модели не задаётся.
     pub fn language_free(&self) -> bool {
-        self.asr != WHISPER
+        self.languages == Some(AUTO_ONLY)
+    }
+
+    pub fn speaks(&self, lang: &str) -> bool {
+        self.languages.is_none_or(|l| l.contains(&lang))
     }
 
     /// Файл самой модели.
@@ -95,7 +109,7 @@ pub fn speed(key: &str) -> Option<f64> {
         "gigaam-v4-rnnt" => 1.0,
         "gigaam-v4-rnnt-cpp" => 0.88,
         "gigaam-v4-ctc" => 1.12,
-        "gigaam-ml-v2" => 2.05,
+        "gigaam-ml-v2" => 2.3,
         "whisper-small" => 3.5,
         "whisper-medium" => 9.3,
         "whisper-large-v3-turbo" => 12.0,
@@ -251,7 +265,7 @@ pub fn info() -> Value {
         devices.push(json!({"key": "vulkan", "title": format!("{place} видеокарта {vendor}").trim(), "ok": true, "note": format!("{}, Vulkan", card.description), "setup": ""}));
     }
     let row = |m: &Model| json!({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title, "devices": devices,
-                                 "languages": if m.language_free() { json!(["auto"]) } else { Value::Null }}); // null – около сотни, список у окна
+                                 "languages": m.languages});
     json!({"models": MODELS.iter().map(row).collect::<Vec<_>>(),
            "cpu_threads": cpu::threads(), "cpu_hybrid": cpu::hybrid(), "cpu_total": std::thread::available_parallelism().map_or(0, |n| n.get())})
 }

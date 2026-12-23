@@ -64,6 +64,13 @@ fn main() -> Result<()> {
     if !job.recording.is_file() {
         bail!("нет такой записи\n{USAGE}");
     }
+    if let Some(m) = models::get(&opts.tag()) {
+        if m.language_free() {
+            opts.lang = "auto".into();
+        } else if !m.speaks(&opts.lang) {
+            bail!("{} не знает языка «{}»", m.title, opts.lang);
+        }
+    }
     job.recording = results::place(&job.recording)?;
     (job.tag, job.lang) = (opts.tag(), opts.lang.clone());
     let mut report = Terminal { file: Progress::new(&job.recording, pipeline::stages(&job)), shown: String::new() };

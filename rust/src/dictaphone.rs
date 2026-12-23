@@ -168,7 +168,7 @@ impl Dictaphone {
             // всегда на процессоре: на коротких фразах он быстрее встроенной видеокарты (замер – в live.py)
             let load = || -> Result<Engine> {
                 let voices = if models::downloaded(models::ROLES, &d) { speakers::extractor(&d, 2).ok() } else { None };
-                Ok(Engine { asr: asr::Recognizer::load(&d, "cpu", threads as i32)?, voices, vad: d.join("vad").join("silero_vad.onnx") })
+                Ok(Engine { asr: asr::Recognizer::load(&models::gigaam().file(&d), "cpu", threads as i32)?, voices, vad: d.join("vad").join("silero_vad.onnx") })
             };
             let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load)).unwrap_or_else(|_| Err(anyhow::anyhow!("ошибка в программе")));
             let mut s = me.state();

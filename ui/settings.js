@@ -140,7 +140,7 @@ const FAMILIES = [
   {title: "Разметка голоса", sub: "для «Спикеров»", has: r => r.group === "roles"},
 ];
 const ABOUT = {
-  "gigaam-v4-rnnt": "Самая быстрая.", "gigaam-v4-rnnt-cpp": "RNN-T, но и на видеокарте. На проверке.", "gigaam-v4-ctc": "Немного медленнее RNN-T.", "gigaam-ml-v2": "И ещё 19 языков. Вдвое медленнее RNN-T.",
+  "gigaam-v4-rnnt": "Самая быстрая.", "gigaam-v4-rnnt-cpp": "RNN-T, но и на видеокарте. На проверке.", "gigaam-v4-ctc": "Немного медленнее RNN-T.", "gigaam-ml-v2": "И ещё 19 языков. Медленнее v4 в 2–3 раза.",
   "whisper-small": "Самая быстрая из Whisper.", "whisper-medium": "Хорошо пишет английские названия.",
   "whisper-large-v3-turbo": "Точнее medium. Быстрее с NVIDIA.", "whisper-large-v3": "Самая точная и самая медленная.",
   openvino: "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше.",

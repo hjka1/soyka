@@ -1,4 +1,4 @@
-//! GigaAM v4 RNN-T через transcribe.cpp: процессор и любая видеокарта с Vulkan.
+//! GigaAM (v4 RNN-T и Multilingual-v2) через transcribe.cpp: процессор и любая видеокарта с Vulkan.
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
@@ -7,13 +7,12 @@ use transcribe_cpp as tc;
 use crate::{chunks, Segment, Word};
 
 pub const TAG: &str = "gigaam-v4-rnnt-cpp";
-const FOLDER: &str = "gigaam-v4-cpp";
-const FILE: &str = "gigaam-v4-e2e-rnnt-Q8_0.gguf";
 const MIN_SAMPLES: usize = 400; // 25 мс, окно спектра: короче библиотека не принимает
 
 pub struct Recognizer {
     session: tc::Session,
     pub device: String,
+    pub lang: Option<String>, // None – модель определит сама
 }
 
 /// Дискретная видеокарта важнее встроенной, из равных – та, где больше памяти. Программные не в счёт.
@@ -37,14 +36,13 @@ pub fn device_of(key: &str) -> Result<tc::Device> {
 }
 
 impl Recognizer {
-    pub fn load(models: &Path, device: &str, threads: i32) -> Result<Self> {
+    pub fn load(file: &Path, device: &str, threads: i32) -> Result<Self> {
         let card = device_of(device)?;
         let device = card.description.clone();
-        let file = models.join(FOLDER).join(FILE);
-        let model = tc::Model::load_with(&file, &tc::ModelOptions { device: Some(card), ..Default::default() })
+        let model = tc::Model::load_with(file, &tc::ModelOptions { device: Some(card), ..Default::default() })
             .with_context(|| format!("модель не загрузилась: {}", file.display()))?;
         let session = model.session_with(&tc::SessionOptions { n_threads: threads, ..Default::default() })?;
-        Ok(Self { session, device })
+        Ok(Self { session, device, lang: None })
     }
 
     /// Кусок записи от lo до hi секунд -> фразы со временем записи.
@@ -57,7 +55,7 @@ impl Recognizer {
         if samples.len() < MIN_SAMPLES {
             return Ok(vec![]);
         }
-        let options = tc::RunOptions { timestamps: tc::TimestampKind::Token, ..Default::default() };
+        let options = tc::RunOptions { timestamps: tc::TimestampKind::Token, language: self.lang.clone(), ..Default::default() };
         let r = self.session.run(samples, &options)?;
         let tokens = r.tokens.iter().map(|t| (t.text.as_str(), t.t0_ms as f64 / 1000.0, t.t1_ms as f64 / 1000.0));
         Ok(chunks::to_segments(token_words(tokens)))

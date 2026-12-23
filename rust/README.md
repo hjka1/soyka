@@ -1,6 +1,6 @@
 # sayso на Rust
 
-Перенос программы с Python: запись → текст (GigaAM v4 через transcribe.cpp, Whisper – своим движком) → спикеры → те же файлы, что пишет Python,
+Перенос программы с Python: запись → текст (GigaAM v4 и Multilingual-v2 через transcribe.cpp, Whisper – своим движком) → спикеры → те же файлы, что пишет Python,
 очередь, правки, модели, плеер, диктофон с текстом на ходу. Пока это проба, в sayso для пользователей не входит.
 
 ## Собрать
@@ -16,7 +16,7 @@ cargo test --release
 cargo build --release
 # пауза, «Стоп», продолжение на настоящей записи (2 минуты):
 $env:SAYSO_TEST_RECORDING = "<запись>"; cargo test --release --test stop -- --ignored --nocapture
-# то же с Whisper: $env:SAYSO_TEST_MODEL = "whisper-medium"; $env:SAYSO_TEST_DEVICE = "vulkan"
+# то же с другой моделью: $env:SAYSO_TEST_MODEL = "whisper-medium" или "gigaam-ml-v2"; $env:SAYSO_TEST_DEVICE = "vulkan"
 ```
 
 Первая сборка качает sherpa-onnx (120 МБ, статическая библиотека) с GitHub.
@@ -25,7 +25,7 @@ $env:SAYSO_TEST_RECORDING = "<запись>"; cargo test --release --test stop -
 
 ```powershell
 $env:SAYSO_HOME = "<папка данных>"   # не задана – %LOCALAPPDATA%\sayso-rust; данные нынешней sayso не трогает
-rust\target\release\sayso-probe.exe <запись> [--model whisper-medium] [--lang ru] --speakers [--clusters N] [--device cpu|vulkan] [--force]
+rust\target\release\sayso-probe.exe <запись> [--model whisper-medium|gigaam-ml-v2] [--lang ru] --speakers [--clusters N] [--device cpu|vulkan] [--force]
 ```
 
 Папка моделей берётся из `settings.json` в папке данных (`"models_dir"`), как у Python.
@@ -51,6 +51,21 @@ cargo build --release -p sayso-window          # target\release\sayso.exe, 10 м
 
 7 минут за 52 с на процессоре и 46 с на видеокарте (у Python 60 и 53). Программа с библиотеками – 73 МБ без моделей
 и ffmpeg, запуск – 0,03 с (у Python 0,85).
+
+## GigaAM Multilingual-v2
+
+Русский, английский и ещё 19 языков; язык можно задать или оставить «Определится сам». Файл –
+`handy-computer/gigaam-multilingual-v2-e2e-rnnt-gguf`, 8 бит, 828 МБ (MIT), лежит в `models/gigaam-ml-v2-cpp/`. Метка
+результатов та же, что у Python (`gigaam-ml-v2`). 7 минут, эталон 902 слова (23.12.2026, i5-13500H, Iris Xe):
+
+| Движок | Ошибок в словах | Говорящий верный | Текст, с |
+|---|---|---|---|
+| Python, процессор (старый прогон, без снятия притормаживания) | 18,6 % | 80,6 % | 172 |
+| эта программа, процессор | 18,5 % | 81,0 % | 63 |
+| эта программа, видеокарта | 18,6 % | 81,0 % | 38 |
+
+GigaAM v4 на этой записи быстрее в 2,6 раза (24 и 15 с) при тех же ошибках: Multilingual нужна ради других языков.
+На них точность не проверена, записей нет.
 
 ## Whisper
 

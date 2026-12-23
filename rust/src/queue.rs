@@ -83,7 +83,7 @@ fn change_options(o: &mut Options, v: &Value) {
         o.choose(m);
     }
     let code = |l: &&str| *l == "auto" || (2..=3).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_lowercase());
-    if let Some(l) = v["lang"].as_str().filter(code).filter(|_| o.asr == models::WHISPER) {
+    if let Some(l) = v["lang"].as_str().filter(code).filter(|l| models::get(&o.tag()).is_some_and(|m| m.speaks(l))) {
         o.lang = l.into();
     }
     if v["device"].as_str().is_some_and(|d| ["cpu", "vulkan"].contains(&d)) {

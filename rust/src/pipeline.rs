@@ -40,10 +40,10 @@ impl Options {
         if self.asr == models::WHISPER { format!("whisper-{}", self.model.as_deref().unwrap_or("medium")) } else { self.asr.clone() }
     }
 
-    /// Настроить под модель: устройства у всех одни, а язык GigaAM не задаётся.
+    /// Настроить под модель: устройства у всех одни, а языки у каждой свои.
     pub fn choose(&mut self, m: &models::Model) {
         (self.asr, self.model) = (m.asr.into(), m.size.map(String::from));
-        if m.language_free() {
+        if !m.speaks(&self.lang) {
             self.lang = "auto".into();
         }
     }
@@ -58,7 +58,7 @@ pub struct Job {
     pub restart: bool, // не продолжать с места остановки и не брать текст на ходу
     pub speakers: bool,
     pub tag: String,  // модель (Options::tag)
-    pub lang: String, // язык для Whisper; auto – определить
+    pub lang: String, // auto – модель определит сама
 }
 
 #[derive(Debug, Default)]
@@ -202,7 +202,7 @@ pub fn resumable(job: &Job) -> Result<Text, String> {
     if state["media"] != results::name(&job.recording) || Some(media) != live::fingerprint(&job.recording) {
         return Err("файл записи изменился после остановки".into());
     }
-    if state["lang"] != job.lang.as_str() && job.tag != asr::TAG {
+    if state["lang"] != job.lang.as_str() && models::get(&job.tag).is_none_or(|m| !m.language_free()) {
         return Err(format!("язык был «{}», теперь «{}»", state["lang"].as_str().unwrap_or(""), job.lang));
     }
     if job.speakers && state["words"] != true {
@@ -228,8 +228,8 @@ impl Model {
     fn load(o: &Options, models_dir: &Path) -> Result<Self> {
         let threads = o.threads as i32;
         let Some(m) = models::get(&o.tag()) else { bail!("Модели «{}» нет в этой версии: выберите другую", o.tag()) };
-        if m.key == asr::TAG {
-            return Ok(Self::Gigaam(asr::Recognizer::load(models_dir, &o.device, threads)?));
+        if m.asr != models::WHISPER {
+            return Ok(Self::Gigaam(asr::Recognizer::load(&m.file(models_dir), &o.device, threads)?));
         }
         let card = asr::device_of(&o.device)?;
         let card = (o.device != "cpu").then_some(card.description.as_str());
@@ -361,7 +361,7 @@ impl Runner {
     fn text(&mut self, samples: &[f32], job: &Job, res: &Res, stop: &Stop, report: &mut dyn Report, out: &mut Outcome,
             state: Option<Text>, had: bool) -> Result<Option<Text>> {
         let total = out.audio_sec;
-        // текст на ходу – от GigaAM: Whisper просили ради другого текста
+        // текст на ходу – от GigaAM v4: другую модель просили ради другого текста
         let draft = if job.restart || job.tag != asr::TAG { None } else { live::load(&job.recording).filter(|d| !d.covered.is_empty()) };
         let mut text = match state {
             Some(t) => {
@@ -389,8 +389,9 @@ impl Runner {
             }
         };
         let model = self.model.as_mut().unwrap();
-        if let Model::Whisper(m) = model {
-            m.start(&job.lang, text.detected.as_deref());
+        match model {
+            Model::Gigaam(m) => m.lang = (job.lang != "auto").then(|| job.lang.clone()),
+            Model::Whisper(m) => m.start(&job.lang, text.detected.as_deref()),
         }
         while text.next < text.spans.len() {
             if stop.wait() {
@@ -488,14 +489,27 @@ mod tests {
         results::write(&p, &text.state(&job(&rec)).to_string()).unwrap();
         assert_eq!(resumable(&job(&rec)), Ok(text.clone()));
         assert_eq!(resumable(&Job { restart: true, ..job(&rec) }), Err(String::new()));
-        // место остановки – у каждой модели своё, а у Whisper – и у каждого языка
+        // место остановки – у каждой модели своё, а где язык задаётся – и у каждого языка
         let whisper = |lang: &str| Job { tag: "whisper-medium".into(), lang: lang.into(), ..job(&rec) };
         assert_eq!(resumable(&whisper("auto")), Err(String::new()));
         results::write(&Res::of(&rec, "whisper-medium").path(PARTIAL), &text.state(&whisper("ru")).to_string()).unwrap();
-        assert_eq!(resumable(&whisper("ru")), Ok(text));
+        assert_eq!(resumable(&whisper("ru")), Ok(text.clone()));
         assert_eq!(resumable(&whisper("en")), Err("язык был «ru», теперь «en»".into()));
+        let multilingual = |lang: &str| Job { tag: "gigaam-ml-v2".into(), lang: lang.into(), ..job(&rec) };
+        results::write(&Res::of(&rec, "gigaam-ml-v2").path(PARTIAL), &text.state(&multilingual("kk")).to_string()).unwrap();
+        assert_eq!(resumable(&multilingual("auto")), Err("язык был «kk», теперь «auto»".into()));
         results::write(&rec, "другой звук").unwrap();
         assert_eq!(resumable(&job(&rec)), Err("файл записи изменился после остановки".into()));
+    }
+
+    #[test]
+    fn a_language_stays_with_models_that_know_it() {
+        let mut o = Options { lang: "tt".into(), ..Default::default() };
+        let mut lang_after = |key: &str| { o.choose(models::get(key).unwrap()); o.lang.clone() };
+        assert_eq!(["whisper-medium", "gigaam-ml-v2", asr::TAG, "gigaam-ml-v2"].map(&mut lang_after), ["tt", "tt", "auto", "auto"]);
+        o.lang = "ja".into();
+        o.choose(models::get("gigaam-ml-v2").unwrap());
+        assert_eq!(o.lang, "auto");
     }
 
     #[test]
