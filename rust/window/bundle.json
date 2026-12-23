@@ -1,0 +1,22 @@
+{
+  "productName": "Sayso",
+  "mainBinaryName": "sayso",
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "publisher": "hjka1",
+    "copyright": "MIT",
+    "shortDescription": "Расшифровка записей: кто что сказал",
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../target/release/*.dll": "",
+      "../target/runtime/*.dll": "",
+      "../target/ffmpeg/*": "ffmpeg/",
+      "../target/Лицензии.txt": "Лицензии.txt"
+    },
+    "windows": {
+      "webviewInstallMode": {"type": "downloadBootstrapper", "silent": true},
+      "nsis": {"installMode": "currentUser", "languages": ["Russian"], "compression": "lzma"}
+    }
+  }
+}

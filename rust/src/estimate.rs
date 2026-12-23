@@ -75,15 +75,20 @@ pub fn add_total(sec: f64) {
     log(&places::recognized(), &json!({"date": now(), "sec": crate::round(sec, 1)}));
 }
 
-/// {"2026-12-16": секунд записей, распознанных в этот день}; старые дни – из журнала прогонов.
-pub fn by_day() -> Value {
+/// (когда, секунд записи) по каждой распознанной записи; старые, до появления счётчика, – из журнала прогонов.
+pub fn totals(runs: &Path, recognized: &Path) -> Vec<(String, f64)> {
     let read = |p: &Path, key: &str| -> Vec<(String, f64)> {
         lines(p).iter().filter_map(|r| Some((r["date"].as_str()?.into(), r[key].as_f64()?))).filter(|r: &(String, f64)| r.1 > 0.0 && r.0.len() >= 10).collect()
     };
-    let rows = read(&places::recognized(), "sec");
+    let rows = read(recognized, "sec");
     let first = rows.iter().map(|r| r.0.clone()).min().unwrap_or("9".into());
+    read(runs, "audio_sec").into_iter().filter(|r| r.0 < first).chain(rows).collect()
+}
+
+/// {"2026-12-16": секунд записей, распознанных в этот день}.
+pub fn by_day() -> Value {
     let mut days = BTreeMap::<String, f64>::new();
-    for (when, sec) in read(&places::runs(), "audio_sec").into_iter().filter(|r| r.0 < first).chain(rows) {
+    for (when, sec) in totals(&places::runs(), &places::recognized()) {
         *days.entry(when.chars().take(10).collect()).or_default() += sec;
     }
     json!(days)

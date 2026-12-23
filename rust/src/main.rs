@@ -1,4 +1,5 @@
 //! sayso-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force] – то же, что очередь окна, без окна.
+//! sayso-probe --bring <папка данных прежней sayso> – забрать голоса, имя и настройки (bring.rs).
 //! Папка данных (модели, голоса, журнал) – SAYSO_HOME, иначе %LOCALAPPDATA%\sayso-rust. Копия записи – в своей папке рядом.
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -6,9 +7,9 @@ use std::sync::Arc;
 use anyhow::{bail, Context, Result};
 use sayso_probe::pipeline::{self, Job, Options, Report, Runner, Stop};
 use sayso_probe::progress::Progress;
-use sayso_probe::{models, places, results};
+use sayso_probe::{bring, models, places, results};
 
-const USAGE: &str = "sayso-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force]";
+const USAGE: &str = "sayso-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force]\nsayso-probe --bring <папка данных прежней sayso>";
 
 struct Terminal {
     file: Progress,
@@ -52,6 +53,12 @@ fn main() -> Result<()> {
             Some("--clusters") => job.clusters = value()?.parse().context("--clusters: нужно число")?,
             Some("--device") => opts.device = value()?,
             Some("--lang") => opts.lang = value()?,
+            Some("--bring") => {
+                for line in bring::bring(&std::path::absolute(value()?)?, &places::home())? {
+                    println!("{line}");
+                }
+                return Ok(());
+            }
             Some("--model") => {
                 let key = value()?;
                 let all = || models::MODELS.iter().map(|m| m.key).collect::<Vec<_>>().join(", ");

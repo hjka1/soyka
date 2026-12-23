@@ -4,6 +4,7 @@ pub mod api;
 pub mod apply;
 pub mod asr;
 pub mod audio;
+pub mod bring;
 pub mod chunks;
 pub mod cpu;
 pub mod dictaphone;
