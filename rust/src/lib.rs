@@ -10,6 +10,7 @@ pub mod cpu;
 pub mod dictaphone;
 pub mod diarizer;
 pub mod estimate;
+pub mod journal;
 pub mod live;
 pub mod models;
 pub mod people;

@@ -99,8 +99,10 @@ async function loadSettings(first) {
   if (s.error) return toast(s.error);
   if (first) applyLook(s);
   for (const [id, path] of [["mdir", s.models_dir], ["rdir", s.recordings_dir]]) { $(id).textContent = path; $(id).dataset.tip = path; }
+  $("logRow").hidden = !s.log;   // журнал ведёт только версия на Rust
   defaultKey = s.default_model; drawDefault();
 }
+$("openLog").onclick = async () => toast(await api.open_log());
 $("chModels").onclick = async () => { const s = await api.choose_dir("models"); if (s.error) toast(s.error); loadSettings(); refresh(); };
 $("chRec").onclick = async () => { const s = await api.choose_dir("recordings"); if (s.error) toast(s.error); loadSettings(); };
 $("openModels").onclick = async () => toast(await api.open_dir("models"));

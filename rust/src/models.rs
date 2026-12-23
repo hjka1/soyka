@@ -264,6 +264,8 @@ pub fn info() -> Value {
         let place = if card.device_type == tc::DeviceType::Gpu { "Дискретная" } else { "Встроенная" };
         devices.push(json!({"key": "vulkan", "title": format!("{place} видеокарта {vendor}").trim(), "ok": true, "note": format!("{}, Vulkan", card.description), "setup": ""}));
     }
+    let cards: Vec<&str> = devices.iter().filter_map(|d| d["note"].as_str()).filter(|n| !n.is_empty()).collect();
+    crate::journal::write(&format!("Потоков {} из {}, видеокарта: {}", cpu::threads(), std::thread::available_parallelism().map_or(0, |n| n.get()), if cards.is_empty() { "нет".into() } else { cards.join(", ") }));
     let row = |m: &Model| json!({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title, "devices": devices,
                                  "languages": m.languages});
     json!({"models": MODELS.iter().map(row).collect::<Vec<_>>(),

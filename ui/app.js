@@ -64,6 +64,7 @@ window.sayso = {
       case "live": liveEvent(e); break;
       case "review": reviewEvent(e); break;
       case "live_loaded": if (/^Загрузка модели/.test(statusText) && !(snap && snap.busy)) setStatus(""); break;
+      case "leave": leaving(); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
   },
@@ -520,6 +521,12 @@ function flushDraft(x) {
     // только поверх счётчика правок: «Реплика → …», «⚑ 1 из 3» и сообщение о применении не затирать
     if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && /^правок: /.test(x.status)) rvStatus(x, `правок: ${n} · черновик сохранён ${rvTime()}`);
   });
+}
+async function leaving() {   // окно закрывается и ждёт: правки, набранные только что, – в черновики
+  try {
+    for (const x of rvs.values()) if (x.ed) { x.ed.finish(); flushDraft(x); }
+    await rvDraftChain;
+  } finally { api.leave(); }
 }
 async function saveReview(x = rv) {
   if (!x || !x.ed || x.saving) return false;   // ещё применяется: закрывать рано

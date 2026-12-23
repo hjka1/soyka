@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 
 use sayso_probe::api::{Api, Dialogs};
-use sayso_probe::{places, results};
+use sayso_probe::{journal, places, results};
 use serde_json::Value;
 use tauri::webview::PageLoadEvent;
 use tauri::{Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -14,6 +14,9 @@ use tauri::{Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent}
 /// сообщением WebView2: путь файла странице не виден, а программе – да (dropped_files).
 const BRIDGE: &str = r#"
 window.pywebview = {api: new Proxy({}, {get: (_, name) => (...args) => window.__TAURI_INTERNALS__.invoke("call", {name, args})})};
+const trouble = text => window.__TAURI_INTERNALS__.invoke("call", {name: "page_error", args: [String(text)]}).catch(() => {});
+addEventListener("error", e => trouble(`${e.message} (${String(e.filename).split("/").pop().split("?")[0]}:${e.lineno})`));
+addEventListener("unhandledrejection", e => trouble(e.reason && e.reason.stack || e.reason));
 addEventListener("DOMContentLoaded", () => {
   document.addEventListener("dragover", e => e.preventDefault());
   document.addEventListener("drop", e => {
@@ -99,7 +102,7 @@ fn webview_setup(w: &WebviewWindow, api: Arc<Api>) -> tauri::Result<()> {
             web.add_WebMessageReceived(&got, &mut 0)
         };
         if let Err(e) = set() {
-            eprintln!("WebView2: {e}");
+            journal::write(&format!("ОШИБКА WebView2: {e}"));
         }
     })
 }
@@ -115,6 +118,8 @@ fn quit() {
 }
 
 fn main() {
+    journal::write(&format!("sayso {} открыта", env!("CARGO_PKG_VERSION")));
+    std::panic::set_hook(Box::new(|e| journal::write(&format!("ОШИБКА в программе: {e}"))));
     let (shown, closing): (Shown, Arc<AtomicBool>) = Default::default();
     let emit = {
         let (shown, closing) = (shown.clone(), closing.clone());
@@ -127,6 +132,7 @@ fn main() {
     let api = match Api::new(emit, Box::new(Pick(shown.clone()))) {
         Ok(a) => a,
         Err(e) => {
+            journal::write(&format!("ОШИБКА, не запустилось: {e:#}"));
             rfd::MessageDialog::new().set_title("Sayso").set_description(format!("Не запустилось: {e:#}")).show();
             return;
         }
@@ -148,14 +154,18 @@ fn main() {
         #[cfg(windows)]
         webview_setup(&w, api.clone())?;
         shown.set(w.clone()).ok();
+        let asked = AtomicBool::new(false);
         w.clone().on_window_event(move |e| {
             if let WindowEvent::CloseRequested { api: close, .. } = e {
                 close.prevent_close();
-                if !closing.swap(true, Ordering::Relaxed) {
-                    w.hide().ok(); // место записи сохраняется до 20 секунд: не висеть всё это время «Не отвечает»
-                    let api = api.clone();
+                if !asked.swap(true, Ordering::Relaxed) {
+                    let (api, w, closing) = (api.clone(), w.clone(), closing.clone());
                     std::thread::spawn(move || {
+                        api.ask_page();
+                        closing.store(true, Ordering::Relaxed);
+                        w.hide().ok(); // место записи сохраняется до 20 секунд: не висеть всё это время «Не отвечает»
                         api.close();
+                        journal::write("sayso закрыта");
                         quit();
                     });
                 }
@@ -164,6 +174,7 @@ fn main() {
         Ok(())
     }).run(tauri::generate_context!());
     if let Err(e) = app {
+        journal::write(&format!("ОШИБКА, окно не открылось: {e}"));
         rfd::MessageDialog::new().set_title("Sayso").set_description(format!("Окно не открылось: {e}")).show();
     }
 }

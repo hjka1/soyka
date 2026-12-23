@@ -617,6 +617,7 @@ impl Worker {
         }
         let runner = &mut slot.as_mut().unwrap().1;
         if !runner.loaded() && self.next().is_some() {
+            crate::journal::write(&format!("Загружается {}, {}", opts.tag(), opts.device));
             (self.emit)(json!({"type": "loading"}));
             if let Err(e) = runner.load() {
                 return fatal(e);

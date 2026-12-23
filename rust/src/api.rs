@@ -2,8 +2,9 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, Condvar, Mutex, TryLockError};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
@@ -13,9 +14,10 @@ use crate::models::Store;
 use crate::player::Player;
 use crate::queue::{Added, Emit, Item, Queue, Worker};
 use crate::results::{self, Res, AUTO, DRAFT, REVIEW, SPEAKERS, TEXT};
-use crate::{apply, cpu, estimate, models, people, places, rename, transcript};
+use crate::{apply, cpu, estimate, journal, models, people, places, rename, transcript};
 
 const CLOSE_WAIT: u64 = 20; // секунд ждать при закрытии, пока остановленная запись сохранит место
+const PAGE_WAIT: Duration = Duration::from_secs(2); // пока страница дописывает правки; зависшую не ждать дольше
 const VOICES_BUSY: &str = "Имя меняется, когда очередь стоит и правки применены";
 const QUEUE_BUSY: &str = "Настройки меняются, когда очередь стоит";
 
@@ -36,6 +38,7 @@ pub struct Api {
     removed: Mutex<HashMap<String, (Item, usize)>>, // убранные из списка: чтобы вернуть
     reviews: Mutex<HashMap<String, Arc<Review>>>,   // открытые вкладки «Правки» по ключу
     applying: Mutex<Vec<JoinHandle<()>>>,           // «Применить»: закрытие окна не должно оборвать запись голосов
+    left: (Mutex<bool>, Condvar),                   // страница дописала правки: окно можно закрывать
 }
 
 /// Вкладка «Правки» одной расшифровки: той модели, с которой её открыли. Файлы ищутся по записи каждый раз: её могли переименовать.
@@ -130,6 +133,8 @@ impl Api {
         if new { // новая очередь начинает с модели по умолчанию
             queue.change(|l| l.opts.choose(default_model()));
         }
+        let names = queue.clone();
+        let emit = journal::watch(emit, move |id| names.get(id).map_or(String::new(), |i| results::name(&i.path)));
         let worker = Worker::new(queue.clone(), emit.clone());
         let models = Store::new(worker.clone(), emit.clone());
         let (find, start) = (queue.clone(), models.clone());
@@ -137,12 +142,23 @@ impl Api {
             dictaphone: Dictaphone::new(queue.clone(), worker.clone(), emit.clone(), Box::new(move || start.start())),
             models,
             player: Player::new(Arc::new(move |id| Some(find.get(id)?.path)))?,
-            queue, worker, emit, dialogs, removed: Default::default(), reviews: Default::default(), applying: Default::default(),
+            queue, worker, emit, dialogs, removed: Default::default(), reviews: Default::default(), applying: Default::default(), left: Default::default(),
         }))
     }
 
     /// Вызов из страницы. Ошибка – только неизвестный метод или негодные аргументы: остальное сказано в ответе.
     pub fn call(self: &Arc<Self>, name: &str, args: Vec<Value>) -> Result<Value> {
+        let r = self.answer(name, args);
+        match &r {
+            Err(e) => journal::write(&format!("ОШИБКА, {name}: {e:#}")),
+            Ok(v) => if let Some(e) = v["error"].as_str().filter(|e| !e.is_empty()) {
+                journal::write(&format!("Отказ, {name}: {e}"));
+            },
+        }
+        r
+    }
+
+    fn answer(self: &Arc<Self>, name: &str, args: Vec<Value>) -> Result<Value> {
         let a = Args(args);
         let id = a.str(0);
         Ok(match name {
@@ -246,6 +262,12 @@ impl Api {
             "delete_result" => json!(self.delete_result(id, a.str(1))),
             "totals" => estimate::by_day(),
             "open_folder" => json!(self.open_folder(id, a.str(1))),
+            "open_log" => json!(if journal::file().exists() { explore(&journal::file(), true) } else { "Журнал пока пуст".into() }),
+            "page_error" => done(journal::write(&format!("ОШИБКА в окне: {id}"))),
+            "leave" => {
+                *self.left.0.lock().unwrap() = true;
+                done(self.left.1.notify_all())
+            }
             "open_dir" => {
                 let d = if id == "models" { places::models() } else { places::recordings() };
                 json!(match d.and_then(|d| { std::fs::create_dir_all(&d)?; Ok(d) }) { Ok(d) => explore(&d, false), Err(e) => format!("{e:#}") })
@@ -303,6 +325,15 @@ impl Api {
         }
         self.queue.change(|l| l.opts.choose(default_model()));
         true
+    }
+
+    /// Перед закрытием: страница дописывает правки, набранные только что, и отвечает «leave».
+    pub fn ask_page(&self) {
+        (self.emit)(json!({"type": "leave"}));
+        let (left, told) = &self.left;
+        if !*told.wait_timeout_while(left.lock().unwrap(), PAGE_WAIT, |left| !*left).unwrap().0 {
+            journal::write("Окно не ответило перед закрытием: последняя правка могла не сохраниться");
+        }
     }
 
     /// Окно закрывается: место записи в работе сохраняется, правки дописываются.
@@ -696,7 +727,7 @@ fn default_model() -> &'static models::Model {
 
 fn settings() -> Value {
     match (places::models(), places::recordings()) {
-        (Ok(m), Ok(r)) => with(json!({"models_dir": m, "recordings_dir": r, "default_model": default_model().key}), places::look()),
+        (Ok(m), Ok(r)) => with(json!({"models_dir": m, "recordings_dir": r, "default_model": default_model().key, "log": journal::file()}), places::look()),
         (Err(e), _) | (_, Err(e)) => error(e.to_string()),
     }
 }

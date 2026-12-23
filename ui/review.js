@@ -724,10 +724,13 @@ window.SaysoReview = (() => {
       get canUndo() { return undo.length > 0; },
       get canRedo() { return redo.length > 0; },
       undo: () => step(undo, redo), redo: () => step(redo, undo),
-      // для «Применить»: данные с отметкой времени и числом правок (текст в фокусе сначала дописывается)
-      payload() {
+      finish() {   // недописанный текст или имя – в правки
         const a = document.activeElement;
         if (a && (root.contains(a) || side.contains(a))) a.blur();
+      },
+      // для «Применить»: данные с отметкой времени и числом правок (текст в фокусе сначала дописывается)
+      payload() {
+        this.finish();
         sent = sig();
         return {...clone(bare()), saved: new Date().toISOString(), edits};
       },

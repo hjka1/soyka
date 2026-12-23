@@ -98,6 +98,7 @@ impl Input {
                 if opened { // устройство пропало посреди записи: сменили динамики, вынули наушники
                     let mut t = lock(&track);
                     (t.error, t.level) = (format!("{e:#}"), 0.0);
+                    crate::journal::write(&format!("ОШИБКА, {} пропал посреди записи: {e:#}", source(src)));
                 } else {
                     tx.send(Err(e)).ok();
                 }
@@ -170,6 +171,10 @@ fn device(src: Src) -> Result<wasapi::Device> {
 #[cfg(not(windows))]
 fn capture(_: Src, _: &AtomicBool, _: &mut dyn FnMut(), _: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
     bail!("диктофон пишет только в Windows")
+}
+
+fn source(src: Src) -> &'static str {
+    match src { Src::Mic => "микрофон", Src::Sys => "звук компьютера" }
 }
 
 /// Что можно записать на этом компьютере: {"mic": "" или почему нет, "sys": …}.
@@ -248,6 +253,7 @@ impl Recorder {
                 Ok(t) => take.tracks.push(t),
                 Err(e) => { // нет устройства: пишем остальное
                     std::fs::remove_file(&part).ok();
+                    crate::journal::write(&format!("ОШИБКА, {} не открылся: {e:#}", source(src)));
                     take.missing.push((name, format!("{e:#}")));
                 }
             }
