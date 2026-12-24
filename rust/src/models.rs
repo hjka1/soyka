@@ -72,7 +72,7 @@ pub const WHISPER: &str = "whisper";
 const AUTO_ONLY: &[&str] = &["auto"]; // язык не задаётся: русский и английский модель различает сама
 const MULTILINGUAL: &[&str] = &["auto", "ru", "en", "kk", "ky", "uz", "be", "fr", "es", "ba", "ka", "hy", "ro", "tk", "az", "tg", "de", "it", "nl", "pl", "pt", "tt"];
 pub static MODELS: [Model; 6] = [
-    Model { key: asr::TAG, asr: asr::TAG, size: None, title: "GigaAM v4 (Vulkan)", mb: 256, files: &GIGAAM_FILES, languages: Some(AUTO_ONLY) },
+    Model { key: asr::TAG, asr: asr::TAG, size: None, title: "GigaAM v4", mb: 256, files: &GIGAAM_FILES, languages: Some(AUTO_ONLY) },
     Model { key: "gigaam-ml-v2", asr: "gigaam-ml-v2", size: None, title: "GigaAM Multilingual-v2", mb: 828, files: &MULTILINGUAL_FILES, languages: Some(MULTILINGUAL) },
     Model { key: "whisper-small", asr: WHISPER, size: Some("small"), title: "Whisper small", mb: 265, files: &SMALL_FILES, languages: None },
     Model { key: "whisper-medium", asr: WHISPER, size: Some("medium"), title: "Whisper medium", mb: 824, files: &MEDIUM_FILES, languages: None },
@@ -267,18 +267,28 @@ pub fn fetch(key: &str, models: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Res
 
 // ---------------------------------------------------------------- для окна
 
-/// Модели, их языки и устройства этой машины.
+/// Как назвать видеокарту в окне: «Intel(R) Iris(R) Xe Graphics» – «Видеокарта Intel Iris Xe». Имя незнакомого
+/// производителя – как есть.
+fn card_title(name: &str) -> String {
+    let known = ["nvidia", "intel", "amd", "radeon"].iter().any(|v| name.to_lowercase().contains(v));
+    if !known {
+        return format!("Видеокарта {}", name.trim()).trim().into();
+    }
+    let clean = ["(R)", "(TM)", "(r)", "(tm)", "®", "™", "with Max-Q Design"].iter().fold(name.to_string(), |s, mark| s.replace(mark, " "));
+    let extra = |w: &str| ["Graphics", "GeForce", "Laptop", "GPU"].contains(&w) || w.starts_with('(') && w.ends_with("GB)"); // «(16GB)» – память
+    let words: Vec<&str> = clean.split_whitespace().filter(|w| !extra(w)).collect();
+    format!("Видеокарта {}", words.join(" "))
+}
+
+/// Модели, их языки и устройства этой машины. full – полное имя видеокарты, для подсказки.
 pub fn info() -> Value {
     tc::disable_logging();
     let card = tc::init_backends_default().ok().and_then(|_| asr::vulkan_card(tc::devices()));
     let mut devices = vec![json!({"key": "cpu", "title": "Процессор", "ok": true, "note": "", "setup": ""})];
     if let Some(card) = card {
-        let name = card.description.to_lowercase();
-        let vendor = [("nvidia", "NVIDIA"), ("intel", "Intel"), ("amd", "AMD"), ("radeon", "AMD")].iter().find(|v| name.contains(v.0)).map_or("", |v| v.1);
-        let place = if card.device_type == tc::DeviceType::Gpu { "Дискретная" } else { "Встроенная" };
-        devices.push(json!({"key": "vulkan", "title": format!("{place} видеокарта {vendor}").trim(), "ok": true, "note": format!("{}, Vulkan", card.description), "setup": ""}));
+        devices.push(json!({"key": "vulkan", "title": card_title(&card.description), "ok": true, "note": "", "full": card.description, "setup": ""}));
     }
-    let cards: Vec<&str> = devices.iter().filter_map(|d| d["note"].as_str()).filter(|n| !n.is_empty()).collect();
+    let cards: Vec<&str> = devices.iter().filter_map(|d| d["full"].as_str()).collect();
     crate::journal::write(&format!("Потоков {} из {}, видеокарта: {}", cpu::threads(), std::thread::available_parallelism().map_or(0, |n| n.get()), if cards.is_empty() { "нет".into() } else { cards.join(", ") }));
     let row = |m: &Model| json!({"key": m.key, "asr": m.asr, "model": m.size, "title": m.title, "devices": devices,
                                  "languages": m.languages});
@@ -529,6 +539,26 @@ impl Store {
 mod tests {
     use super::*;
     use std::io::{BufRead, BufReader};
+
+    #[test]
+    fn a_card_is_called_by_its_short_name() {
+        for (name, short) in [
+            ("Intel(R) Iris(R) Xe Graphics", "Intel Iris Xe"),
+            ("Intel(R) UHD Graphics 770", "Intel UHD 770"),
+            ("Intel(R) Arc(TM) A770 Graphics", "Intel Arc A770"),
+            ("Intel(R) Arc(TM) 140V GPU (16GB)", "Intel Arc 140V"),
+            ("NVIDIA GeForce RTX 4070 Laptop GPU", "NVIDIA RTX 4070"),
+            ("NVIDIA GeForce RTX 4060 Ti", "NVIDIA RTX 4060 Ti"),
+            ("NVIDIA GeForce GTX 1650 with Max-Q Design", "NVIDIA GTX 1650"),
+            ("AMD Radeon RX 7800 XT", "AMD Radeon RX 7800 XT"),
+            ("AMD Radeon(TM) Graphics", "AMD Radeon"),
+            ("AMD Radeon(TM) 780M", "AMD Radeon 780M"),
+            ("Qualcomm(R) Adreno(TM) X1-85 GPU", "Qualcomm(R) Adreno(TM) X1-85 GPU"), // незнакомое – как есть
+        ] {
+            assert_eq!(card_title(name), format!("Видеокарта {short}"));
+        }
+        assert_eq!(card_title(""), "Видеокарта");
+    }
 
     #[test]
     fn a_missing_model_is_the_chosen_one() {

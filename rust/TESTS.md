@@ -1,6 +1,6 @@
 # Тесты Python и чем они проверяются в Rust
 
-Всего 295: перенесены 221, не нужны 60, остаются на Python 14. Один тест Rust часто проверяет то же, что несколько на Python.
+Всего 295: перенесены 223, не нужны 58, остаются на Python 14. Один тест Rust часто проверяет то же, что несколько на Python.
 `api::имя` – файл `src/tests/api.rs`, `asr.rs: имя` – тест внутри `src/asr.rs`. Тесты Python не удаляются, пока жива программа на Python.
 
 Запуск: `cargo test --profile quick --lib` (без моделей, записей и сети). Модель, звук, микрофон и скачивание в них поддельные – `src/testing.rs`.
@@ -16,7 +16,7 @@
 | added_message_lists_and_limits_names | перенесён | `api.rs: what_is_said_about_added_files` |
 | default_model_goes_to_settings_and_idle_queue | перенесён | `api::the_default_model_goes_to_new_and_idle_queues_only` |
 | devices_named_by_kind_and_reason_is_not_shown | не нужен | названия видеокарт даёт сам Vulkan |
-| gpu_titles_by_vendor | не нужен | названия видеокарт даёт сам Vulkan |
+| gpu_titles_by_vendor | перенесён | `models.rs: a_card_is_called_by_its_short_name` |
 | review_save_writes_next_to_recording_and_applies | перенесён | `api::saved_edits_go_to_the_files_and_voices` |
 | review_apply_waits_for_the_recording_in_work | перенесён | `api::edits_wait_for_the_recording_in_work_and_look_again` |
 | review_tab_draft_only_for_the_same_transcript | перенесён | `api::a_draft_belongs_to_the_transcript_it_was_made_for` |
@@ -24,7 +24,7 @@
 | review_stays_with_its_model_after_another_is_chosen | перенесён | `api::edits_stay_with_the_model_they_were_opened_for` |
 | recording_with_open_review_is_not_renamed | перенесён | `api::edits_stay_with_the_model_they_were_opened_for` |
 | default_model_only_for_a_new_queue | перенесён | `api::the_default_model_goes_to_new_and_idle_queues_only` |
-| gpu_titles_arc_and_apu | не нужен | названия видеокарт даёт сам Vulkan |
+| gpu_titles_arc_and_apu | перенесён | `models.rs: a_card_is_called_by_its_short_name` |
 | intel_without_openvino_can_be_chosen_but_start_sends_to_settings | не нужен | CUDA и OpenVINO в Rust нет: видеокарта – через Vulkan |
 | missing_downloads_block_start_and_are_listed_for_the_window | перенесён | `models::missing_models_block_the_start_and_are_listed` |
 | choose_model_fits_device_and_language | перенесён | `api::a_chosen_model_drops_the_language_it_does_not_know` |

@@ -30,6 +30,7 @@ function drawOptions() {
       o.device, {off, pick: device => setOptions({device})});
     const dev = m.devices.find(d => d.key === o.device);
     $("devNote").textContent = dev && dev.note && !lack("device") ? dev.note : "";
+    tip($("qDev").closest(".s-field"), off || dev && dev.full);   // полное имя видеокарты: в списке – короткое
     const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
     choice("qLang", langs.map(c => ({id: c, text: LANG_NAMES[c] || c})), langs.includes(o.lang) ? o.lang : langs[0], {off, pick: lang => setOptions({lang})});
   }

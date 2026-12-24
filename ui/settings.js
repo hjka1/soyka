@@ -150,6 +150,8 @@ const ABOUT = {
   "openvino-cache": "Модели, подготовленные для видеокарты Intel. Удалённые соберутся заново.",
   roles: "Определяет, кто говорит.",
 };
+// в программе на Rust прежней GigaAM v4 нет: описание, отличающее от неё, не нужно
+const aboutModel = r => ABOUT[r.key === "gigaam-v4-rnnt-cpp" && !modelRows.some(x => x.key === "gigaam-v4-rnnt") ? "gigaam-v4-rnnt" : r.key] || "";
 let modelsSig = "";
 function modelKind(r) {
   const n = dl.jobs.indexOf(r.key);
@@ -162,7 +164,7 @@ function renderModels() {
     box.innerHTML = FAMILIES.map(f => {
       const rows = modelRows.filter(f.has);
       return rows.length ? `<div class="card"><h3>${esc(f.title)}${f.sub ? `<span>${esc(f.sub)}</span>` : ""}</h3><ul>${rows.map(r =>
-        `<li><div class="mod" data-mod="${esc(r.key)}"><div><b>${esc(r.title)}</b><div class="s-help">${esc(ABOUT[r.key] || "")}</div><div class="s-help warn" data-why></div></div><div data-st></div><span class="size"></span><div class="act"></div></div></li>`).join("")}</ul></div>` : "";
+        `<li><div class="mod" data-mod="${esc(r.key)}"><div><b>${esc(r.title)}</b><div class="s-help">${esc(aboutModel(r))}</div><div class="s-help warn" data-why></div></div><div data-st></div><span class="size"></span><div class="act"></div></div></li>`).join("")}</ul></div>` : "";
     }).join("");
   }
   for (const r of modelRows) {
