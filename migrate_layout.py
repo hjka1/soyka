@@ -13,7 +13,7 @@ r"""Разложить прежние результаты по папкам (re
 - страницы правок прежних версий переносятся как есть: программа их больше не делает и убирает при новых спикерах или правках;
 - очередь окна переходит на запись в её папке.
 Ничего не перезаписывается: занятое место – запись пропускается и называется в отчёте.
-Окно sayso на это время закройте: при закрытии оно записало бы очередь со старыми путями.
+Окно soyka на это время закройте: при закрытии оно записало бы очередь со старыми путями.
 """
 from __future__ import annotations
 
@@ -222,7 +222,7 @@ def _fix_queue(queue_file: Path, moved: dict[str, Path], errs: list[str]) -> Non
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Разложить прежние результаты sayso по папкам записей и моделей")
+    ap = argparse.ArgumentParser(description="Разложить прежние результаты soyka по папкам записей и моделей")
     ap.add_argument("folders", nargs="*", help="папки с записями (без них – папка диктофона)")
     ap.add_argument("--apply", action="store_true", help="сделать; без него – только показать")
     args = ap.parse_args()
@@ -236,7 +236,7 @@ def main() -> int:
     print(show(p))
     if not args.apply:
         if any(not i.problem for i in p.items):
-            print("\nЭто только план. Закройте окно sayso и запустите с --apply, чтобы разложить.")
+            print("\nЭто только план. Закройте окно soyka и запустите с --apply, чтобы разложить.")
         return 0
     done, errs = apply(p)
     print(f"\nГотово: разложено записей {done}." + (f" Не вышло ({len(errs)}):" if errs else ""))

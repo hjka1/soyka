@@ -17,7 +17,7 @@ import live_voices
 import people
 import places
 import recorder
-from errors import SaysoError
+from errors import SoykaError
 from jobqueue import Queue, Worker
 
 HOLD = "Очередь на паузе, пока идёт текст на ходу"
@@ -112,7 +112,7 @@ class Dictaphone:
             return {"on": False}
         try:
             d = places.models()
-        except SaysoError as e:
+        except SoykaError as e:
             return {"on": False, "error": str(e)}
         if not live.downloaded(d):  # та, что выбрана для очереди, если годится: не качать две
             need = self.queue.opts.asr if self.queue.opts.asr in live.MODELS else live.MODELS[0]
@@ -161,7 +161,7 @@ class Dictaphone:
         if not self.model and (loader is None or not loader.is_alive()):
             try:
                 self.load(places.models())
-            except SaysoError as e:
+            except SoykaError as e:
                 return str(e)
             loader = self.loader
         if loader:
@@ -217,7 +217,7 @@ class Dictaphone:
         if self.voices is None:
             try:
                 profiles = people.load()
-            except (OSError, ValueError, SaysoError):
+            except (OSError, ValueError, SoykaError):
                 profiles = {}
             self.voices = live_voices.Voices(profiles, self.me(), self.queue.opts.voice_sim)
         return self.voices

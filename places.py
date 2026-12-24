@@ -1,14 +1,14 @@
 """Где лежат файлы программы и её данные.
 
 - Файлы программы (ui\\) – рядом с кодом, в .exe – внутри сборки, только чтение. ffmpeg ищется рядом
-  с программой (APP: папка кода или sayso.exe).
+  с программой (APP: папка кода или soyka.exe).
 - Данные (HOME): settings.json, queue.json, models\\ (модели, скачиваются сами), voices\\ (голоса людей),
-  calibration\\ (журнал прогонов, замеры). Из исходников – папка кода. У sayso.exe – папка пользователя
-  %LOCALAPPDATA%\\sayso: так программа работает и из Program Files без прав администратора; рядом с
-  sayso.exe лежит settings.json или portable.txt – данные рядом с ним (переносная, одной папкой).
-  Папку моделей можно перенести: {"models_dir": "D:/sayso-models"} в settings.json (окно: Настройки);
+  calibration\\ (журнал прогонов, замеры). Из исходников – папка кода. У soyka.exe – папка пользователя
+  %LOCALAPPDATA%\\soyka: так программа работает и из Program Files без прав администратора; рядом с
+  soyka.exe лежит settings.json или portable.txt – данные рядом с ним (переносная, одной папкой).
+  Папку моделей можно перенести: {"models_dir": "D:/soyka-models"} в settings.json (окно: Настройки);
   путь без диска считается от папки данных.
-- Записи диктофона – в «Документы\\Записи sayso», папку тоже можно сменить: {"recordings_dir": ...}.
+- Записи диктофона – в «Документы\\Записи Soyka», папку тоже можно сменить: {"recordings_dir": ...}.
 - Имя пользователя («Я») – {"me": "Имя"}: им подписывается микрофон; "" – спросили, но пропустил.
 - Вид окна – {"theme": "auto"|"light"|"dark", "font": "manrope"|"segoe", "calm": true – меньше движения, "glass": false – без стекла}.
 """
@@ -21,22 +21,22 @@ import sys
 import threading
 from pathlib import Path
 
-from errors import SaysoError
+from errors import SoykaError
 
 SETTINGS = "settings.json"
-PORTABLE = "portable.txt"  # рядом с sayso.exe: данные – рядом с ним
+PORTABLE = "portable.txt"  # рядом с soyka.exe: данные – рядом с ним
 
 
 def data_home(frozen: bool, app: Path, local: str | None) -> Path:
-    """Папка данных: из исходников – папка кода; sayso.exe – %LOCALAPPDATA%\\sayso, если не переносная."""
+    """Папка данных: из исходников – папка кода; soyka.exe – %LOCALAPPDATA%\\soyka, если не переносная."""
     if not frozen or (app / SETTINGS).exists() or (app / PORTABLE).exists():
         return app
-    return Path(local or Path.home() / "AppData" / "Local") / "sayso"
+    return Path(local or Path.home() / "AppData" / "Local") / "soyka"
 
 
 CODE = Path(__file__).resolve().parent  # файлы программы; в .exe (PyInstaller) – папка сборки
 FROZEN = bool(getattr(sys, "frozen", False))
-APP = Path(sys.executable).resolve().parent if FROZEN else CODE  # где лежит sayso.exe (или код)
+APP = Path(sys.executable).resolve().parent if FROZEN else CODE  # где лежит soyka.exe (или код)
 HOME = data_home(FROZEN, APP, os.environ.get("LOCALAPPDATA"))
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)  # ffmpeg и др. из окна – без чёрного окна консоли
 PATHS = ("models_dir", "recordings_dir")  # настройки-папки: строка; путь без диска – от папки данных
@@ -54,7 +54,7 @@ def settings() -> dict:
             raise ValueError(f"{bad[0]} должен быть строкой-путём")
         return data
     except (OSError, ValueError) as e:
-        raise SaysoError(f"{p} не читается ({e}): исправьте или удалите его, тогда будут настройки по умолчанию")
+        raise SoykaError(f"{p} не читается ({e}): исправьте или удалите его, тогда будут настройки по умолчанию")
 
 
 def save_settings(**changes) -> None:
@@ -64,7 +64,7 @@ def save_settings(**changes) -> None:
     with _saving:
         try:
             old = settings()
-        except SaysoError:
+        except SoykaError:
             old = {}
         data = {**old, **changes}
         data = {k: v for k, v in data.items() if v is not None}
@@ -78,7 +78,7 @@ _saving = threading.Lock()
 
 
 def _folder(key: str, default: str | Path) -> Path:
-    """Путь с диском (D:/sayso-models) – как есть, без диска – от папки данных, ~ – папка пользователя."""
+    """Путь с диском (D:/soyka-models) – как есть, без диска – от папки данных, ~ – папка пользователя."""
     p = Path(settings().get(key) or default).expanduser()
     return p if p.is_absolute() else HOME / str(p).lstrip("\\/")
 
@@ -96,7 +96,7 @@ def look() -> dict:
     из-за вида окно не должно не открыться."""
     try:
         s = settings()
-    except SaysoError:
+    except SoykaError:
         s = {}
     return {k: s[k] if s.get(k) in v and type(s.get(k)) is type(v[0]) else v[0] for k, v in LOOK.items()}
 
@@ -112,7 +112,7 @@ def models() -> Path:
 
 def recordings() -> Path:
     """Куда диктофон пишет записи."""
-    return _folder("recordings_dir", Path.home() / "Documents" / "Записи sayso")
+    return _folder("recordings_dir", Path.home() / "Documents" / "Записи Soyka")
 
 
 def queue() -> Path:

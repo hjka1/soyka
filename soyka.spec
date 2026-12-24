@@ -1,6 +1,6 @@
 # -*- mode: python ; coding: utf-8 -*-
-"""Сборка sayso.exe одной папкой (dist\\sayso): build_exe.bat. Модели в сборку не входят – программа
-скачивает их сама; данные – в %LOCALAPPDATA%\\sayso (places.py). ffmpeg рядом кладёт build_exe.bat."""
+"""Сборка soyka.exe одной папкой (dist\\soyka): build_exe.bat. Модели в сборку не входят – программа
+скачивает их сама; данные – в %LOCALAPPDATA%\\soyka (places.py). ffmpeg рядом кладёт build_exe.bat."""
 from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, copy_metadata
 
 # модули моделей подключаются по имени (asr.backend_class) – сборщик их сам не видит
@@ -15,8 +15,8 @@ a = Analysis(
     ["app.py"],
     pathex=[SPECPATH],
     hiddenimports=MODELS + OPENVINO,
-    datas=[("ui/app.html", "ui"), ("ui/sayso-ui.css", "ui"), ("ui/app.css", "ui"),
-           ("ui/motion.js", "ui"), ("ui/sayso-ui.js", "ui"), ("ui/glass.js", "ui"), ("ui/icons.js", "ui"), ("ui/app.js", "ui"), ("ui/side.js", "ui"), ("ui/queue.js", "ui"), ("ui/settings.js", "ui"),
+    datas=[("ui/app.html", "ui"), ("ui/soyka-ui.css", "ui"), ("ui/app.css", "ui"),
+           ("ui/motion.js", "ui"), ("ui/soyka-ui.js", "ui"), ("ui/glass.js", "ui"), ("ui/icons.js", "ui"), ("ui/app.js", "ui"), ("ui/side.js", "ui"), ("ui/queue.js", "ui"), ("ui/settings.js", "ui"),
            ("ui/player.js", "ui"), ("ui/review.js", "ui"), ("ui/fonts", "ui/fonts"), ("ui/licenses", "ui/licenses"), ("LICENSE", "."),
            *collect_data_files("faster_whisper"),  # детектор речи Whisper
            *copy_metadata("transcribe-cpp-native"),  # по нему transcribe_cpp находит свои dll
@@ -28,5 +28,5 @@ a = Analysis(
     noarchive=False,
 )
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="sayso", console=False, upx=False, icon="rust/window/icons/icon.ico")
-coll = COLLECT(exe, a.binaries, a.datas, name="sayso", upx=False)
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="soyka", console=False, upx=False, icon="rust/window/icons/icon.ico")
+coll = COLLECT(exe, a.binaries, a.datas, name="soyka", upx=False)

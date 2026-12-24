@@ -14,13 +14,13 @@ let statusText = "";       // последнее сообщение status.py: �
 let fatalOff = () => {};   // убрать сообщение, почему очередь не пошла
 let shownSettingsError = "";
 
-const I = saysoUI.icon;
+const I = soykaUI.icon;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const hms = s => { s = Math.max(0, Math.round(s || 0)); return [s / 3600 | 0, (s % 3600) / 60 | 0, s % 60].map(v => String(v).padStart(2, "0")).join(":"); };
 const ms = s => { s = Math.max(0, Math.round(s || 0)); return s >= 3600 ? hms(s) : `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; };
 function plural(n, a, b, c) { n = Math.abs(n) % 100; if (n > 10 && n < 20) return c; n %= 10; return n === 1 ? a : n >= 2 && n <= 4 ? b : c; }
-const toast = (msg, error = false) => { if (msg) saysoUI.toast(msg, {error}); };
-const ask = (title, yes, text = "", danger = true) => saysoUI.ask(title, text, yes, {danger});   // -> Promise: согласились ли
+const toast = (msg, error = false) => { if (msg) soykaUI.toast(msg, {error}); };
+const ask = (title, yes, text = "", danger = true) => soykaUI.ask(title, text, yes, {danger});   // -> Promise: согласились ли
 function ask3(title, text, mid, yes) {   // -> Promise: "" (отмена), "mid" или "yes"
   return new Promise(resolve => {
     const d = document.createElement("dialog");
@@ -37,7 +37,7 @@ document.body.addEventListener("keydown", e => { if (e.target.closest("dialog[op
 const split = n => { const i = n.lastIndexOf("."); return i > 0 ? [n.slice(0, i), n.slice(i)] : [n, ""]; };
 
 // ---------------------------------------------------------------- события из Python
-window.sayso = {
+window.soyka = {
   event(e) {
     const id = e.id;
     switch (e.type) {
@@ -53,7 +53,7 @@ window.sayso = {
       case "skipped": delete live[id]; refresh(); break;
       case "stopped": delete live[id]; refresh(); break;
       case "error": delete live[id]; if (tabNow !== "t-queue") toast("Ошибка: " + e.text); refresh(); break;
-      case "fatal": setStatus(""); fatalOff(); fatalOff = saysoUI.toast(e.text, {error: true}); refresh(); break;
+      case "fatal": setStatus(""); fatalOff(); fatalOff = soykaUI.toast(e.text, {error: true}); refresh(); break;
       case "rename_error": toast(e.text); refresh(); break;
       case "queue": clearTimeout(waitAdd); toast(e.message); refresh(); break;
       case "download": dlSeq++; setDownloads({jobs: e.jobs, pct: e.pct, auto: e.auto}); break;
@@ -105,21 +105,21 @@ const PANES = ["t-queue", "t-rec", "t-review"], tabBtn = () => tabNow === "t-rev
 function showTab(id) {
   const was = tabNow;
   tabNow = id; document.documentElement.dataset.screen = id;
-  document.querySelectorAll(".side-in").forEach(s => { const on = s.dataset.for === id; if (on && s.hidden) saysoUI.move(s, {opacity: [0, 1]}, {duration: 200}); s.hidden = !on; });
+  document.querySelectorAll(".side-in").forEach(s => { const on = s.dataset.for === id; if (on && s.hidden) soykaUI.move(s, {opacity: [0, 1]}, {duration: 200}); s.hidden = !on; });
   if (was === "t-review" && id !== "t-review") leaveReview();
   // плеер один: в правках – под расшифровкой, иначе – под очередью
   if (id === "t-review") $("rvPlayerSlot").append($("player")); else if ($("player").parentNode !== $("t-queue")) $("foot").before($("player"));
   drawLane();
-  saysoUI.slide($("main"), PANES.indexOf(id));
+  soykaUI.slide($("main"), PANES.indexOf(id));
   if (id === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
-  tight(); if (tabBtn()) saysoUI.choose(tabBtn());   // после экранов: ширина вкладок зависит от того, какая показана
+  tight(); if (tabBtn()) soykaUI.choose(tabBtn());   // после экранов: ширина вкладок зависит от того, какая показана
   if (id === "t-queue") { bigNow === bigId() ? fitRows() : drawQueue(); drawBig(); if (over || !$("none").hidden) drawHush(0); }
   drawStrip();
 }
 document.querySelectorAll("#tabs [data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
 // правок открыто столько, что имена не читаются: остальные вкладки – значками
 function tight() { const t = $("tabs"); t.classList.remove("tight"); t.classList.toggle("tight", [...t.querySelectorAll(".etab")].some(e => { const n = e.querySelector("[data-full]"); return e.offsetWidth < 120 && n.scrollWidth > n.clientWidth; })); }
-const placeTabs = () => { tight(); saysoUI.place($("tabs"), true); };
+const placeTabs = () => { tight(); soykaUI.place($("tabs"), true); };
 addEventListener("resize", placeTabs); document.fonts.ready.then(placeTabs);
 // ---------------------------------------------------------------- диктофон
 // одна раскладка: кнопка, время и источники сверху, текст на ходу (или готовая расшифровка) – в рамке под ними
@@ -140,8 +140,8 @@ async function showRecFinal(id) {   // распознана: в рамке – �
   }
   $("words").scrollTop = 0; renderLiveMode();
 }
-$("recSpeakers").checked = localStorage.getItem("sayso-rec-speakers") !== "0";
-$("recSpeakers").onchange = () => { localStorage.setItem("sayso-rec-speakers", $("recSpeakers").checked ? "1" : "0"); drawNeeds(); };
+$("recSpeakers").checked = localStorage.getItem("soyka-rec-speakers") !== "0";
+$("recSpeakers").onchange = () => { localStorage.setItem("soyka-rec-speakers", $("recSpeakers").checked ? "1" : "0"); drawNeeds(); };
 function renderRecJob() {   // ход распознавания виден на экране «Записи»; здесь – только готовый текст
   const it = recJob && snap ? snap.items.find(x => x.id === recJob) : null;
   if (it && it.state === "done" && recFinal !== it.id) showRecFinal(it.id);
@@ -164,8 +164,8 @@ function renderRec() {
     b.setAttribute("aria-pressed", String(on)); b.disabled = !can;
     b.dataset.tip = (on ? "Выключить " : "Включить ") + b.getAttribute("aria-label").toLowerCase();
     if (can) delete b.parentNode.dataset.tip; else b.parentNode.dataset.tip = rec.available[s] || rec.missing[s];   // недоступная кнопка мышь не ловит – причина у строки
-    saysoUI.swap(b, b.dataset.icons.split("|")[on ? 0 : 1]);
-    saysoUI.level($("m-" + s), rec.recording && on ? meter(rec.levels[s] || 0) : 0);
+    soykaUI.swap(b, b.dataset.icons.split("|")[on ? 0 : 1]);
+    soykaUI.level($("m-" + s), rec.recording && on ? meter(rec.levels[s] || 0) : 0);
   });
   const none = recNone(), on = rec.recording, b = $("recBtn"), say = $("deckSay");
   put("clock", hm(on ? rec.sec : recLast));
@@ -182,7 +182,7 @@ function renderRec() {
 async function loadRec() {
   rec = await api.rec_info(); renderRec();
   if (!rec.recording) loadPP();
-  if (localStorage.getItem("sayso-live") === "1" && !rec.live) setLive(true, true);   // модель – заранее
+  if (localStorage.getItem("soyka-live") === "1" && !rec.live) setLive(true, true);   // модель – заранее
   else { $("liveOn").checked = !!rec.live; renderLiveMode(); }
 }
 async function pollRec() {
@@ -238,10 +238,10 @@ async function setLive(on, quiet = false) {
   finally { liveBusy = false; $("liveOn").disabled = false; }
   $("liveOn").checked = r.on;
   if (!on) liveHidden = true; else if (r.on) liveHidden = false;
-  localStorage.setItem("sayso-live", r.on ? "1" : "0");
+  localStorage.setItem("soyka-live", r.on ? "1" : "0");
   liveNeed = r.need ? r.need.replace("row-", "") : "";   // модели нет: под переключателем – «Скачать»
   $("liveNote").textContent = r.need ? r.error : quiet ? "" : r.error || ""; drawNeeds();
-  if (!r.on && !r.need && quiet) localStorage.setItem("sayso-live", "0");
+  if (!r.on && !r.need && quiet) localStorage.setItem("soyka-live", "0");
   renderLiveMode();
 }
 $("liveOn").onchange = () => setLive($("liveOn").checked);
@@ -271,8 +271,8 @@ function setLine(d, e, v) {
   setWho(d, e.who || "");
 }
 function grow(p, was, text) {   // дописалось – проявляются только новые слова; переписалось – меняется сразу
-  if (!was) { p.textContent = ""; saysoUI.say(p, text); }
-  else if (text.startsWith(was)) { if (text.length > was.length) saysoUI.say(p, text.slice(was.length)); }
+  if (!was) { p.textContent = ""; soykaUI.say(p, text); }
+  else if (text.startsWith(was)) { if (text.length > was.length) soykaUI.say(p, text.slice(was.length)); }
   else p.textContent = text;
 }
 function liveEvent(e) {
@@ -301,7 +301,7 @@ function liveEvent(e) {
   if (bottom) box.scrollTop = box.scrollHeight;   // прокрутка – только если не листали вверх
 }
 function liveOff(why) {   // текст на ходу выключился сам: модель не загрузилась, сломался, не успевает
-  $("liveOn").checked = false; localStorage.setItem("sayso-live", "0");
+  $("liveOn").checked = false; localStorage.setItem("soyka-live", "0");
   $("liveNote").textContent = why; dropDrafts(); renderLiveMode();
 }
 function clearLive() { liveHidden = false; $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
@@ -445,7 +445,7 @@ async function openReview(it, tag) {
   x.tab.lastChild.onclick = () => closeReview(x.id);
   x.tab.onauxclick = e => { if (e.button === 1) closeReview(x.id); };   // средней кнопкой, как в браузере
   $("tabs").append(x.tab);
-  saysoUI.move(x.tab, {opacity: [0, 1]}, {duration: 250, easing: "ease-out"});
+  soykaUI.move(x.tab, {opacity: [0, 1]}, {duration: 250, easing: "ease-out"});
   rvs.set(x.id, x);
   mountReview(x, r);
   showReview(x.id);
@@ -455,7 +455,7 @@ function mountReview(x, r) {
   const shown = rv === x && tabNow === "t-review";
   if (x.ed) x.ed.destroy();   // правки применены – прежний редактор со своими клавишами не нужен
   x.ed = null;
-  x.ed = SaysoReview.create(x.el, x.side, r.data, {
+  x.ed = SoykaReview.create(x.el, x.side, r.data, {
     draft: r.draft,
     saveDraft: d => draftSoon(x, d),
     play: (a, b) => { playRange(x.rec, a, b); pl.byReview = false; },
@@ -597,9 +597,9 @@ $("rvFlag").onclick = () => { if (rv) rv.ed.nextFlag(); };
 $("rvMore").onclick = e => {
   const x = rv;
   if (!x) return;
-  saysoUI.pop(e.currentTarget, [{icon: "folder-open", text: "Открыть папку", id: "folder"}, "-", {icon: "rotate-ccw", text: "Сбросить правки", danger: true, id: "reset"}], {pick: async (t, o) => {
+  soykaUI.pop(e.currentTarget, [{icon: "folder-open", text: "Открыть папку", id: "folder"}, "-", {icon: "rotate-ccw", text: "Сбросить правки", danger: true, id: "reset"}], {pick: async (t, o) => {
     if (o.id === "folder") return toast(await api.open_folder(x.rec, x.tag), true);
-    if (await saysoUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить") && rvs.get(x.id) === x) x.ed.reset();
+    if (await soykaUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить") && rvs.get(x.id) === x) x.ed.reset();
   }});
 };
 $("help").addEventListener("beforetoggle", e => {   // справка – под «?», правым краем к ней
@@ -647,7 +647,7 @@ function askNamesakes(list, id) {
     if (!b) return;
     const q = b.closest(".same");
     if (b.dataset.a) {
-      q.dataset.a = b.dataset.a; saysoUI.choose(b); q.querySelector(".s-mark").style.opacity = 1;
+      q.dataset.a = b.dataset.a; soykaUI.choose(b); q.querySelector(".s-mark").style.opacity = 1;
       const f = q.querySelector("input"); f.parentNode.hidden = b.dataset.a !== "other"; err.textContent = "";
       if (b.dataset.a === "other") f.focus();
       return;

@@ -6,7 +6,7 @@
 //! the pinned GGML release linked through `ggml-rs-sys`.
 //!
 //! Taken from Vibe (https://github.com/thewh1teagle/vibe, server/crates/whisper-rs, commit 0a957b0, MIT – see
-//! ../LICENSE). Changed for sayso: a real beam search instead of random draws and `finish_tail` (full.rs),
+//! ../LICENSE). Changed for soyka: a real beam search instead of random draws and `finish_tail` (full.rs),
 //! `Whisper::words` (words.rs); the VAD, the server-side `Context` and the memory check are left out.
 
 mod error;
@@ -163,7 +163,7 @@ pub struct FullParams {
     pub logprob_thold: f32,
     pub no_speech_thold: f32,
 
-    /// Decode what follows a closing timestamp instead of taking it for silence (sayso).
+    /// Decode what follows a closing timestamp instead of taking it for silence (soyka).
     pub finish_tail: bool,
 
     pub greedy_best_of: i32,

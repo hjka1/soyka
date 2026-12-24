@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 
 import status
-from errors import SaysoError
+from errors import SoykaError
 
 VERSION, BUILD = "2026.5.0", "23836"
 MB = 87  # колесо; распакованный – около 250 МБ
@@ -103,7 +103,7 @@ def installed(models_dir: Path) -> bool:
 def fetch(models_dir: Path) -> None:
     """Скачать колесо (докачка, sha256), распаковать openvino во временную папку и переложить на место."""
     if not can_download():
-        raise SaysoError("OpenVINO скачивается для Windows x64 и Python 3.11–3.14; "
+        raise SoykaError("OpenVINO скачивается для Windows x64 и Python 3.11–3.14; "
                          "иначе: venv\\Scripts\\pip install -r requirements-intel.txt")
     from .download import download
 

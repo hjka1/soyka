@@ -31,7 +31,7 @@ def vad_model(models_dir: Path) -> Path:
         from .download import download
 
         download(VAD_URL, path, VAD_SHA256,
-                 mismatch="Если повторится, файл в релизе sherpa-onnx заменили: нужна новая версия sayso "
+                 mismatch="Если повторится, файл в релизе sherpa-onnx заменили: нужна новая версия soyka "
                           "(VAD_SHA256 в asr/chunks.py)")
         status.clear()
     return path

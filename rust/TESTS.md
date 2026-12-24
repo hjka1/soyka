@@ -155,7 +155,7 @@
 |---|---|---|
 | cli_prints_error_and_returns_1 | не нужен | командная строка Python; в Rust это отладочная программа |
 | cli_passes_return_value_and_other_errors | не нужен | командная строка Python; в Rust это отладочная программа |
-| progress_shows_sayso_error_without_class_name | перенесён | `progress.rs: file_shows_stages_and_the_end` |
+| progress_shows_soyka_error_without_class_name | перенесён | `progress.rs: file_shows_stages_and_the_end` |
 
 ## test_gigaam.py
 
@@ -240,12 +240,12 @@
 
 | Тест | | Где в Rust или почему нет |
 |---|---|---|
-| plan_changes_nothing_and_shows_what_will_be_done | не нужен | перенос файлов самых первых версий; из прежней sayso переносит bring.rs со своим тестом |
-| apply_copies_outside_recording_and_moves_results | не нужен | перенос файлов самых первых версий; из прежней sayso переносит bring.rs со своим тестом |
-| dictaphone_recordings_move_and_queue_follows | не нужен | перенос файлов самых первых версий; из прежней sayso переносит bring.rs со своим тестом |
-| taken_place_and_twins_are_skipped_untouched | не нужен | перенос файлов самых первых версий; из прежней sayso переносит bring.rs со своим тестом |
-| existing_target_file_is_not_overwritten | не нужен | перенос файлов самых первых версий; из прежней sayso переносит bring.rs со своим тестом |
-| failure_midway_puts_the_recording_back | не нужен | перенос файлов самых первых версий; из прежней sayso переносит bring.rs со своим тестом |
+| plan_changes_nothing_and_shows_what_will_be_done | не нужен | перенос файлов самых первых версий; из прежней soyka переносит bring.rs со своим тестом |
+| apply_copies_outside_recording_and_moves_results | не нужен | перенос файлов самых первых версий; из прежней soyka переносит bring.rs со своим тестом |
+| dictaphone_recordings_move_and_queue_follows | не нужен | перенос файлов самых первых версий; из прежней soyka переносит bring.rs со своим тестом |
+| taken_place_and_twins_are_skipped_untouched | не нужен | перенос файлов самых первых версий; из прежней soyka переносит bring.rs со своим тестом |
+| existing_target_file_is_not_overwritten | не нужен | перенос файлов самых первых версий; из прежней soyka переносит bring.rs со своим тестом |
+| failure_midway_puts_the_recording_back | не нужен | перенос файлов самых первых версий; из прежней soyka переносит bring.rs со своим тестом |
 
 ## test_ovruntime.py
 
@@ -305,7 +305,7 @@
 
 | Тест | | Где в Rust или почему нет |
 |---|---|---|
-| data_folder_from_sources_portable_exe_and_installed_exe | не нужен | папка данных в Rust одна: %LOCALAPPDATA%\sayso-rust |
+| data_folder_from_sources_portable_exe_and_installed_exe | не нужен | папка данных в Rust одна: %LOCALAPPDATA%\soyka-rust |
 | settings_create_the_data_folder | перенесён | `files::folders_come_from_settings` |
 | data_next_to_program_models_folder_from_settings | перенесён | `files::folders_come_from_settings` |
 | broken_settings_say_what_to_do | перенесён | `files::damaged_settings_are_kept_aside_and_the_rest_survives` |

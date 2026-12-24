@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import asr  # noqa: E402
 import catalog  # noqa: E402
 from asr import devices, tcpp  # noqa: E402
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 
 KEY = "gigaam-v4-rnnt-cpp"
 
@@ -57,16 +57,16 @@ def test_card_is_named_in_the_window(monkeypatch, fresh):
 
 def test_no_card_or_no_library_is_said_before_loading(monkeypatch, fresh):
     library(monkeypatch, CPU)
-    with pytest.raises(SaysoError, match="видеокарты с Vulkan нет"):
+    with pytest.raises(SoykaError, match="видеокарты с Vulkan нет"):
         asr.create(KEY, device="vulkan")
     devices.vulkan_gpu.cache_clear()
 
     def broken():
-        raise SaysoError("transcribe.cpp не загрузился: dll")
+        raise SoykaError("transcribe.cpp не загрузился: dll")
     monkeypatch.setattr(tcpp, "library", broken)
     d = devices.vulkan_gpu()
     assert not d.ok and "не загрузился" in d.why
-    with pytest.raises(SaysoError, match="не работает на «cuda»"):
+    with pytest.raises(SoykaError, match="не работает на «cuda»"):
         asr.create(KEY, device="cuda")
 
 
@@ -91,9 +91,9 @@ def test_recognize_gives_phrases_in_seconds():
 def test_card_failure_advises_the_processor_and_a_tiny_piece_is_skipped():
     def run(pcm, timestamps):
         raise RuntimeError("device lost")
-    with pytest.raises(SaysoError, match="device lost.*«Процессор»"):
+    with pytest.raises(SoykaError, match="device lost.*«Процессор»"):
         backend(run).recognize(np.zeros(16000, np.float32), "ru", True)
-    with pytest.raises(SaysoError) as e:
+    with pytest.raises(SoykaError) as e:
         backend(run, "cpu").recognize(np.zeros(16000, np.float32), "ru", True)
     assert "Процессор" not in str(e.value)
     assert backend(run).recognize(np.zeros(100, np.float32), "ru", True) == []

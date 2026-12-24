@@ -2780,45 +2780,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "sayso-probe"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "bzip2 0.6.1",
- "chrono",
- "getrandom 0.3.4",
- "hound",
- "libloading 0.8.9",
- "native-tls",
- "serde",
- "serde_json",
- "sha1 0.10.7",
- "sha2 0.10.9",
- "sherpa-onnx",
- "sherpa-onnx-sys",
- "tar",
- "transcribe-cpp",
- "ureq",
- "wasapi",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "sayso-window"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "rfd",
- "sayso-probe",
- "serde_json",
- "tauri",
- "tauri-build",
- "webview2-com",
- "windows-core",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "schannel"
 version = "0.1.31"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3178,6 +3139,45 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps 7.0.8",
+]
+
+[[package]]
+name = "soyka-probe"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "bzip2 0.6.1",
+ "chrono",
+ "getrandom 0.3.4",
+ "hound",
+ "libloading 0.8.9",
+ "native-tls",
+ "serde",
+ "serde_json",
+ "sha1 0.10.7",
+ "sha2 0.10.9",
+ "sherpa-onnx",
+ "sherpa-onnx-sys",
+ "tar",
+ "transcribe-cpp",
+ "ureq",
+ "wasapi",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "soyka-window"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "rfd",
+ "serde_json",
+ "soyka-probe",
+ "tauri",
+ "tauri-build",
+ "webview2-com",
+ "windows-core",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

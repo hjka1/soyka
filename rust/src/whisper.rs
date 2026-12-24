@@ -1,4 +1,4 @@
-//! Whisper: движок в отдельной библиотеке sayso_whisper.dll рядом с программой (whisper/), процессор и любая видеокарта
+//! Whisper: движок в отдельной библиотеке soyka_whisper.dll рядом с программой (whisper/), процессор и любая видеокарта
 //! с Vulkan (asr/whisper.py).
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
@@ -10,7 +10,7 @@ use serde_json::Value;
 use crate::pipeline::Stop;
 use crate::{asr, chunks, cpu, Segment, Word};
 
-const DLL: &str = "sayso_whisper.dll";
+const DLL: &str = "soyka_whisper.dll";
 const SURE: f64 = 5.0; // секунд речи, чтобы запомнить язык на всю запись
 const MIN_SAMPLES: usize = 1600; // 0,1 с: короче движок не принимает
 
@@ -40,8 +40,8 @@ fn lib() -> Result<&'static Lib> {
         // SAFETY: имена и виды функций – как в whisper/src/lib.rs; библиотека не выгружается (forget)
         unsafe {
             let l = libloading::Library::new(path)?;
-            let lib = Lib { cards: *l.get(b"sayso_whisper_cards")?, open: *l.get(b"sayso_whisper_open")?, run: *l.get(b"sayso_whisper_run")?,
-                            free: *l.get(b"sayso_whisper_free")?, close: *l.get(b"sayso_whisper_close")? };
+            let lib = Lib { cards: *l.get(b"soyka_whisper_cards")?, open: *l.get(b"soyka_whisper_open")?, run: *l.get(b"soyka_whisper_run")?,
+                            free: *l.get(b"soyka_whisper_free")?, close: *l.get(b"soyka_whisper_close")? };
             std::mem::forget(l);
             Ok(lib)
         }

@@ -1,4 +1,4 @@
-/* Окно sayso: фон, шапка, экраны, боковая колонка. Вид элементов – sayso-ui.css (копия эталона, правится там),
+/* Окно soyka: фон, шапка, экраны, боковая колонка. Вид элементов – soyka-ui.css (копия эталона, правится там),
    стекло и волны рисует glass.js */
 html,body{height:100%}
 body{margin:0;overflow:hidden}
@@ -100,6 +100,7 @@ body{margin:0;overflow:hidden}
 .now .say-row{padding:10px 0 0}
 /* обычная строка */
 .grip{position:absolute;z-index:1;left:4px;top:13px;display:grid;place-items:center;width:20px;height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--text3);opacity:.45;cursor:grab;touch-action:none;transition:opacity var(--t-fast)}
+#queue:not(.sort) .grip{display:none}
 .s-row:hover .grip,.grip:focus-visible{opacity:1}
 .s-row.lift{z-index:5;scale:1.015;background:var(--opaque);box-shadow:var(--shade),inset 0 0 0 1px var(--rim)}
 .s-row{transition:background-color var(--t-fast),box-shadow .2s,scale .2s var(--ease-out)}

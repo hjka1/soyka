@@ -21,7 +21,7 @@ fn folders_come_from_settings() {
     let d = home("f-places");
     let data = places::home();
     assert_eq!((places::models().unwrap(), places::voices(), places::queue()), (data.join("models"), data.join("voices"), data.join("queue.json")));
-    assert_eq!(places::recordings().unwrap().file_name().unwrap(), "Записи sayso");
+    assert_eq!(places::recordings().unwrap().file_name().unwrap(), "Записи Soyka");
     let set = |v: Value| { places::save_settings(json!({"models_dir": v})).unwrap(); places::models().unwrap() };
     assert_eq!(set(json!(d.join("большой диск"))), d.join("большой диск"));
     assert_eq!(set(json!("общие/модели")), data.join("общие/модели")); // без диска – от папки данных
@@ -377,6 +377,14 @@ fn a_dictaphone_recording_keeps_both_sources_apart() {
     let out = d.join("з.m4a");
     audio::mix(&parts, &out, true).unwrap();
     let [mix, mic, sys] = audio::tracks(&out, &never).unwrap().unwrap();
+    let old = d.join("до переименования.m4a"); // помечена прежним именем программы
+    let mut c = std::process::Command::new("ffmpeg");
+    c.args(["-v", "error", "-y", "-i"]).arg(&out).args(["-map", "0", "-c", "copy"]);
+    for (i, n) in ["mix", "mic", "sys"].iter().enumerate() {
+        c.args([format!("-metadata:s:a:{i}"), format!("handler_name=sayso-{n}")]);
+    }
+    assert!(c.arg(&old).status().unwrap().success());
+    assert_eq!(audio::tracks(&old, &never).unwrap(), Some([mix, mic, sys]));
     assert!((audio::duration(&out).unwrap() - 2.0).abs() < 0.1);
     let of = |t: usize| { let x = audio::read(&out, Some(t), &never).unwrap(); (level(&x, 440.0), level(&x, 1000.0)) };
     let (m, s, both) = (of(mic), of(sys), of(mix));

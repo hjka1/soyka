@@ -1,15 +1,15 @@
-//! sayso-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force] – то же, что очередь окна, без окна.
-//! sayso-probe --bring <папка данных прежней sayso> – забрать голоса, имя и настройки (bring.rs).
-//! Папка данных (модели, голоса, журнал) – SAYSO_HOME, иначе %LOCALAPPDATA%\sayso-rust. Копия записи – в своей папке рядом.
+//! soyka-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force] – то же, что очередь окна, без окна.
+//! soyka-probe --bring <папка данных прежней версии> – забрать голоса, имя и настройки (bring.rs).
+//! Папка данных (модели, голоса, журнал) – SOYKA_HOME, иначе %LOCALAPPDATA%\soyka-rust. Копия записи – в своей папке рядом.
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
-use sayso_probe::pipeline::{self, Job, Options, Report, Runner, Stop};
-use sayso_probe::progress::Progress;
-use sayso_probe::{bring, models, places, results};
+use soyka_probe::pipeline::{self, Job, Options, Report, Runner, Stop};
+use soyka_probe::progress::Progress;
+use soyka_probe::{bring, models, places, results};
 
-const USAGE: &str = "sayso-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force]\nsayso-probe --bring <папка данных прежней sayso>";
+const USAGE: &str = "soyka-probe <запись> [--model whisper-medium] [--lang ru] [--speakers] [--clusters N] [--device cpu|vulkan] [--force]\nsoyka-probe --bring <папка данных прежней версии>";
 
 struct Terminal {
     file: Progress,

@@ -102,9 +102,10 @@ const glass = (() => {
   const seed = id => { let s = 0; for (const c of String(id)) s = (s * 31 + c.charCodeAt(0)) % 997; return s; };   // у каждой записи свой рисунок (условный, не по её звуку)
   const leaf = (g, x, mid, a, k = 8.5) => { g.moveTo(x, mid - a); g.quadraticCurveTo(x + k, mid, x, mid + a); g.quadraticCurveTo(x - k, mid, x, mid - a); };
   const half = (g, x, mid, a) => { g.moveTo(x - 4.2, mid); g.quadraticCurveTo(x - 2.4, mid - a * .55, x, mid - a); g.quadraticCurveTo(x + 2.4, mid - a * .55, x + 4.2, mid); };
-  function knob(g, x, mid, h, r = 11) { const D = dark(); g.fillStyle = D ? "rgb(255 255 255/.75)" : "rgb(11 26 55/.6)"; g.fillRect(x - .5, 2, 1, h - 4); g.beginPath(); g.arc(x, mid, r, 0, 7); g.fillStyle = D ? "rgb(20 30 60/.82)" : "rgb(255 255 255/.9)"; g.fill(); g.strokeStyle = D ? "rgb(255 255 255/.65)" : "rgb(11 26 55/.4)"; g.lineWidth = 1; g.stroke(); g.beginPath(); g.arc(x, mid, r * .27, 0, 7); g.fillStyle = D ? "#fff" : "#d2305f"; g.fill(); }
+  const line = (g, x, h, thick = 1) => { g.fillStyle = dark() ? "rgb(255 255 255/.75)" : "rgb(11 26 55/.6)"; g.beginPath(); g.roundRect(x - thick / 2, 2, thick, h - 4, thick / 2); g.fill(); };
+  function knob(g, x, mid, h, r = 11) { const D = dark(); line(g, x, h); g.beginPath(); g.arc(x, mid, r, 0, 7); g.fillStyle = D ? "rgb(20 30 60/.82)" : "rgb(255 255 255/.9)"; g.fill(); g.strokeStyle = D ? "rgb(255 255 255/.65)" : "rgb(11 26 55/.4)"; g.lineWidth = 1; g.stroke(); g.beginPath(); g.arc(x, mid, r * .27, 0, 7); g.fillStyle = D ? "#fff" : "#d2305f"; g.fill(); }
 
-  // большая карточка: распознанное светится, остальное – призрак. Дрожат только листья у бегунка
+  // большая карточка: распознанное светится, остальное – призрак. Дрожат только листья у черты
   const still = document.createElement("canvas"); let stillKey = "", stillFor = null;
   function wave(c, part, id, t) {
     const d = devicePixelRatio, w = c.clientWidth, h = c.clientHeight; if (!w) return;
@@ -115,7 +116,7 @@ const glass = (() => {
     const key = [w, h, d, D, head, id].join(), whole = key !== stillKey || stillFor !== c;
     if (key !== stillKey) { stillKey = key; const [g] = fit(still, w, h), hot = warmth(g), far = i => !close(i); run(g, head, w, ghost, far); run(g, 0, w, hot, i => i * step <= head, {filter: "blur(14px)", globalAlpha: D ? .55 : .3}); run(g, 0, head, hot, far); }
     let g, x = 0, W = w; if (whole) { [g] = fit(c); stillFor = c; } else { g = c.getContext("2d"); x = Math.max(0, Math.floor(head / 2) * 2 - 96); W = Math.min(192, w - x); g.clearRect(x, 0, W, h); }
-    g.drawImage(still, x * d, 0, W * d, h * d, x, 0, W, h); run(g, head, w, ghost, close); run(g, 0, head, warmth(g), close); knob(g, Math.max(11, Math.min(w - 11, head)), mid, h);
+    g.drawImage(still, x * d, 0, W * d, h * d, x, 0, W, h); run(g, head, w, ghost, close); run(g, 0, head, warmth(g), close); line(g, Math.max(1, Math.min(w - 1, head)), h, 2);   // черта, а не кружок: ход распознавания не перетащить
   }
 
   // лента в плеере: пройденное ярче. talk – кто когда говорит [с, по, номер цвета] по порядку; без него – одним цветом

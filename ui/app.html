@@ -2,21 +2,21 @@
 <html lang="ru">
 <head>
 <meta charset="utf-8">
-<title>Sayso</title>
+<title>Soyka</title>
 <script>{   // вид до первого показа: окно не мигает чужой темой; theme, font, calm и glass – из настроек, в адресе от app.py
   const q = new URLSearchParams(location.search), r = document.documentElement, theme = q.get("theme") || "auto";
   r.dataset.look = theme; r.dataset.theme = theme === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
   r.dataset.font = q.get("font") === "segoe" ? "segoe" : "manrope"; r.dataset.calm = q.get("calm") === "1" ? "1" : ""; r.toggleAttribute("data-solid", q.get("glass") === "0"); r.dataset.screen = "t-queue";
 }
 // ?v=… от app.py: после обновления программы окно берёт новые файлы, а не из кэша
-const FILES = {css: ["sayso-ui.css", "app.css"], js: ["motion.js", "sayso-ui.js", "icons.js", "glass.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
+const FILES = {css: ["soyka-ui.css", "app.css"], js: ["motion.js", "soyka-ui.js", "icons.js", "glass.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
 // Manrope – сразу, раньше стилей: иначе окно раскладывается запасным шрифтом, а когда придёт Manrope, надписи становятся шире и вкладки отъезжают
 if (document.documentElement.dataset.font === "manrope") document.write(["cyrillic", "latin"].map(f => `<link rel="preload" href="fonts/manrope-${f}.woff2" as="font" type="font/woff2" crossorigin>`).join(""));
 document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.search}">`).join(""));</script>
 </head>
 <body class="s-app">
 <div class="win" id="win"><canvas class="bg" data-tone="dark" width="480" height="300"></canvas><canvas class="bg" data-tone="light" width="480" height="300"></canvas><div class="grain"></div>
-  <header class="top"><span class="logo">sayso</span>
+  <header class="top"><span class="logo">soyka</span>
     <div class="s-tabs lens" role="tablist" id="tabs"><i class="s-mark"></i><button role="tab" data-tab="t-queue" aria-selected="true"><i data-ic="list-music"></i><span>Записи</span></button><button role="tab" data-tab="t-rec" aria-selected="false"><i data-ic="mic"></i><span>Диктофон</span><span class="rec-t" id="recT"></span></button></div>
     <button class="s-btn lg add lens" id="add" data-pick><i data-ic="plus"></i><span>Добавить файлы</span></button>
   </header>

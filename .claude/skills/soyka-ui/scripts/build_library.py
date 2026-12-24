@@ -1,6 +1,6 @@
-"""Собирает component-library.html из library.src.html, assets/sayso-ui.css, sayso-ui.js и иконок Lucide.
+"""Собирает component-library.html из library.src.html, assets/soyka-ui.css, soyka-ui.js и иконок Lucide.
 Так же собирает макеты экранов: mockups/<имя>.src.html -> mockups/<имя>.html.
-И кладёт эталон в программу: ui/sayso-ui.css, ui/sayso-ui.js, ui/icons.js, ui/fonts/ и лицензии. Там их не править:
+И кладёт эталон в программу: ui/soyka-ui.css, ui/soyka-ui.js, ui/icons.js, ui/fonts/ и лицензии. Там их не править:
 правки – в assets/, потом запустить это (tests/test_ui_assets.py проверяет, что копии не разошлись).
 
 Запуск: python build_library.py. Интернет не нужен. После правки CSS или образца запускать заново.
@@ -36,10 +36,10 @@ def sprite() -> str:
 
 def build(src: Path, out: Path, fonts: str) -> None:
     files = sorted(ICONS.glob("*.svg"))
-    css = read(ROOT / "assets" / "sayso-ui.css").replace('url("fonts/', f'url("{fonts}')
+    css = read(ROOT / "assets" / "soyka-ui.css").replace('url("fonts/', f'url("{fonts}')
     html = read(src)
     html = re.sub(r"\[\[([a-z0-9-]+)(?::([a-z-]+))?\]\]", lambda m: use(m[1], m[2] or ""), html)
-    html = html.replace("/*CSS*/", css).replace("/*JS*/", read(ROOT / "assets" / "sayso-ui.js"))
+    html = html.replace("/*CSS*/", css).replace("/*JS*/", read(ROOT / "assets" / "soyka-ui.js"))
     html = html.replace("<!--SPRITE-->", sprite()).replace(
         "<!--ICONS-->", "".join(f'<span data-tip="{p.stem}">{use(p.stem)}</span>' for p in files))
     out.write_text(html, encoding="utf-8", newline="\n")
@@ -48,13 +48,13 @@ def build(src: Path, out: Path, fonts: str) -> None:
 
 def ui_files() -> dict[str, bytes]:
     """Что из эталона лежит в ui/: путь внутри неё -> содержимое."""
-    assets, note = ROOT / "assets", "/* Копия из .claude/skills/sayso-ui, править там: scripts/build_library.py */\n"
-    icons = f"""// Иконки Lucide (licenses/lucide.txt). Собирает .claude/skills/sayso-ui/scripts/build_library.py, здесь не править.
-// В странице: <i data-ic="mic"></i> или <i data-ic="play solid"></i> заменяется иконкой, в коде – saysoUI.icon("mic").
+    assets, note = ROOT / "assets", "/* Копия из .claude/skills/soyka-ui, править там: scripts/build_library.py */\n"
+    icons = f"""// Иконки Lucide (licenses/lucide.txt). Собирает .claude/skills/soyka-ui/scripts/build_library.py, здесь не править.
+// В странице: <i data-ic="mic"></i> или <i data-ic="play solid"></i> заменяется иконкой, в коде – soykaUI.icon("mic").
 document.body.insertAdjacentHTML("afterbegin", `{sprite()}`);
-document.querySelectorAll("[data-ic]").forEach(e => {{ const [name, cls = ""] = e.dataset.ic.split(" "); e.outerHTML = saysoUI.icon(name, cls); }});
+document.querySelectorAll("[data-ic]").forEach(e => {{ const [name, cls = ""] = e.dataset.ic.split(" "); e.outerHTML = soykaUI.icon(name, cls); }});
 """
-    out = {"sayso-ui.css": note + read(assets / "sayso-ui.css"), "sayso-ui.js": note + read(assets / "sayso-ui.js"), "icons.js": icons,
+    out = {"soyka-ui.css": note + read(assets / "soyka-ui.css"), "soyka-ui.js": note + read(assets / "soyka-ui.js"), "icons.js": icons,
            "licenses/coss-ui.txt": read(assets / "COSS-UI-LICENSE.txt"), "licenses/lucide.txt": read(ICONS / "LICENSE.txt"),
            "licenses/manrope.txt": read(assets / "fonts" / "OFL-manrope.txt")}
     return {**{k: v.encode("utf-8") for k, v in out.items()},

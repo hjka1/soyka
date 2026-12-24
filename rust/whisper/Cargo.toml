@@ -1,16 +1,16 @@
-# Движок Whisper отдельной библиотекой sayso_whisper.dll: ggml здесь собран с динамической средой C++ (/MD), а sherpa-onnx
+# Движок Whisper отдельной библиотекой soyka_whisper.dll: ggml здесь собран с динамической средой C++ (/MD), а sherpa-onnx
 # в самой программе – со статической (/MT), в один файл они не собираются. Собирать – build.bat.
 [workspace]
 members = ["engine", "ggml-sys"]
 
 [package]
-name = "sayso-whisper"
+name = "soyka-whisper"
 version = "0.0.1"
 edition = "2021"
 publish = false
 
 [lib]
-name = "sayso_whisper"
+name = "soyka_whisper"
 crate-type = ["cdylib"]
 
 [dependencies]

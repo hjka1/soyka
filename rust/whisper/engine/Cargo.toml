@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 license = "MIT"
 publish = false
-description = "Whisper on ggml, from Vibe (github.com/thewh1teagle/vibe), with changes for sayso – see src/lib.rs"
+description = "Whisper on ggml, from Vibe (github.com/thewh1teagle/vibe), with changes for soyka – see src/lib.rs"
 
 [dependencies]
 flate2 = "1"

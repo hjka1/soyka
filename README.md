@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-en-light.png">
-    <img src="docs/media/banner-en-dark.png" alt="sayso: who said what" width="100%">
+    <img src="docs/media/banner-en-dark.png" alt="Soyka: who said what" width="100%">
   </picture>
 </p>
 
@@ -18,7 +18,7 @@ Transcription with speaker roles, corrections by a human, voice profiles that le
 </p>
 
 <p align="center">
-  <a href="https://github.com/hjka1/sayso/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hjka1/sayso/ci.yml?style=flat-square&label=CI"></a>
+  <a href="https://github.com/hjka1/soyka/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/hjka1/soyka/ci.yml?style=flat-square&label=CI"></a>
   <img alt="release 0.1.0" src="https://img.shields.io/badge/release-v0.1.0-5cc8ff?style=flat-square">
   <img alt="MIT" src="https://img.shields.io/badge/license-MIT-2fbf9a?style=flat-square">
   <img alt="Python 3.11+" src="https://img.shields.io/badge/python-%E2%89%A5%203.11-121a33?style=flat-square&logo=python&logoColor=white">
@@ -33,14 +33,14 @@ Transcription with speaker roles, corrections by a human, voice profiles that le
 </p>
 
 ```
-git clone https://github.com/hjka1/sayso.git
-cd sayso
+git clone https://github.com/hjka1/soyka.git
+cd soyka
 python -m venv venv
 venv\Scripts\pip install -r requirements.txt
 transcribe.bat "C:\recordings\meeting.mp4" --speakers
 ```
 
-Then open the window (`sayso.bat`), press Open («Открыть») on the recording, fix what the machine got wrong and press Apply («Применить»). From now on those people are recognised by voice.
+Then open the window (`soyka.bat`), press Open («Открыть») on the recording, fix what the machine got wrong and press Apply («Применить»). From now on those people are recognised by voice.
 
 ## The recording never leaves the machine
 
@@ -141,14 +141,14 @@ Windows steps; the Python code has nothing Windows-specific, only the `.bat` lau
    winget install Gyan.FFmpeg
    ```
    Close and reopen the terminal, then `ffmpeg -version` must print a version. Without winget: download a build from gyan.dev, unpack, add its `bin` folder to PATH.
-3. **The tool.** Code → Download ZIP on this page, unpack to a disk with 5 GB free (libraries 2 GB, models up to 2 GB), or `git clone https://github.com/hjka1/sayso.git`. In the terminal, inside that folder:
+3. **The tool.** Code → Download ZIP on this page, unpack to a disk with 5 GB free (libraries 2 GB, models up to 2 GB), or `git clone https://github.com/hjka1/soyka.git`. In the terminal, inside that folder:
    ```
    python -m venv venv
    venv\Scripts\pip install --upgrade pip
    venv\Scripts\pip install -r requirements.txt
    ```
    If the system disk is nearly full, set `set PIP_CACHE_DIR=D:\pip-cache` first.
-4. **Models** download themselves when first needed, with resume and a sha256 check: GigaAM (250 MB) on the first run, the diarization models (47 MB from the sherpa-onnx releases on GitHub) on the first `--speakers`, Whisper the first time `--asr whisper` is chosen. To fetch them in advance, before working offline for instance: `get_models.bat` (with `--asr gigaam-v4-rnnt`, the recognition model too). The models folder can move to another disk: `settings.json` in the program folder, `{"models_dir": "D:/sayso-models"}`.
+4. **Models** download themselves when first needed, with resume and a sha256 check: GigaAM (250 MB) on the first run, the diarization models (47 MB from the sherpa-onnx releases on GitHub) on the first `--speakers`, Whisper the first time `--asr whisper` is chosen. To fetch them in advance, before working offline for instance: `get_models.bat` (with `--asr gigaam-v4-rnnt`, the recognition model too). The models folder can move to another disk: `settings.json` in the program folder, `{"models_dir": "D:/soyka-models"}`.
    Intel integrated graphics (Iris Xe, Arc) run GigaAM twice as fast as the CPU, but experimentally: on Iris Xe with an old driver a test meeting had 3 points more word errors. To enable: download OpenVINO in the window (Settings → Models, 87 MB, unpacked into `models\openvino`) or with `get_models.bat --device intel`, then `--device intel` (the first run downloads the fp16 build of the model, 466 MB).
    An NVIDIA card runs Whisper only (works on an RTX 4070 and an RTX 5050). It needs the cuBLAS library: the window (Settings → Models, 568 MB) or `get_models.bat --device cuda`, then `--asr whisper --device cuda`.
    Any card with Vulkan (Intel, NVIDIA, AMD) runs GigaAM through the model "GigaAM v4 (Vulkan)", `--asr gigaam-v4-rnnt-cpp --device vulkan` (being tested): the same GigaAM v4 RNN-T on [transcribe.cpp](https://github.com/handy-computer/transcribe.cpp), its own 255 MB file, shared with the CPU. On an Iris Xe seven minutes of a meeting take 14 s against 24 s on the CPU, 18–32 s on battery, with the same word errors. With two cards the discrete one is used. The first run on a card is slower.
@@ -163,7 +163,7 @@ Ctrl+C stops recognition: the text so far is kept, and running the same command 
 
 Useful flags: `--names "Anna,Boris,Vera"` (names in order of first appearance, only needed until voice profiles exist), `--clusters 4` (known number of people; `--clusters 1` for a single speaker skips voice segmentation and keeps the name by voice), `--threshold 0.9`, `--threads 8` (by default from the processor layout: the fast cores' threads on hybrid Intel CPUs, one per core on others; all threads are slower), `--force` (redo even when done or stopped halfway), `--voice-sim 0.6`, `--asr gigaam-v4-rnnt` (recognition model: `gigaam-v4-rnnt` by default, `gigaam-v4-ctc`, `gigaam-ml-v2`, `whisper`; a GigaAM model is downloaded into `models\` the first time it is chosen, 250 MB for v4 and 811 MB for Multilingual-v2; the model name is part of the result's name, `meeting.<model>.txt`), `--model small` (Whisper size; without `--asr` it picks Whisper), `--device cpu` (`intel` for GigaAM on Intel integrated graphics, `cuda` for Whisper on NVIDIA; `--list-devices` shows what is there).
 
-**The window**: `sayso.bat`. Drop recordings into the queue from Explorer or add them with the button (the recording is copied into its own folder, see above), drag by the handle to reorder (or the arrow keys on it). Each recording has its own number of people. Model, device, language and speakers are on the right, shared by the queue; what is not downloaded yet has a Download button right there, and «Скачать и начать» downloads and starts by itself. Pause, Stop (the place is kept, the recording continues later) and Stop after the current one; only the buttons that can be pressed are shown. A finished recording has Open («Открыть»); its folder, recognising again and removing are under «…», and Ctrl+Z brings a removed recording back. Open shows the transcript in a tab: a draft is saved by itself while you edit; Apply («Применить», Ctrl+S) puts `.review.json` with the model's result, rebuilds the speakers and updates voices. The default model, the CPU thread count and the models (which are downloaded, Download, Delete) are in the settings; the window offers Whisper small, medium, large-v3-turbo and large-v3; `transcribe.bat` without `--asr` uses that default model too. Rename a recording right in the queue (the pencil). The minutes recognised so far are at the bottom right, by day on a click. Settings (bottom right) open as a window with sections: models, people, speed and voice thresholds, look (light, dark or Windows theme, Manrope or Segoe UI, less motion) and folders. The queue is kept in `queue.json`; closing the window mid-run keeps the place. The recorder takes the microphone and the computer's sound (what plays in the speakers: a call, a video) into one `.m4a`, straight into its own folder inside the recordings folder from the settings; either source can be switched on and off during recording, and after Stop the recording can go straight into the queue. With live text («Текст на ходу») the words appear in the frame under the record button, and the finished transcript replaces them once the recording is recognised. The recording's people are on the right: add them beforehand, rename with a double click, merge by dragging one onto another.
+**The window**: `soyka.bat`. Drop recordings into the queue from Explorer or add them with the button (the recording is copied into its own folder, see above), drag by the handle to reorder (or the arrow keys on it). Each recording has its own number of people. Model, device, language and speakers are on the right, shared by the queue; what is not downloaded yet has a Download button right there, and «Скачать и начать» downloads and starts by itself. Pause, Stop (the place is kept, the recording continues later) and Stop after the current one; only the buttons that can be pressed are shown. A finished recording has Open («Открыть»); its folder, recognising again and removing are under «…», and Ctrl+Z brings a removed recording back. Open shows the transcript in a tab: a draft is saved by itself while you edit; Apply («Применить», Ctrl+S) puts `.review.json` with the model's result, rebuilds the speakers and updates voices. The default model, the CPU thread count and the models (which are downloaded, Download, Delete) are in the settings; the window offers Whisper small, medium, large-v3-turbo and large-v3; `transcribe.bat` without `--asr` uses that default model too. Rename a recording right in the queue (the pencil). The minutes recognised so far are at the bottom right, by day on a click. Settings (bottom right) open as a window with sections: models, people, speed and voice thresholds, look (light, dark or Windows theme, Manrope or Segoe UI, less motion) and folders. The queue is kept in `queue.json`; closing the window mid-run keeps the place. The recorder takes the microphone and the computer's sound (what plays in the speakers: a call, a video) into one `.m4a`, straight into its own folder inside the recordings folder from the settings; either source can be switched on and off during recording, and after Stop the recording can go straight into the queue. With live text («Текст на ходу») the words appear in the frame under the record button, and the finished transcript replaces them once the recording is recognised. The recording's people are on the right: add them beforehand, rename with a double click, merge by dragging one onto another.
 
 To rename a recording with all its results: `venv\Scripts\python.exe rename.py "C:\rec\meeting.m4a" "Planning 05.12"`. It renames every model's files and the recording's name inside them (a stopped run still resumes). If a file is open in another program nothing changes. The window does not rename a recording whose corrections are open.
 
@@ -196,7 +196,7 @@ Code: MIT (`LICENSE`). Libraries and models belong to their authors: faster-whis
 
 ## Based on voice-roles
 
-Sayso is based on [voice-roles](https://github.com/criocore/voice-roles) by criocore (MIT License). The original commits are kept in the history under their author's name.
+Soyka is based on [voice-roles](https://github.com/criocore/voice-roles) by criocore (MIT License). The original commits are kept in the history under their author's name.
 
 It is not a surveillance tool and not a judgement of anyone's speech; use it on recordings you are allowed to process, and tell the people in them. If something here is wrong or hurts someone's rights, open an issue and it will be fixed.
 

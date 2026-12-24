@@ -1,13 +1,13 @@
 ---
-name: sayso-ui
-description: "This skill should be used when the user explicitly says 'sayso-ui', 'sayso-ui style', 'sayso ui design', '/sayso-ui', 'стиль sayso', 'эталон sayso', or directly asks to use/apply the sayso-ui design system to the sayso window. NEVER trigger automatically for generic UI or design tasks."
+name: soyka-ui
+description: "This skill should be used when the user explicitly says 'soyka-ui', 'soyka-ui style', 'soyka ui design', '/soyka-ui', 'стиль soyka', 'эталон soyka', or directly asks to use/apply the soyka-ui design system to the soyka window. NEVER trigger automatically for generic UI or design tasks."
 version: 2.0.0
 allowed-tools: [Read, Write, Edit, Glob, Grep]
 ---
 
-# sayso-ui
+# soyka-ui
 
-Язык интерфейса программы sayso: очередь записей, диктофон, правка расшифровки, настройки. Все экраны собираются из этих элементов.
+Язык интерфейса программы soyka: очередь записей, диктофон, правка расшифровки, настройки. Все экраны собираются из этих элементов.
 
 **Вид – «Ночная студия».** Стеклянные панели над небом, тёмным или светлым. **Шрифт** – Manrope, лежит в `assets/fonts` (кириллица и латиница); второй на выбор – системный Segoe UI. Ничего не загружать из интернета: программа работает без сети.
 
@@ -53,7 +53,7 @@ allowed-tools: [Read, Write, Edit, Glob, Grep]
 - Нет движению текста, который читают. Исключения: новые слова на ходу и подложка звучащего слова.
 - Нет анимации, которая не даёт нажать: любую можно перебить на полпути.
 - Нет вечным CSS-анимациям и стеклу, которое размывается заново в каждом кадре: см. `references/platform-mapping.md`, «Движение и нагрузка».
-- Нет движению без `saysoUI` и без проверки с выключенными эффектами Windows.
+- Нет движению без `soykaUI` и без проверки с выключенными эффектами Windows.
 - Нет обрезанным причинам ошибок и ошибкам, которые гаснут сами.
 - Нет удалению без «Вернуть» или без вопроса. «Вернуть», если можно отменить; вопрос, если нельзя.
 - Нет острым углам: наименьшее скругление 8 px, кнопки и плашки – с круглыми краями.
@@ -62,7 +62,7 @@ allowed-tools: [Read, Write, Edit, Glob, Grep]
 ## 4. Порядок работы
 
 1. Прочитать `design-model.yaml`: значения только оттуда.
-2. Взять элементы из `assets/sayso-ui.css` и `assets/sayso-ui.js`, см. `references/components.md`.
+2. Взять элементы из `assets/soyka-ui.css` и `assets/soyka-ui.js`, см. `references/components.md`.
 3. Нужного элемента нет: сначала добавить его в модель, CSS и образец, потом на экран.
 4. Проверить обе темы, выключенное стекло, окна 1320×820 и 1040×620, длинное имя, пустой список, 100 записей.
 5. Пройти экран клавишей Tab. Проверить с выключенными эффектами Windows.
@@ -74,7 +74,7 @@ allowed-tools: [Read, Write, Edit, Glob, Grep]
 |---|---|
 | `design-model.yaml` | все значения, источники и отличия от них |
 | `component-library.html` | живой образец в двух темах, собирается скриптом |
-| `assets/sayso-ui.css`, `sayso-ui.js` | готовые стили и поведение; пружины и перелёт карточки – Motion (`ui/motion.js`, `window.Motion`) |
+| `assets/soyka-ui.css`, `soyka-ui.js` | готовые стили и поведение; пружины и перелёт карточки – Motion (`ui/motion.js`, `window.Motion`) |
 | `ui/glass.js` (в программе) | фон, преломление краёв, все волны |
 | `assets/icons`, `assets/fonts` | Lucide и Manrope с лицензиями |
 | `references/tokens.md` | переменные и их назначение |

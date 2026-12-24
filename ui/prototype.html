@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sayso – прототип окна</title>
+<title>Soyka – прототип окна</title>
 <style>
 :root{--bg:#14161a;--panel:#1d2026;--panel2:#23272f;--line:#2c3038;--fg:#e6e6e6;--mute:#8b93a1;--acc:#5cc8ff;
   --ok:#8be28b;--warn:#ffb454;--bad:#ff6b6b;--field:#0f1115}
@@ -279,7 +279,7 @@ details summary{cursor:pointer;color:var(--mute);margin:4px 0 8px}
 <script>
 "use strict";
 // ---------------------------------------------------------------- данные (в окне их даст Python)
-let VOICES = loadKey("sayso-proto-voices") || [{name: "Анна", n: 5}, {name: "Борис", n: 3}, {name: "Вера", n: 8}, {name: "Глеб", n: 1}, {name: "Дмитрий", n: 2}];
+let VOICES = loadKey("soyka-proto-voices") || [{name: "Анна", n: 5}, {name: "Борис", n: 3}, {name: "Вера", n: 8}, {name: "Глеб", n: 1}, {name: "Дмитрий", n: 2}];
 const SPEED = {rnnt: 1, ctc: 1.1, ml2: 2.05, whisper: 9.3};   // время текста относительно RNN-T
 const TEXT_RTF = 0.095, ROLES_RTF = 0.19;                    // секунды работы на секунду записи (RNN-T, 8 потоков)
 const MODEL_NOTE = {
@@ -309,9 +309,9 @@ let running = null;        // id записи в работе
 let paused = false, stopAfter = false, timer = null;
 
 function uid() { return Math.random().toString(36).slice(2, 9); }
-function save() { localStorage.setItem("sayso-proto-queue", JSON.stringify(queue)); localStorage.setItem("sayso-proto-voices", JSON.stringify(VOICES)); }
+function save() { localStorage.setItem("soyka-proto-queue", JSON.stringify(queue)); localStorage.setItem("soyka-proto-voices", JSON.stringify(VOICES)); }
 function loadKey(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
-function load() { return loadKey("sayso-proto-queue"); }
+function load() { return loadKey("soyka-proto-queue"); }
 const $ = id => document.getElementById(id);
 const hms = s => { s = Math.max(0, Math.round(s)); return [s / 3600 | 0, (s % 3600) / 60 | 0, s % 60].map(v => String(v).padStart(2, "0")).join(":"); };
 const ms = s => { s = Math.max(0, Math.round(s)); return s >= 3600 ? hms(s) : `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; };
@@ -670,7 +670,7 @@ $("lang").value = "ru";
 // Оба источника пишутся всё время, кнопка только приглушает свой: так их можно включать и выключать
 // прямо во время записи, как в OBS, и файл не рвётся.
 let recT = null, rec0 = 0;
-let recDir = localStorage.getItem("sayso-proto-recdir") || "C:\\Users\\…\\Documents\\Записи sayso";
+let recDir = localStorage.getItem("soyka-proto-recdir") || "C:\\Users\\…\\Documents\\Записи Soyka";
 const srcOn = {mic: true, sys: true};
 function syncSrc() {
   document.querySelectorAll("[data-src]").forEach(b => b.classList.toggle("on", srcOn[b.dataset.src]));
@@ -706,7 +706,7 @@ $("recBtn").onclick = () => {
 function renderRecDir() { $("rdir").textContent = recDir; $("rdir").title = recDir; }
 $("chRec").onclick = () => {
   const v = prompt("Окно выбора папки (в прототипе – ввод пути):", recDir);
-  if (v && v.trim()) { recDir = v.trim().replace(/[\\/]+$/, ""); localStorage.setItem("sayso-proto-recdir", recDir); renderRecDir(); toast("Новые записи будут сохраняться сюда"); }
+  if (v && v.trim()) { recDir = v.trim().replace(/[\\/]+$/, ""); localStorage.setItem("soyka-proto-recdir", recDir); renderRecDir(); toast("Новые записи будут сохраняться сюда"); }
 };
 $("openRec").onclick = () => toast("Открылась бы папка записей в Проводнике");
 renderRecDir();
@@ -727,7 +727,7 @@ function renderVoices() {
 $("chDir").onclick = () => toast("Окно выбора папки; модели можно перенести туда или скачать заново");
 $("openDir").onclick = () => toast("Открылась бы папка моделей в Проводнике");
 $("clrCache").onclick = () => toast("Кэш удалился бы после подтверждения, освободится 2,3 ГБ");
-document.querySelectorAll(".dl").forEach(b => b.onclick = () => { b.disabled = true; b.textContent = "Скачивается… 12%"; toast("Перед скачиванием: 811 МБ в C:\\Agents\\sayso\\models – скачать?"); });
+document.querySelectorAll(".dl").forEach(b => b.onclick = () => { b.disabled = true; b.textContent = "Скачивается… 12%"; toast("Перед скачиванием: 811 МБ в C:\\Agents\\soyka\\models – скачать?"); });
 
 syncNotes();
 </script>

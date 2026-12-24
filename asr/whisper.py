@@ -11,7 +11,7 @@ import re
 from pathlib import Path
 
 import status
-from errors import SaysoError
+from errors import SoykaError
 from .base import THREADS, Backend, Segment, Word, default_models
 from .devices import full_speed, thread_ids
 
@@ -63,7 +63,7 @@ class WhisperBackend(Backend):
 
         size = size or SIZE
         if size not in _MODELS:
-            raise SaysoError(f"Нет такого размера Whisper: {size}. Есть: {', '.join(_MODELS)}")
+            raise SoykaError(f"Нет такого размера Whisper: {size}. Есть: {', '.join(_MODELS)}")
         return _MODELS[size]
 
     @classmethod
@@ -101,7 +101,7 @@ class WhisperBackend(Backend):
         if models_dir and self.model in _MODELS and not self.downloaded(models_dir, self.model):
             self.fetch_files(models_dir, self.model)  # сам faster-whisper качает молча, без процентов
         if device == "cuda" and _broken:
-            raise SaysoError(_broken[0])
+            raise SoykaError(_broken[0])
         status.say(f"Загрузка модели {self.model} в память...")
         compute = "int8"
         if device == "cuda":
@@ -134,7 +134,7 @@ class WhisperBackend(Backend):
                 _broken = text, self.whisper
             else:
                 text += "Выберите устройство «Процессор» или модель поменьше"
-            raise SaysoError(text) from e
+            raise SoykaError(text) from e
 
     def start(self, lang: str | None = None) -> None:
         self.language = None if lang == "auto" else lang  # без языка он определяется один раз, по первому куску

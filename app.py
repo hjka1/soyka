@@ -1,13 +1,13 @@
-r"""Окно Sayso (pywebview): очередь записей, общие настройки, люди, настройки программы.
+r"""Окно Soyka (pywebview): очередь записей, общие настройки, люди, настройки программы.
 
-    sayso.bat                                  (или venv\Scripts\pythonw.exe app.py)
+    soyka.bat                                  (или venv\Scripts\pythonw.exe app.py)
 
 Окно – страница ui/app.html и этот мост к ней. Вся работа – в jobqueue.py (очередь и поток
 распознавания), dictaphone.py (диктофон и текст на ходу), modelstore.py (модели: какие есть, скачать,
 удалить), rename.py, places.py, people.py, transcript.py: здесь только вызовы из страницы и события в неё.
 
 - Страница зовёт методы Api (window.pywebview.api.*); каждый вызов идёт в своём потоке pywebview.
-- События очереди (начало, этап, доля, конец, ошибка) уходят в страницу через sayso.event(...).
+- События очереди (начало, этап, доля, конец, ошибка) уходят в страницу через soyka.event(...).
 - Файлы, перетащенные из Проводника, приходят сюда событием drop со своими полными путями.
 - Вывод моделей в консоль (загрузка, скачивание с процентами) показывается строкой внизу окна.
 - Закрытие окна во время распознавания: «Стоп» с сохранением места, запись потом продолжится.
@@ -47,14 +47,14 @@ import status
 import totals
 import transcript
 from dictaphone import HOLD, Dictaphone
-from errors import SaysoError
+from errors import SoykaError
 from modelstore import ModelStore
 from jobqueue import OPTION_KEYS, Queue, Worker
 from results import AUTO, DRAFT, REVIEW, SPEAKERS, TEXT
 
 RESULT_LINE = re.compile(r"\[(\d+):(\d\d):(\d\d)\] (.*)")  # строка готового текста: [00:01:23] Имя: текст
 
-APPLY = "sayso-apply"  # потоки «Применить»: закрытие окна не должно оборвать запись голосов на середине (_exit)
+APPLY = "soyka-apply"  # потоки «Применить»: закрытие окна не должно оборвать запись голосов на середине (_exit)
 CLOSE_WAIT = 20  # секунд ждать при закрытии, пока остановленная запись сохранит место
 VOICES_BUSY = "Имя меняется, когда очередь стоит и правки применены"
 SHOW_NAMES = 3  # сколько имён файлов перечислять в сообщении, дальше «и ещё N»
@@ -107,7 +107,7 @@ class Api:
         if w is None:
             return
         try:
-            w.evaluate_js(f"window.sayso && sayso.event({json.dumps(event, ensure_ascii=False)})")
+            w.evaluate_js(f"window.soyka && soyka.event({json.dumps(event, ensure_ascii=False)})")
         except Exception:  # noqa: BLE001 – окно закрывается или страница ещё не готова
             pass
 
@@ -163,7 +163,7 @@ class Api:
         """Очередь для окна, ключ её модели и чего не хватает для запуска (окно скажет, что скачать)."""
         try:
             key = catalog.key_of(self._queue.opts)
-        except SaysoError:  # неизвестная модель в настройках: окно покажет первую, ошибку скажет очередь
+        except SoykaError:  # неизвестная модель в настройках: окно покажет первую, ошибку скажет очередь
             key = ""
         snap = self._worker.snapshot()
         return {**snap, "model_key": key, "missing": self._models.missing(snap["needs_speakers"]),
@@ -177,14 +177,14 @@ class Api:
     def _me(self) -> str:
         try:
             return places.me() or ""
-        except SaysoError:
+        except SoykaError:
             return ""
 
     def me(self) -> dict:
         """Имя пользователя; asked=False – ещё не спрашивали (окно спросит «Как вас зовут?»)."""
         try:
             s = places.settings()
-        except SaysoError:  # испорченные настройки скажет окно; с вопросом не приставать
+        except SoykaError:  # испорченные настройки скажет окно; с вопросом не приставать
             return {"name": "", "asked": True}
         return {"name": s.get("me") or "", "asked": "me" in s}
 
@@ -239,7 +239,7 @@ class Api:
             dirs = sorted({Path(i.path).parent for i in self._queue.items})  # папки записей
         try:
             home = places.recordings()
-        except SaysoError:
+        except SoykaError:
             home = None
         return transcript.with_person(name, dirs, home)
 
@@ -308,7 +308,7 @@ class Api:
         try:
             return {"models_dir": str(places.models()), "recordings_dir": str(places.recordings()),
                     "default_model": self._default_key(), **places.look()}
-        except SaysoError as e:
+        except SoykaError as e:
             return {"error": str(e)}
 
     def set_look(self, changes: dict) -> dict:
@@ -344,7 +344,7 @@ class Api:
         keys = [m.key for m in catalog.window_models()]
         try:
             key = places.default_model()
-        except SaysoError:
+        except SoykaError:
             key = ""
         return key if key in keys else results.tag(asr.DEFAULT)
 
@@ -568,7 +568,7 @@ class Api:
         try:
             d = places.models() if which == "models" else places.recordings()
             d.mkdir(parents=True, exist_ok=True)
-        except (SaysoError, OSError) as e:
+        except (SoykaError, OSError) as e:
             return str(e)
         return _open(d)
 
@@ -580,7 +580,7 @@ class Api:
             return busy
         try:
             cur = places.models() if which == "models" else places.recordings()
-        except SaysoError:  # испорченный settings.json: выбор папки его и починит
+        except SoykaError:  # испорченный settings.json: выбор папки его и починит
             cur = Path.home()
         got = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=str(cur if cur.exists() else Path.home()))
         if not got:
@@ -829,7 +829,7 @@ def _open(p: Path) -> str:
         return f"Не открылось: {e}"
 
 
-DARK, LIGHT = "#060b18", "#dfe8f6"  # --background в ui/sayso-ui.css
+DARK, LIGHT = "#060b18", "#dfe8f6"  # --background в ui/soyka-ui.css
 
 
 def _background(theme: str) -> str:
@@ -856,11 +856,11 @@ def main() -> int:
     ver = max(int(f.stat().st_mtime) for f in [*ui.glob("*.css"), *ui.glob("*.js"), ui / "app.html"])  # иначе WebView2 – прежние из кэша
     look = places.look()  # вид – в адресе: страница ставит его до первого показа, мост к Python ещё не готов
     query = f"v={ver}&theme={look['theme']}&font={look['font']}&calm={int(look['calm'])}&glass={int(look['glass'])}"
-    window = webview.create_window("Sayso", url=f"{ui / 'app.html'}?{query}", js_api=api,
+    window = webview.create_window("Soyka", url=f"{ui / 'app.html'}?{query}", js_api=api,
                                    width=1320, height=820, min_size=(1040, 620), background_color=_background(look["theme"]))
     api._bind(window)
     try:
-        icon = places.resource("rust/window/icons/icon.ico")  # в sayso.exe он вшит в саму программу (sayso.spec)
+        icon = places.resource("rust/window/icons/icon.ico")  # в soyka.exe он вшит в саму программу (soyka.spec)
         webview.start(private_mode=False, icon=str(icon) if icon.exists() else None)
     finally:
         api._player.close()  # перекодированный звук – из временной папки

@@ -1,10 +1,10 @@
-# sayso на Rust: распознавание, спикеры, очередь (эта папка), окно (window/) и движок Whisper (whisper/, собирается отдельно). Как собрать и что проверено – README.md.
+# soyka на Rust: распознавание, спикеры, очередь (эта папка), окно (window/) и движок Whisper (whisper/, собирается отдельно). Как собрать и что проверено – README.md.
 [workspace]
 members = ["window"]
 exclude = ["whisper"]
 
 [package]
-name = "sayso-probe"
+name = "soyka-probe"
 version = "0.0.1"
 edition = "2021"
 publish = false

@@ -1,4 +1,4 @@
-//! Где лежат данные программы и её настройки (places.py). Папка данных: SAYSO_HOME, иначе %LOCALAPPDATA%\sayso-rust –
+//! Где лежат данные программы и её настройки (places.py). Папка данных: SOYKA_HOME, иначе %LOCALAPPDATA%\soyka-rust –
 //! своя, чтобы проба не трогала очередь и настройки нынешней программы.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -35,10 +35,10 @@ pub fn spawn<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> std
 
 #[cfg(not(test))]
 pub fn home() -> PathBuf {
-    if let Some(p) = std::env::var_os("SAYSO_HOME") {
+    if let Some(p) = std::env::var_os("SOYKA_HOME") {
         return p.into();
     }
-    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into())).join("sayso-rust")
+    PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap_or_else(|| ".".into())).join("soyka-rust")
 }
 
 fn user() -> PathBuf {
@@ -83,7 +83,7 @@ pub fn claim() -> std::io::Result<Option<Claim>> {
     let mut o = std::fs::OpenOptions::new();
     #[cfg(windows)]
     std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 1); // другим – только читать, чьё окно
-    match o.create(true).write(true).truncate(true).open(home().join("sayso.lock")) {
+    match o.create(true).write(true).truncate(true).open(home().join("soyka.lock")) {
         Err(e) if crate::results::is_busy(&e) => Ok(None),
         r => Ok(Some(Claim(r?))),
     }
@@ -98,7 +98,7 @@ impl Claim {
 
 /// (процесс, окно) программы, которая держит папку данных.
 pub fn claimed_by() -> Option<(u32, isize)> {
-    let text = std::fs::read_to_string(home().join("sayso.lock")).ok()?;
+    let text = std::fs::read_to_string(home().join("soyka.lock")).ok()?;
     let (pid, id) = text.split_once(' ')?;
     Some((pid.parse().ok()?, id.parse().ok()?))
 }
@@ -216,7 +216,7 @@ pub fn models() -> Result<PathBuf> {
 }
 
 pub fn recordings() -> Result<PathBuf> {
-    folder("recordings_dir", user().join("Documents").join("Записи sayso"))
+    folder("recordings_dir", user().join("Documents").join("Записи Soyka"))
 }
 
 pub fn default_model() -> Result<String> {

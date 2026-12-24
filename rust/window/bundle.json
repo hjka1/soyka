@@ -1,6 +1,6 @@
 {
-  "productName": "Sayso",
-  "mainBinaryName": "sayso",
+  "productName": "Soyka",
+  "mainBinaryName": "soyka",
   "bundle": {
     "active": true,
     "targets": ["nsis"],
@@ -9,7 +9,9 @@
     "shortDescription": "Расшифровка записей: кто что сказал",
     "icon": ["icons/icon.ico"],
     "resources": {
-      "../target/release/*.dll": "",
+      "../target/release/ggml*.dll": "",
+      "../target/release/transcribe.dll": "transcribe.dll",
+      "../target/release/soyka_whisper.dll": "soyka_whisper.dll",
       "../target/runtime/*.dll": "",
       "../target/ffmpeg/*": "ffmpeg/",
       "../target/Лицензии.txt": "Лицензии.txt"

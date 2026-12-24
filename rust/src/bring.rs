@@ -1,4 +1,4 @@
-//! Перенос данных прежней sayso (на Python): голоса, имя, папки, вид окна, счётчик распознанного. Только копирует и только
+//! Перенос данных прежней версии (на Python): голоса, имя, папки, вид окна, счётчик распознанного. Только копирует и только
 //! недостающее: прежняя папка не меняется, своё не затирается, повторный перенос ничего не удваивает.
 use std::path::{Path, PathBuf};
 
@@ -18,10 +18,10 @@ fn settings(home: &Path) -> Result<Map<String, Value>> {
     read().with_context(|| format!("{} не читается", p.display()))
 }
 
-/// Из папки данных прежней sayso (src) – в нынешнюю (home). -> что перенесено, строками.
+/// Из папки данных прежней версии (src) – в нынешнюю (home). -> что перенесено, строками.
 pub fn bring(src: &Path, home: &Path) -> Result<Vec<String>> {
     if !src.join(SETTINGS).exists() && !src.join("voices").is_dir() {
-        bail!("в {} нет данных sayso: ни settings.json, ни папки voices", src.display());
+        bail!("в {} нет данных soyka: ни settings.json, ни папки voices", src.display());
     }
     let (old, mut new) = (settings(src)?, settings(home)?); // испорченные настройки – до того, как что-то изменилось
     let mut out = vec![];

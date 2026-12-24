@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Iterable
 
 import asr
-from errors import SaysoError
+from errors import SoykaError
 
 
 @dataclass(frozen=True)
@@ -98,7 +98,7 @@ def fit_options(key: str, opts, usable: Iterable[str] | None = None) -> dict:
     devices = [d for d in cls.devices if usable is None or d in usable]
     try:
         was_free = asr.backend_class(opts.asr).language_free
-    except SaysoError:
+    except SoykaError:
         was_free = False
     cur = "auto" if was_free else opts.lang
     lang = "auto" if cls.language_free else cur if cls.languages is None or cur in cls.languages else cls.languages[0]

@@ -2,7 +2,7 @@
 <html lang="ru" data-theme="light">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>sayso – макет окна</title>
+<title>soyka – макет окна</title>
 <style>
 /*CSS*/
 html,body{height:100%}
@@ -130,7 +130,7 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 .say time{color:var(--text3);font-size:var(--body-sm);line-height:24px;font-variant-numeric:tabular-nums}
 .say .s-who{cursor:default;align-self:start}
 
-/* ---------- окно настроек: устройство по шаблону Astryx settings-dialog (Meta, MIT), вид sayso-ui */
+/* ---------- окно настроек: устройство по шаблону Astryx settings-dialog (Meta, MIT), вид soyka-ui */
 dialog.set{width:min(1040px,100vw - 64px);max-width:none;height:min(720px,100vh - 48px);max-height:none;padding:0;overflow:hidden;transform:scale(.8)}
 dialog.set[open]{display:grid;grid-template-columns:240px minmax(0,1fr);transform:none;transition-duration:var(--t-fast),var(--t-move),var(--t-fast);transition-timing-function:var(--ease-out),var(--spring),var(--ease-out)}
 @starting-style{dialog.set[open]{transform:scale(.8)}}
@@ -378,7 +378,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 </div>
 
 <div class="win">
-  <header class="top"><span class="logo">sayso</span>
+  <header class="top"><span class="logo">soyka</span>
     <div class="s-tabs" role="tablist" id="tabs"><i class="s-mark"></i><button role="tab" aria-selected="true">[[list-music]]Записи</button><button role="tab" aria-selected="false">[[mic]]<i class="rec-dot"></i>Диктофон<span class="rec-t" id="recT"></span></button></div>
   </header>
 
@@ -514,8 +514,8 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 
     <section class="part" data-part="dirs" role="tabpanel" hidden><header><h2>Папки</h2><p>Где хранятся записи и модели.</p></header><div class="part-in s-scroll">
       <div class="card"><ul>
-        <li><div class="it">[[mic]]<div><b>Записи диктофона</b><div class="s-help path" data-tip="C:\Users\Анна\Documents\Записи sayso">C:\Users\Анна\Documents\Записи sayso</div></div><div class="ctl"><button class="s-btn sm">Изменить…</button><button class="s-btn ghost icon sm" data-tip="Открыть папку" aria-label="Открыть папку записей">[[folder-open]]</button></div></div></li>
-        <li><div class="it">[[hard-drive]]<div><b>Модели</b><div class="s-help path" data-tip="D:\Программы\sayso\models">D:\Программы\sayso\models</div></div><div class="ctl"><button class="s-btn sm">Изменить…</button><button class="s-btn ghost icon sm" data-tip="Открыть папку" aria-label="Открыть папку моделей">[[folder-open]]</button></div></div></li>
+        <li><div class="it">[[mic]]<div><b>Записи диктофона</b><div class="s-help path" data-tip="C:\Users\Анна\Documents\Записи Soyka">C:\Users\Анна\Documents\Записи Soyka</div></div><div class="ctl"><button class="s-btn sm">Изменить…</button><button class="s-btn ghost icon sm" data-tip="Открыть папку" aria-label="Открыть папку записей">[[folder-open]]</button></div></div></li>
+        <li><div class="it">[[hard-drive]]<div><b>Модели</b><div class="s-help path" data-tip="D:\Программы\soyka\models">D:\Программы\soyka\models</div></div><div class="ctl"><button class="s-btn sm">Изменить…</button><button class="s-btn ghost icon sm" data-tip="Открыть папку" aria-label="Открыть папку моделей">[[folder-open]]</button></div></div></li>
       </ul></div>
     </div></section>
 
@@ -542,7 +542,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 <script>
 /*JS*/
 // ---- макет: данные вымышленные, файлы и модели не трогаются
-const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], I = saysoUI.icon, root = document.documentElement;
+const $ = s => document.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)], I = soykaUI.icon, root = document.documentElement;
 const esc = s => String(s).replace(/[&<>"]/g, c => `&#${c.charCodeAt(0)};`);
 const people = [{ name: "Анна Котова", n: 14, me: true }, { name: "Игорь Лесин", n: 9 }, { name: "Марина Ольшанская", n: 6 }, { name: "Павел Дроздов", n: 3 }];
 
@@ -571,7 +571,7 @@ function needs(still) {   // строки «Скачать» под полями
     const name = WANT[e.dataset.need](), kind = !name || have(name) ? "" : jobs[0] === name ? "load" : jobs.includes(name) ? "wait" : "get", key = kind && kind + "|" + name;
     if ((e.dataset.k || "") === key) return; const was = e.dataset.k || "", ready = was.startsWith("load|") && name && was === "load|" + name && have(name); e.dataset.k = key;
     const held = e.contains(document.activeElement);
-    if (ready) { e.innerHTML = `<span class="s-state"></span>`; saysoUI.done(e.firstChild, "Скачано"); clearTimeout(e._t); e._t = setTimeout(() => { if (!e.dataset.k) fold(e, false); }, 1500); return; }
+    if (ready) { e.innerHTML = `<span class="s-state"></span>`; soykaUI.done(e.firstChild, "Скачано"); clearTimeout(e._t); e._t = setTimeout(() => { if (!e.dataset.k) fold(e, false); }, 1500); return; }
     clearTimeout(e._t);
     if (!kind) return fold(e, false, still);
     e.innerHTML = kind === "get" ? `<button class="s-btn sm" data-get="${esc(name)}">${I("download")}Скачать${{ dev: " " + TOOL, roles: " модели голоса", rec: " модели голоса", live: " " + LIVE }[e.dataset.need] || ""}<span class="mb">${size(model(name)[2])}</span></button>` : loadHtml(name);
@@ -584,9 +584,9 @@ function fold(e, on, still) {   // высота вместе с отступом
   const h = e.hidden ? 0 : e.offsetHeight; e.getAnimations().forEach(a => a.cancel()); if (!on && e.hidden) return; e.hidden = false;
   const full = e.offsetHeight, end = () => { e.style.overflow = ""; if (!on) { e.hidden = true; e.innerHTML = ""; } };
   if (still || !e.offsetParent) return end();
-  e.style.overflow = "clip"; saysoUI.move(e, { height: [h + "px", (on ? full : 0) + "px"], paddingTop: [h ? "8px" : "0px", on ? "8px" : "0px"], opacity: [h ? 1 : 0, on ? 1 : 0] }, { duration: on ? 350 : 200, easing: saysoUI.ease(on ? "spring" : "ease-out") }).finished.then(end, () => {});
+  e.style.overflow = "clip"; soykaUI.move(e, { height: [h + "px", (on ? full : 0) + "px"], paddingTop: [h ? "8px" : "0px", on ? "8px" : "0px"], opacity: [h ? 1 : 0, on ? 1 : 0] }, { duration: on ? 350 : 200, easing: soykaUI.ease(on ? "spring" : "ease-out") }).finished.then(end, () => {});
 }
-function pct() { $$("[data-pct]").forEach(s => { s.closest(".load").querySelector(".s-bar i").style.transform = `scaleX(${part100 / 100})`; saysoUI.roll(s, part100 + " %"); }); }
+function pct() { $$("[data-pct]").forEach(s => { s.closest(".load").querySelector(".s-bar i").style.transform = `scaleX(${part100 / 100})`; soykaUI.roll(s, part100 + " %"); }); }
 function getModel(name) { if (have(name) || jobs.includes(name)) return; jobs.push(name); if (jobs.length === 1) pull(); showJobs(); }
 function pull() {
   part100 = 0; clearInterval(loadT); if (!jobs.length) return;
@@ -598,7 +598,7 @@ function pull() {
 function nope(name) { const first = jobs[0] === name; jobs.splice(jobs.indexOf(name), 1); if (auto && lacks().includes(name)) auto = false; if (first) pull(); showJobs(); }
 const showJobs = ready => { drawModels(ready); needs(); drawFoot(); };
 // список моделей: у нескачанных – размер
-const pickModel = b => saysoUI.pop(b, models.slice(0, 2).flatMap(([, , all], g) => [...(g ? ["-"] : []), ...all.map(([text, , mb, ok]) => ({ text, ...(ok ? {} : { note: size(mb), noteIcon: "download" }) }))]), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; if (b.id === "qModel") { needs(); drawQueue(); } } });
+const pickModel = b => soykaUI.pop(b, models.slice(0, 2).flatMap(([, , all], g) => [...(g ? ["-"] : []), ...all.map(([text, , mb, ok]) => ({ text, ...(ok ? {} : { note: size(mb), noteIcon: "download" }) }))]), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; if (b.id === "qModel") { needs(); drawQueue(); } } });
 document.addEventListener("click", e => {
   let b; if ((b = e.target.closest("[data-get]"))) getModel(b.dataset.get);
   else if ((b = e.target.closest("[data-nope]"))) nope(b.dataset.nope);
@@ -710,18 +710,18 @@ function addFiles(list, x, y) {
     const rows = recs.slice(at).map((r, k) => $(`[data-rec="${at + k}"]`)), box = $("#list"); box.scrollTo({ top: box.scrollHeight }); fitRows();
     rows.forEach((el, k) => {
       const to = el.getBoundingClientRect(); if (x !== undefined) fly(x, y, to, k);
-      saysoUI.move(el, { opacity: [0, 1], transform: ["translateY(-10px)", "none"] }, { duration: 350, delay: x === undefined ? k * 50 : 260 + k * 60, easing: saysoUI.ease("spring") });
+      soykaUI.move(el, { opacity: [0, 1], transform: ["translateY(-10px)", "none"] }, { duration: 350, delay: x === undefined ? k * 50 : 260 + k * 60, easing: soykaUI.ease("spring") });
       el.animate({ backgroundColor: ["var(--accent-subtle)", "var(--accent-subtle)", "transparent"] }, { duration: 1600, delay: 260 + k * 60 });
     });
   }
-  if (twice.length) saysoUI.toast(twice.length === 1 ? `«${twice[0].name}» уже в очереди` : `${twice.length} ${plural(twice.length, "запись", "записи", "записей")} уже в очереди`);
-  if (odd.length) saysoUI.toast(odd.length === 1 ? `«${odd[0].name}» – не запись` : `Не записи: ${odd.map(f => f.name).join(", ")}`, { error: true });
+  if (twice.length) soykaUI.toast(twice.length === 1 ? `«${twice[0].name}» уже в очереди` : `${twice.length} ${plural(twice.length, "запись", "записи", "записей")} уже в очереди`);
+  if (odd.length) soykaUI.toast(odd.length === 1 ? `«${odd[0].name}» – не запись` : `Не записи: ${odd.map(f => f.name).join(", ")}`, { error: true });
 }
 // лист летит от указателя на своё место в очереди
 function fly(x, y, to, k) {
   if (root.dataset.motion === "less") return;
   const e = document.createElement("div"); e.className = "fly sheet-f"; e.innerHTML = I("file-audio"); document.body.append(e);
-  saysoUI.move(e, { transform: [`translate(${x - 26}px,${y - 32}px)`, `translate(${to.left + 46}px,${Math.min(to.top, innerHeight - 80) - 2}px) scale(.3)`], opacity: [1, 1, 0] }, { duration: 420, delay: k * 60, easing: saysoUI.ease("ease-out") }).finished.finally(() => e.remove());
+  soykaUI.move(e, { transform: [`translate(${x - 26}px,${y - 32}px)`, `translate(${to.left + 46}px,${Math.min(to.top, innerHeight - 80) - 2}px) scale(.3)`], opacity: [1, 1, 0] }, { duration: 420, delay: k * 60, easing: soykaUI.ease("ease-out") }).finished.finally(() => e.remove());
 }
 function measure(f, r) { const a = new Audio(), u = URL.createObjectURL(f), done = () => { URL.revokeObjectURL(u); if (recs.includes(r) && !r.gone && !r.edit) drawRow(recs.indexOf(r)); }; a.onloadedmetadata = () => { r.dur = isFinite(a.duration) ? Math.max(1, Math.round(a.duration)) : 0; done(); }; a.src = u; }
 $("#files").onchange = e => { addFiles([...e.target.files]); e.target.value = ""; };
@@ -753,28 +753,28 @@ const clockOf = n => { n = Math.floor(n); const h = n / 3600 | 0, m = (n / 60 | 
 const rateText = r => String(+(+r).toFixed(2)).replace(".", ",") + "×", pl = $("#player");
 function drawPl() { $("#plPos").textContent = clockOf(pos); const k = $("#plSeek"); k.value = pos; k.style.setProperty("--p", pos / k.max * 100 + "%"); }
 function markPl() {
-  const b = $("#plPlay"); saysoUI.swap(b, playing ? "pause" : "play", "solid"); b.dataset.tip = playing ? "Пауза, пробел" : "Слушать, пробел"; b.setAttribute("aria-label", playing ? "Пауза" : "Слушать");
-  $$("[data-hear]").forEach(x => { const me = +x.dataset.hear === cur; x.classList.toggle("on", me); saysoUI.swap(x, me && playing ? "pause" : "play", me ? "solid" : ""); x.querySelector(".s-ic:not(.was)").classList.toggle("solid", me); x.dataset.tip = me && playing ? "Пауза" : "Слушать"; });
+  const b = $("#plPlay"); soykaUI.swap(b, playing ? "pause" : "play", "solid"); b.dataset.tip = playing ? "Пауза, пробел" : "Слушать, пробел"; b.setAttribute("aria-label", playing ? "Пауза" : "Слушать");
+  $$("[data-hear]").forEach(x => { const me = +x.dataset.hear === cur; x.classList.toggle("on", me); soykaUI.swap(x, me && playing ? "pause" : "play", me ? "solid" : ""); x.querySelector(".s-ic:not(.was)").classList.toggle("solid", me); x.dataset.tip = me && playing ? "Пауза" : "Слушать"; });
 }
 function openPl(i) {
   if (i !== cur) { cur = i; pos = i === 3 ? 96 : 0; stopAt = null; $("#plSeek").max = recs[i].dur; $("#plDur").textContent = clockOf(recs[i].dur); }
-  if (pl.hidden) { pl.getAnimations().forEach(a => a.cancel()); pl.hidden = false; saysoUI.move(pl, { transform: ["translateY(100%)", "none"], opacity: [0, 1] }, { duration: 350, easing: saysoUI.ease("spring") }); }
+  if (pl.hidden) { pl.getAnimations().forEach(a => a.cancel()); pl.hidden = false; soykaUI.move(pl, { transform: ["translateY(100%)", "none"], opacity: [0, 1] }, { duration: 350, easing: soykaUI.ease("spring") }); }
   cutName($("#plName"), recs[i].name); drawPl(); markPl();
 }
 function hearRec(i) { playing = i === cur ? !playing : true; openPl(i); }
-function closePl() { playing = false; cur = -1; markPl(); saysoUI.move(pl, { transform: ["none", "translateY(100%)"], opacity: [1, 0] }, { duration: 180, easing: saysoUI.ease("ease-out") }).finished.then(() => { if (cur < 0) pl.hidden = true; }, () => {}); }
+function closePl() { playing = false; cur = -1; markPl(); soykaUI.move(pl, { transform: ["none", "translateY(100%)"], opacity: [1, 0] }, { duration: 180, easing: soykaUI.ease("ease-out") }).finished.then(() => { if (cur < 0) pl.hidden = true; }, () => {}); }
 setInterval(() => { if (!playing) return; pos = Math.min(recs[cur].dur, pos + .1 * rate); if (stopAt !== null && pos >= stopAt) { pos = stopAt; stopAt = null; playing = false; markPl(); } else if (pos >= recs[cur].dur) { playing = false; markPl(); } drawPl(); track(); }, 100);
 $("#plPlay").onclick = () => { stopAt = null; hearRec(cur); };
 $("#plClose").onclick = closePl;
 $$("[data-skip]").forEach(b => b.onclick = () => { pos = Math.max(0, Math.min(recs[cur].dur, pos + +b.dataset.skip)); stopAt = null; drawPl(); track(); });
 $("#plSeek").addEventListener("input", e => { pos = +e.target.value; stopAt = null; drawPl(); track(); });
 let loud = 80;
-const vol = v => { const k = $("#plVol"), b = $("#plMute"), off = v === 0; k.value = v; k.style.setProperty("--p", v + "%"); if (!off) loud = v; saysoUI.swap(b, off ? "volume-x" : "volume-2"); b.dataset.tip = off ? "Включить звук" : "Выключить звук"; b.setAttribute("aria-label", b.dataset.tip); };
+const vol = v => { const k = $("#plVol"), b = $("#plMute"), off = v === 0; k.value = v; k.style.setProperty("--p", v + "%"); if (!off) loud = v; soykaUI.swap(b, off ? "volume-x" : "volume-2"); b.dataset.tip = off ? "Включить звук" : "Выключить звук"; b.setAttribute("aria-label", b.dataset.tip); };
 $("#plVol").addEventListener("input", e => vol(+e.target.value));
 $("#plMute").onclick = () => vol(+$("#plVol").value ? 0 : loud);
 $("#plRate").onclick = e => {   // список частых скоростей, над ним точный ползунок с шагом 0,05
   const b = e.currentTarget, set = v => { rate = +v; b.textContent = rateText(v); };
-  saysoUI.pop(b, [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => ({ text: rateText(r) })), { role: "listbox", value: rateText(rate), pick: t => set(parseFloat(t.replace(",", "."))) });
+  soykaUI.pop(b, [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => ({ text: rateText(r) })), { role: "listbox", value: rateText(rate), pick: t => set(parseFloat(t.replace(",", "."))) });
   if (b.getAttribute("aria-expanded") !== "true") return;
   const box = [...document.querySelectorAll(".s-pop:not(.out)")].at(-1), top = document.createElement("div"), h = box.offsetHeight; top.className = "rate-top";
   top.innerHTML = `<input type="range" class="s-range" min="0.5" max="2" step="0.05" value="${rate}" aria-label="Скорость точно"><output>${rateText(rate)}</output>`;
@@ -787,10 +787,10 @@ document.addEventListener("keydown", e => { if (e.key === " " && cur >= 0 && !dl
 
 // ---- шапка и боковая колонка
 const tabs = $$("#tabs button");
-const sideShow = i => $$(".side-in").forEach(s => { const on = +s.dataset.for === i; if (on && s.hidden) saysoUI.move(s, { opacity: [0, 1] }, { duration: 200 }); s.hidden = !on; });
-function openTab(i) { if (!rev.hidden) leaveEdit(); saysoUI.choose(tabs[i]); saysoUI.slide($("#main"), i); sideShow(i); }
+const sideShow = i => $$(".side-in").forEach(s => { const on = +s.dataset.for === i; if (on && s.hidden) soykaUI.move(s, { opacity: [0, 1] }, { duration: 200 }); s.hidden = !on; });
+function openTab(i) { if (!rev.hidden) leaveEdit(); soykaUI.choose(tabs[i]); soykaUI.slide($("#main"), i); sideShow(i); }
 tabs.forEach((b, i) => b.onclick = () => openTab(i));
-const placeAll = () => $$(".s-tabs,.s-seg").forEach(g => saysoUI.place(g, true));
+const placeAll = () => $$(".s-tabs,.s-seg").forEach(g => soykaUI.place(g, true));
 
 // ---- диктофон. Меняется только содержимое рамки: положение и размеры у всего постоянные
 const lines = [["Анна Котова", 0, "Добрый день, коллеги. Давайте начнём с графика работ."], ["Игорь Лесин", 1, "Поставка кабеля сдвинулась, ориентировочно на четверг."], ["Анна Котова", 0, "Тогда монтаж лотков переносим на следующую неделю?"], ["Спикер 3", 2, "Я бы начал с третьего этажа, там всё уже готово."], ["Игорь Лесин", 1, "Хорошо, пришлю обновлённый план до конца дня."], ["Анна Котова", 0, "И ещё нужно согласовать пропуска для бригады."]];
@@ -798,8 +798,8 @@ let folk = [{ name: "Анна Котова", v: 0, me: true }], sec = 0, said = 
 const recOn = () => $("#rec").getAttribute("aria-pressed") === "true";
 function onAir(on) {   // вкладка стала шире или уже: открытые правки справа от неё доезжают, а не прыгают
   const t = $$(".etab"), was = t.map(e => e.getBoundingClientRect().left), b = tabs[1]; b.classList.toggle("on-air", on);
-  on ? b.setAttribute("aria-label", "Диктофон, идёт запись") : b.removeAttribute("aria-label"); saysoUI.place($("#tabs"));
-  t.forEach((e, i) => { const d = was[i] - e.getBoundingClientRect().left; if (d) saysoUI.move(e, { transform: [`translateX(${d}px)`, "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); });
+  on ? b.setAttribute("aria-label", "Диктофон, идёт запись") : b.removeAttribute("aria-label"); soykaUI.place($("#tabs"));
+  t.forEach((e, i) => { const d = was[i] - e.getBoundingClientRect().left; if (d) soykaUI.move(e, { transform: [`translateX(${d}px)`, "none"] }, { duration: 350, easing: soykaUI.ease("spring") }); });
 }
 const hms = n => `${n / 3600 | 0}:${String((n / 60 | 0) % 60).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 function drawFolk() { $("#folk").innerHTML = folk.map((p, i) => `<span class="s-person" style="--v:var(--v${p.v % 8})"><i></i><span data-full>${esc(p.name)}</span>${p.me ? ' <span class="s-help">вы</span>' : `<button data-off="${i}" data-tip="Убрать" aria-label="Убрать ${esc(p.name)}">${I("x")}</button>`}</span>`).join(""); }
@@ -812,22 +812,22 @@ function line() {
   const [who, v, text] = lines[said++ % lines.length], d = document.createElement("div"), box = $("#words"), low = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
   if (!folk.some(p => p.name === who)) { folk.push({ name: who, v }); drawFolk(); }
   d.className = "say"; d.innerHTML = `<time>${hms(sec)}</time><span class="s-who" style="--v:var(--v${v})"><i></i><span data-full>${esc(who)}</span></span><p class="s-say"></p>`;
-  box.append(d); saysoUI.say(d.lastChild, text); if (low) box.scrollTop = box.scrollHeight; paper();
+  box.append(d); soykaUI.say(d.lastChild, text); if (low) box.scrollTop = box.scrollHeight; paper();
 }
 let wave = 0;
-const level = () => { wave++; $$(".src").forEach((s, i) => { const talk = Math.sin(wave / 9 + i * 2.6) > -.35, v = talk ? .34 + .34 * Math.abs(Math.sin(wave * .55 + i)) + Math.random() * .16 : .05 + Math.random() * .04; saysoUI.level(s.querySelector(".s-level"), recOn() && s.firstElementChild.getAttribute("aria-pressed") === "true" ? v : 0); }); };
+const level = () => { wave++; $$(".src").forEach((s, i) => { const talk = Math.sin(wave / 9 + i * 2.6) > -.35, v = talk ? .34 + .34 * Math.abs(Math.sin(wave * .55 + i)) + Math.random() * .16 : .05 + Math.random() * .04; soykaUI.level(s.querySelector(".s-level"), recOn() && s.firstElementChild.getAttribute("aria-pressed") === "true" ? v : 0); }); };
 function sources() {   // оба выключены: до записи начать нельзя, во время записи – сказать, что пишется тишина
   const none = !$(".src [aria-pressed='true']"), on = recOn(), d = $("#deckSay"); $("#rec").disabled = none && !on;
   if (none) d.textContent = on ? "Оба источника выключены, пишется тишина" : "Включите микрофон или звук компьютера"; else if (on) d.textContent = "Идёт запись"; else if (d.textContent !== "Сохранено") d.textContent = "Готов к записи";
 }
-$$("[data-src]").forEach(b => b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.dataset.tip = (on ? "Выключить " : "Включить ") + b.getAttribute("aria-label").toLowerCase(); saysoUI.swap(b, b.dataset.src.split("|")[on ? 0 : 1]); sources(); });
-saysoUI.roll($("#clock"), "0:00:00");
+$$("[data-src]").forEach(b => b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); b.dataset.tip = (on ? "Выключить " : "Включить ") + b.getAttribute("aria-label").toLowerCase(); soykaUI.swap(b, b.dataset.src.split("|")[on ? 0 : 1]); sources(); });
+soykaUI.roll($("#clock"), "0:00:00");
 $("#rec").onclick = () => {
   const on = !recOn(), b = $("#rec"); b.setAttribute("aria-pressed", String(on)); b.setAttribute("aria-label", on ? "Остановить" : "Запись"); b.dataset.tip = on ? "Остановить" : "Записать";
   clearInterval(tSec); clearInterval(tLine); clearInterval(tLev); level(); onAir(on);
   if (on) {
-    sec = 0; said = 0; $("#words").innerHTML = ""; folk = folk.filter(p => p.me); drawFolk(); paper(); saysoUI.roll($("#clock"), hms(0)); saysoUI.roll($("#recT"), hms(0)); sources();
-    tSec = setInterval(() => { saysoUI.roll($("#clock"), hms(++sec)); saysoUI.roll($("#recT"), hms(sec)); }, 1000); tLine = setInterval(line, 2400); tLev = setInterval(level, 100);
+    sec = 0; said = 0; $("#words").innerHTML = ""; folk = folk.filter(p => p.me); drawFolk(); paper(); soykaUI.roll($("#clock"), hms(0)); soykaUI.roll($("#recT"), hms(0)); sources();
+    tSec = setInterval(() => { soykaUI.roll($("#clock"), hms(++sec)); soykaUI.roll($("#recT"), hms(sec)); }, 1000); tLine = setInterval(line, 2400); tLev = setInterval(level, 100);
   } else {
     $("#deckSay").innerHTML = "Сохранено";
     const k = recs.findIndex(r => r.run) + 1; recs.splice(k, 0, { name: "Запись 15 декабря, 14-32.m4a", dur: Math.max(1, sec), who: folk.length > 1 ? folk.map(p => p.name) : [], by: [] }); if (cur >= k) cur++; drawQueue();
@@ -846,8 +846,8 @@ function go(name, still) {
   navs.forEach((b, i) => { b.setAttribute("aria-selected", String(i === to)); b.tabIndex = i === to ? 0 : -1; });
   parts.forEach(p => p.hidden = p.dataset.part !== name);
   if (navs[to].offsetWidth) { if (still) m.style.transition = "none"; m.style.transform = `translateY(${navs[to].offsetTop}px)`; if (still) { m.offsetWidth; m.style.transition = ""; } }
-  $$(".s-seg", parts.find(p => !p.hidden)).forEach(g => saysoUI.place(g, true));
-  if (!still && from !== to) saysoUI.move(parts.find(p => !p.hidden), { opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"], filter: ["blur(4px)", "blur(0)"] }, { duration: 300, easing: saysoUI.ease("ease-out") });
+  $$(".s-seg", parts.find(p => !p.hidden)).forEach(g => soykaUI.place(g, true));
+  if (!still && from !== to) soykaUI.move(parts.find(p => !p.hidden), { opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"], filter: ["blur(4px)", "blur(0)"] }, { duration: 300, easing: soykaUI.ease("ease-out") });
 }
 opener.onclick = () => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
   if (dlg.open) return;
@@ -872,14 +872,14 @@ const setTone = v => { root.dataset.theme = v; };
 let press = null; $(".looks").addEventListener("pointerdown", e => { press = { clientX: e.clientX, clientY: e.clientY, detail: 1 }; });
 $(".looks").onchange = e => {
   const v = tone(e.target.value), r = e.target.closest(".look").getBoundingClientRect(), at = press || { clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, detail: 1 }; press = null;
-  if (v !== root.dataset.theme) saysoUI.theme(() => setTone(v), at);
+  if (v !== root.dataset.theme) soykaUI.theme(() => setTone(v), at);
 };
 night.addEventListener("change", () => setTone(tone(look())));
 // шрифт: ширина слов другая, метку вкладок переставить
-$$("#font button").forEach(b => b.onclick = () => { root.dataset.font = b.dataset.v; saysoUI.choose(b); saysoUI.place($("#tabs"), true); });
+$$("#font button").forEach(b => b.onclick = () => { root.dataset.font = b.dataset.v; soykaUI.choose(b); soykaUI.place($("#tabs"), true); });
 // «Меньше движения»: если эффекты выключены в самой Windows, движения уже нет, и включить его отсюда нельзя
 const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("#calm"), calmText = $("#calmSay").textContent; let wish = false;
-const showCalm = () => { calm.checked = still.matches || wish; calm.disabled = still.matches; $("#calmSay").textContent = still.matches ? "Анимация отключена в настройках Windows." : calmText; saysoUI.less(wish); };
+const showCalm = () => { calm.checked = still.matches || wish; calm.disabled = still.matches; $("#calmSay").textContent = still.matches ? "Анимация отключена в настройках Windows." : calmText; soykaUI.less(wish); };
 calm.onchange = () => { wish = calm.checked; showCalm(); }; still.addEventListener("change", showCalm); showCalm();
 
 // модели
@@ -891,13 +891,13 @@ function drawModels(ready) {
   $$("#models .mod").forEach(m => {
     const n = m.dataset.mod, k = have(n) ? "have" : jobs[0] === n ? "load" : jobs.includes(n) ? "wait" : "get"; if (m.dataset.k === k) return; m.dataset.k = k;
     const st = m.querySelector("[data-st]"), act = m.querySelector(".act"), held = m.contains(document.activeElement); st.innerHTML = modState(n); act.innerHTML = modAct(n);
-    if (ready === n && m.offsetParent) saysoUI.done(st.firstChild, modWord(n));
+    if (ready === n && m.offsetParent) soykaUI.done(st.firstChild, modWord(n));
     if (held) (act.querySelector("button") || st.querySelector("button")).focus();
   });
 }
 drawModels(); needs(true);
 $("#models").addEventListener("click", async e => {
-  const b = e.target.closest("[data-del]"); if (!b || !await saysoUI.ask(`Удалить ${b.dataset.del}?`, "", "Удалить")) return;
+  const b = e.target.closest("[data-del]"); if (!b || !await soykaUI.ask(`Удалить ${b.dataset.del}?`, "", "Удалить")) return;
   b.focus(); model(b.dataset.del)[3] = 0; showJobs();
 });
 
@@ -916,18 +916,18 @@ function drawPeople() {
 }
 // имя есть и в готовых расшифровках – спросить, менять ли там; тексты – как в программе
 async function renamePerson(p, name, twin) {
-  if (twin && !await saysoUI.ask(`Голос «${twin.name}» уже сохранён. Это ваш голос?`, "", "Да, мой", { danger: false })) return;
+  if (twin && !await soykaUI.ask(`Голос «${twin.name}» уже сохранён. Это ваш голос?`, "", "Да, мой", { danger: false })) return;
   const old = p.name, inn = recs.filter(r => r.by.length && r.who.includes(old)), n = inn.reduce((s, r) => s + r.by.length, 0); let all = "";
   if (n && !(all = await ask3(`«${old}» есть в ${n} ${plural(n, "готовой расшифровке", "готовых расшифровках", "готовых расшифровках")}`, "", "Только в «Людях»", "Поменять и там"))) return;
-  const busyEd = all === "yes" && eds.find(e => inn.includes(e.rec)); if (busyEd) return saysoUI.toast(`Закройте правки «${stem(busyEd.rec.name)[0]}»: в них старое имя`, { error: true });
+  const busyEd = all === "yes" && eds.find(e => inn.includes(e.rec)); if (busyEd) return soykaUI.toast(`Закройте правки «${stem(busyEd.rec.name)[0]}»: в них старое имя`, { error: true });
   if (twin) { p.n = twin.n; people.splice(people.indexOf(twin), 1); } p.name = name; folk.forEach(x => { if (x.name === old) x.name = name; });
   recs.forEach(r => { if (all === "yes" || !r.by.length) { r.who = r.who.map(x => x === old ? name : x); if (r.names) r.names = r.names.map(x => x === old ? name : x); } });
-  drawPeople(); drawFolk(); drawQueue(); if (all === "yes") saysoUI.toast(`Имя поменялось в ${n} ${plural(n, "расшифровке", "расшифровках", "расшифровках")}`);
+  drawPeople(); drawFolk(); drawQueue(); if (all === "yes") soykaUI.toast(`Имя поменялось в ${n} ${plural(n, "расшифровке", "расшифровках", "расшифровках")}`);
 }
 $("#folks").onclick = async e => {
   let b; if (e.target.closest("[data-me]")) askMe(false);
   else if ((b = e.target.closest("[data-ren]"))) { edit = +b.dataset.ren; drawPeople(); }
-  else if ((b = e.target.closest("[data-rm]"))) { const p = people[+b.dataset.rm]; if (await saysoUI.ask(p.me ? "Удалить образцы вашего голоса?" : `Удалить голос «${p.name}»?`, p.me ? "Имя останется, голос запишется заново." : "Он уберётся и из записей в очереди.", "Удалить")) { if (p.me) p.n = 0; else people.splice(people.indexOf(p), 1); drawPeople(); } }
+  else if ((b = e.target.closest("[data-rm]"))) { const p = people[+b.dataset.rm]; if (await soykaUI.ask(p.me ? "Удалить образцы вашего голоса?" : `Удалить голос «${p.name}»?`, p.me ? "Имя останется, голос запишется заново." : "Он уберётся и из записей в очереди.", "Удалить")) { if (p.me) p.n = 0; else people.splice(people.indexOf(p), 1); drawPeople(); } }
 };
 drawPeople();
 
@@ -941,7 +941,7 @@ const hiBad = t => { hiErr.textContent = t; hiIn.parentNode.classList.toggle("ba
 async function saveMe() {
   const name = hiIn.value.trim(); if (!name) return hiBad("Введите имя");
   let p = people.find(x => x.name.toLowerCase() === name.toLowerCase());
-  if (p) { hi.close(); if (!await saysoUI.ask(`Голос «${p.name}» уже сохранён. Это ваш голос?`, "", "Да, мой", { danger: false })) { hi.showModal(); hiBad("Выберите другое имя"); hiIn.select(); return; } }   // вопрос вместо окна, а не поверх него
+  if (p) { hi.close(); if (!await soykaUI.ask(`Голос «${p.name}» уже сохранён. Это ваш голос?`, "", "Да, мой", { danger: false })) { hi.showModal(); hiBad("Выберите другое имя"); hiIn.select(); return; } }   // вопрос вместо окна, а не поверх него
   if (!p) people.push(p = { name, n: 0 }); p.me = true;
   folk = [{ name: p.name, v: people.indexOf(p), me: true }, ...folk.filter(x => x.name !== p.name)]; hi.close(); drawPeople(); drawFolk(); drawQueue();
 }
@@ -949,7 +949,7 @@ $("#helloOk").onclick = saveMe; $("#helloNo").onclick = () => hi.close(); hiIn.o
 hiIn.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); saveMe(); } };
 function first() {   // программа только что установлена: ни записей, ни людей, ни моделей
   closePl(); recs.length = 0; people.length = 0; folk = []; jobs.length = 0; clearInterval(loadT); auto = false; models.forEach(g => g[2].forEach(m => { m[3] = 0; })); all = 0; days.forEach(x => { x.m = 0; });
-  $("#qModel span").textContent = LIVE; tabs[0].click(); drawPeople(); drawFolk(); drawModels(); needs(true); drawQueue(); saysoUI.roll($("#totalNow"), span(0)); total.classList.remove("busy"); askMe(true);
+  $("#qModel span").textContent = LIVE; tabs[0].click(); drawPeople(); drawFolk(); drawModels(); needs(true); drawQueue(); soykaUI.roll($("#totalNow"), span(0)); total.classList.remove("busy"); askMe(true);
 }
 
 // ---- правки. Поведение – как в ui/review.js: реплики не меняют, а заменяют, шаг отмены – копия списка
@@ -990,7 +990,7 @@ function drawTabs() {
     let t = $$(".etab").find(x => x._ed === e), fresh = !t;
     if (fresh) { t = document.createElement("span"); t.className = "etab"; t._ed = e; t.innerHTML = `<button role="tab" aria-selected="false">${I("pencil")}<span data-full></span></button><button class="s-tab-x" data-tip="Закрыть правки" aria-label="Закрыть правки">${I("x")}</button>`; $("#tabs").append(t); }
     const many = eds.some(x => x !== e && x.rec === e.rec); t.querySelector("[role=tab] span").textContent = stem(e.rec.name)[0] + (many ? " · " + e.model : "");
-    if (fresh) saysoUI.move(t, { opacity: [0, 1], transform: ["translateX(-12px)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") });
+    if (fresh) soykaUI.move(t, { opacity: [0, 1], transform: ["translateX(-12px)", "none"] }, { duration: 350, easing: soykaUI.ease("spring") });
   });
 }
 function openEdit(rec, model) {
@@ -1015,16 +1015,16 @@ function reach(e, block = "center") {
 function showEdit(e) {
   if (ed === e && !rev.hidden) return;
   const inside = !rev.hidden; if (ed && inside) ed.top = spot();
-  ed = e; picked.clear(); anchor = 0; heardId = 0; lastFlag = 0; saysoUI.hear(null); stopAt = null;
+  ed = e; picked.clear(); anchor = 0; heardId = 0; lastFlag = 0; soykaUI.hear(null); stopAt = null;
   if (!inside) { was = { tab: tabs.findIndex(b => b.getAttribute("aria-selected") === "true"), player: !pl.hidden }; }
-  saysoUI.choose($$(".etab").find(t => t._ed === e).firstElementChild); sideShow(2); movePlayer(true); saysoUI.slide($("#main"), 2);
+  soykaUI.choose($$(".etab").find(t => t._ed === e).firstElementChild); sideShow(2); movePlayer(true); soykaUI.slide($("#main"), 2);
   rev.setAttribute("aria-label", "Правки: " + stem(e.rec.name)[0]); say(e.say);
   $("#rvDraft").hidden = !e.note; $("#rvDraft p").textContent = `Подхвачен черновик правок от ${e.note}. «Сбросить правки» вернёт исходную расшифровку.`;
   rows.clear(); cards.clear(); box.innerHTML = ""; $("#voices").innerHTML = ""; sync(true); toSpot(e.top);
   const i = recs.indexOf(e.rec); if (i !== cur) playing = false; openPl(i); if (!pos) pos = 0; lane(); track();
-  if (inside) saysoUI.move(box, { opacity: [0, 1] }, { duration: 200 }); if (findOn()) findRun();
+  if (inside) soykaUI.move(box, { opacity: [0, 1] }, { duration: 200 }); if (findOn()) findRun();
 }
-function leaveEdit() { if (ed) ed.top = spot(); saysoUI.hear(null); findClose(); movePlayer(false); if (!was.player && !playing) { pl.hidden = true; cur = -1; markPl(); } }
+function leaveEdit() { if (ed) ed.top = spot(); soykaUI.hear(null); findClose(); movePlayer(false); if (!was.player && !playing) { pl.hidden = true; cur = -1; markPl(); } }
 function movePlayer(here) { const to = here ? $("#rvPlayer") : $(".pane"); if (pl.parentNode === to) return; here ? to.append(pl) : $(".foot").before(pl); if (here) pl.hidden = false; }
 async function closeEdit(e) {
   if (dirty(e)) {
@@ -1032,7 +1032,7 @@ async function closeEdit(e) {
   }
   const k = eds.indexOf(e), here = ed === e && !rev.hidden; eds.splice(k, 1); drawTabs();
   if (here) { const next = eds[k] || eds[k - 1]; if (next) showEdit(next); else openTab(was.tab < 2 ? Math.max(0, was.tab) : 0); }
-  if (ed === e) ed = eds[0] || null; saysoUI.place($("#tabs"));
+  if (ed === e) ed = eds[0] || null; soykaUI.place($("#tabs"));
 }
 const choice3 = () => ask3("Применить правки?", "Черновик подхватится, когда снова откроете запись", "Оставить черновиком", "Применить");   // "", "mid" или "yes"
 function ask3(title, text, mid, yes) {
@@ -1079,16 +1079,16 @@ function rowOf(t) {
 }
 function fillRow(e, t, first) {
   const s = voice(t.v); e.classList.toggle("flag", t.flag); e.classList.toggle("first", first); e.querySelector("[data-op=flag]").setAttribute("aria-pressed", String(!!t.flag));
-  const w = e.querySelector(".s-who"); if (w.dataset.v !== String(s.id) || w.lastChild.textContent !== s.name) { const moved = w.dataset.v !== undefined && w.dataset.v !== String(s.id); w.dataset.v = s.id; w.style.setProperty("--v", `var(--v${s.id % 8})`); w.lastChild.textContent = s.name; s.name.length > 14 ? w.dataset.tip = s.name : delete w.dataset.tip; if (moved) saysoUI.move(w, { opacity: [0, 1], transform: ["translateX(-8px)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); }
+  const w = e.querySelector(".s-who"); if (w.dataset.v !== String(s.id) || w.lastChild.textContent !== s.name) { const moved = w.dataset.v !== undefined && w.dataset.v !== String(s.id); w.dataset.v = s.id; w.style.setProperty("--v", `var(--v${s.id % 8})`); w.lastChild.textContent = s.name; s.name.length > 14 ? w.dataset.tip = s.name : delete w.dataset.tip; if (moved) soykaUI.move(w, { opacity: [0, 1], transform: ["translateX(-8px)", "none"] }, { duration: 350, easing: soykaUI.ease("spring") }); }
   if (e._t === t) return; e._t = t; e.querySelector(".s-time").textContent = clockOf(t.a);
   const p = e.querySelector(".s-say"), html = t.words.map(x => `<span${x.u ? ' class="unsure"' : ""}>${esc(x.w)}</span>`).join(" "); if (p._html !== html || p.textContent !== plain(t)) { p.innerHTML = html; p._html = html; }
 }
 function sync(still) {
   const live = new Set(ed.turns.map(t => t.id)); let prev = null;
-  for (const [id, e] of rows) if (!live.has(id)) { rows.delete(id); picked.delete(id); e.inert = true; delete e.dataset.id; still ? e.remove() : saysoUI.leave(e).then(() => e.remove()); }
+  for (const [id, e] of rows) if (!live.has(id)) { rows.delete(id); picked.delete(id); e.inert = true; delete e.dataset.id; still ? e.remove() : soykaUI.leave(e).then(() => e.remove()); }
   ed.turns.forEach((t, i) => {
     let e = rows.get(t.id); const fresh = !e; if (fresh) rows.set(t.id, e = rowOf(t)); fillRow(e, t, !i);
-    if (fresh) { prev ? prev.after(e) : box.prepend(e); if (!still) { e.hidden = true; saysoUI.back(e); } } prev = e;
+    if (fresh) { prev ? prev.after(e) : box.prepend(e); if (!still) { e.hidden = true; soykaUI.back(e); } } prev = e;
   });
   $("#rvUndo").disabled = !ed.undo.length; $("#rvRedo").disabled = !ed.redo.length;
   drawVoices(still); marks(); drawSave(); if (!still) lane(); if (findOn()) findSoon();
@@ -1096,7 +1096,7 @@ function sync(still) {
 function marks() {
   for (const [id, e] of rows) { const on = picked.has(id); e.classList.toggle("sel", on); e.classList.toggle("on", id === heardId); }
   const b = $("#bulk"), n = picked.size, key = n ? ed.spk.map(s => s.id + s.name).join() : "";
-  if (n && b.hidden) { b.hidden = false; saysoUI.move(b, { opacity: [0, 1], transform: ["translateY(16px) scale(.96)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); }
+  if (n && b.hidden) { b.hidden = false; soykaUI.move(b, { opacity: [0, 1], transform: ["translateY(16px) scale(.96)", "none"] }, { duration: 350, easing: soykaUI.ease("spring") }); }
   rev.classList.toggle("many", !!n); if (!n) { b.hidden = true; b._key = ""; return; }
   if (b._key !== key) { b._key = key; b.innerHTML = `<div><b>Выделено: <span></span></b>${ed.spk.slice(0, 9).map((s, k) => `<button class="s-btn sm" data-to="${s.id}" style="--v:var(--v${s.id % 8})"><i class="dot"></i><span>${esc(s.name)}</span><kbd class="s-kbd">${k + 1}</kbd></button>`).join("")}<button class="s-btn icon sm" data-to="more" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">Снять</button></div>`; b.querySelector("b span").textContent = n;
     const bar = b.firstElementChild, more = bar.querySelector("[data-to=more]"), l = [...bar.querySelectorAll("[style]")], over = () => bar.scrollWidth > bar.clientWidth; more.style.display = "none";   // кто не поместился – под «…»
@@ -1108,7 +1108,7 @@ addEventListener("resize", () => { if (ed && picked.size) { $("#bulk")._key = ""
 let nameEdit = -1;
 function drawVoices(still) {
   const list = $("#voices"), live = new Set(ed.spk.map(s => s.id)); let prev = null;
-  for (const [id, e] of cards) if (!live.has(id)) { cards.delete(id); delete e.dataset.k; still ? e.remove() : saysoUI.leave(e).then(() => e.remove()); }
+  for (const [id, e] of cards) if (!live.has(id)) { cards.delete(id); delete e.dataset.k; still ? e.remove() : soykaUI.leave(e).then(() => e.remove()); }
   ed.spk.forEach((s, k) => {
     let e = cards.get(s.id); const fresh = !e; if (fresh) { e = document.createElement("div"); cards.set(s.id, e); e.className = "voice"; e.style.setProperty("--v", `var(--v${s.id % 8})`); }
     e.dataset.k = s.id; const time = clockOf(ed.turns.filter(t => t.v === s.id).reduce((n, t) => n + t.b - t.a, 0)), edit = nameEdit === s.id, html = `${s.name}|${edit}|${ed.spk.length > 1}`;
@@ -1118,7 +1118,7 @@ function drawVoices(still) {
         : `<div style="min-width:0"><div class="nm">${esc(s.name)}</div><span class="s-meta"></span></div><div class="acts"><button class="s-btn ghost icon" data-v-ren data-tip="Переименовать" aria-label="Переименовать ${esc(s.name)}">${I("pencil")}</button>${ed.spk.length > 1 ? `<button class="s-btn ghost icon" data-v-give data-tip="Все реплики – другому человеку" aria-label="Все реплики – другому человеку">${I("arrow-right-left")}</button>` : ""}</div>`);
     }
     e.querySelector(".num").textContent = k < 9 ? k + 1 : ""; const m = e.querySelector(".s-meta"); if (m) m.textContent = time;
-    if (fresh) { prev ? prev.after(e) : list.prepend(e); if (!still) { e.hidden = true; saysoUI.back(e); } } prev = e;
+    if (fresh) { prev ? prev.after(e) : list.prepend(e); if (!still) { e.hidden = true; soykaUI.back(e); } } prev = e;
   });
 }
 function rename2(id) {   // имя человека: под полем – сохранённые голоса, которых здесь ещё нет
@@ -1137,7 +1137,7 @@ function rename2(id) {   // имя человека: под полем – со�
 $("#voices").addEventListener("click", e => {
   const card = e.target.closest(".voice"); if (!card || card.dataset.k === undefined) return; const id = +card.dataset.k; let b;
   if (e.target.closest("[data-v-ren]")) rename2(id);
-  else if ((b = e.target.closest("[data-v-give]"))) saysoUI.pop(b, ed.spk.filter(s => s.id !== id).map(s => ({ text: s.name, dot: s.id % 8, id: s.id })), { pick: (t, it) => giveAll(id, it.id) });
+  else if ((b = e.target.closest("[data-v-give]"))) soykaUI.pop(b, ed.spk.filter(s => s.id !== id).map(s => ({ text: s.name, dot: s.id % 8, id: s.id })), { pick: (t, it) => giveAll(id, it.id) });
 });
 $("#voices").addEventListener("dblclick", e => { const c = e.target.closest(".voice:not(.edit)"); if (c && e.target.closest(".nm")) rename2(+c.dataset.k); });
 $("#voiceAdd").onkeydown = e => { const v = e.target.value.trim(); if (e.key === "Enter" && v) { change(() => { newVoice(v); return true; }); e.target.value = ""; } };
@@ -1177,15 +1177,15 @@ box.addEventListener("click", e => {
   const row = e.target.closest(".s-turn[data-id]"); if (!row) return; const id = +row.dataset.id; let b;
   anchor = id; if (picked.size && !e.target.closest("button")) { picked.clear(); marks(); }   // обычный щелчок снимает выделение; кнопки его не трогают
   if (e.target.closest(".s-time")) playTurn(id);
-  else if ((b = e.target.closest(".s-who"))) saysoUI.pop(b, ...people2(voice(row._t.v).name, to => give(picked.has(id) ? [...picked] : [id], to)));
+  else if ((b = e.target.closest(".s-who"))) soykaUI.pop(b, ...people2(voice(row._t.v).name, to => give(picked.has(id) ? [...picked] : [id], to)));
   else if ((b = e.target.closest("[data-op]"))) {
     const op = b.dataset.op;
     if (op === "up") change(() => glue(id));
     else if (op === "flag") change(() => { put(id, { flag: !row._t.flag }); return true; });
-    else { const t = row._t; change(() => { ed.turns.splice(turnAt(id), 1); return true; }); const e0 = ed; saysoUI.toast("Реплика удалена", { undo: () => { if (ed === e0 && turnAt(t.id) < 0) change(() => { const i = ed.turns.findIndex(x => x.a > t.a); ed.turns.splice(i < 0 ? ed.turns.length : i, 0, t); if (!voice(t.v)) t.v = ed.spk[0].id; return true; }); } }); }
+    else { const t = row._t; change(() => { ed.turns.splice(turnAt(id), 1); return true; }); const e0 = ed; soykaUI.toast("Реплика удалена", { undo: () => { if (ed === e0 && turnAt(t.id) < 0) change(() => { const i = ed.turns.findIndex(x => x.a > t.a); ed.turns.splice(i < 0 ? ed.turns.length : i, 0, t); if (!voice(t.v)) t.v = ed.spk[0].id; return true; }); } }); }
   }
 });
-$("#bulk").addEventListener("click", e => { const b = e.target.closest("[data-to]"); if (!b) return; const k = b.dataset.to; if (k === "off") { picked.clear(); marks(); } else if (k === "more") saysoUI.pop(b, ...people2("", to => give([...picked], to))); else give([...picked], +k); });
+$("#bulk").addEventListener("click", e => { const b = e.target.closest("[data-to]"); if (!b) return; const k = b.dataset.to; if (k === "off") { picked.clear(); marks(); } else if (k === "more") soykaUI.pop(b, ...people2("", to => give([...picked], to))); else give([...picked], +k); });
 
 // ---- текст
 const caret = p => { const s = getSelection(); if (!s.rangeCount || !p.contains(s.anchorNode)) return ""; const r = document.createRange(); r.selectNodeContents(p); r.setEnd(s.anchorNode, s.anchorOffset); return r.toString(); };
@@ -1194,7 +1194,7 @@ function focusAt(id, n) {
   const w = document.createTreeWalker(p, NodeFilter.SHOW_TEXT); let x; while ((x = w.nextNode())) { if (n <= x.length) return getSelection().collapse(x, n); n -= x.length; } getSelection().selectAllChildren(p); getSelection().collapseToEnd();
 }
 let quiet = false;
-box.addEventListener("focusin", e => { if (e.target.matches(".s-say") && e.target.querySelector(".s-now")) saysoUI.hear(null); });
+box.addEventListener("focusin", e => { if (e.target.matches(".s-say") && e.target.querySelector(".s-now")) soykaUI.hear(null); });
 box.addEventListener("focusout", e => { const row = e.target.matches(".s-say") && e.target.closest(".s-turn[data-id]"); if (row && !quiet) change(() => setText(+row.dataset.id, e.target.textContent)); });
 box.addEventListener("keydown", e => {
   const p = e.target; if (!p.matches(".s-say")) return; const id = +p.closest(".s-turn").dataset.id, i = turnAt(id), s = getSelection();
@@ -1211,7 +1211,7 @@ let saw = 0; ["wheel", "pointerdown"].forEach(n => box.addEventListener(n, () =>
 function track() {
   if (rev.hidden || !ed || recs[cur] !== ed.rec) return; const inside = t => t && pos >= t.a && pos <= t.b + .35; let t = ed.turns[turnAt(heardId)];
   if (!inside(t)) { t = ed.turns.find(inside); const id = t ? t.id : 0; if (id && id !== heardId) { heardId = id; marks(); if (playing && performance.now() - saw > 3000) reach(rows.get(id), "nearest"); } }
-  const p = t && rows.get(t.id).querySelector(".s-say"); if (!p || document.activeElement === p) return; if (playing) { const w = p.querySelectorAll("span")[wordAt(t, pos)]; if (w) saysoUI.hear(w); }
+  const p = t && rows.get(t.id).querySelector(".s-say"); if (!p || document.activeElement === p) return; if (playing) { const w = p.querySelectorAll("span")[wordAt(t, pos)]; if (w) soykaUI.hear(w); }
 }
 $("#lane").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); stopAt = null; pos = (e.clientX - r.left) / r.width * ed.rec.dur; saw = 0; drawPl(); track(); const x = rows.get(heardId); if (x) reach(x); };
 
@@ -1233,7 +1233,7 @@ function whoIs(name) {
   const d = document.createElement("dialog"); d.className = "s-dialog s-app"; d.innerHTML = `<h2>Кто это?</h2><p>Голос «${esc(name)}» не похож на сохранённый голос с этим именем</p><div class="same"><div class="s-seg" role="group" aria-label="Кто это"><i class="s-mark" style="opacity:0"></i><button aria-pressed="false" data-a="same">Тот же человек</button><button aria-pressed="false" data-a="other">Другой человек</button></div><div class="s-input" hidden><input placeholder="Имя" aria-label="Имя" maxlength="200" spellcheck="false"></div><div class="s-help err" role="alert" style="min-height:16px"></div></div><footer><button class="s-btn" data-x>Позже</button><button class="s-btn primary" data-ok>Готово</button></footer>`;
   document.body.append(d); const f = d.querySelector("input"), err = d.querySelector(".err"); let a = "";
   d.onclick = e => {
-    const b = e.target.closest("button"); if (!b) return; if (b.dataset.a) { a = b.dataset.a; const m = d.querySelector(".s-mark"); saysoUI.choose(b); m.style.opacity = 1; f.parentNode.hidden = a !== "other"; err.textContent = ""; if (a === "other") f.focus(); return; }
+    const b = e.target.closest("button"); if (!b) return; if (b.dataset.a) { a = b.dataset.a; const m = d.querySelector(".s-mark"); soykaUI.choose(b); m.style.opacity = 1; f.parentNode.hidden = a !== "other"; err.textContent = ""; if (a === "other") f.focus(); return; }
     if (b.dataset.x !== undefined) return d.close(); const v = f.value.trim(); if (!a) return err.textContent = `«${name}»: тот же человек или другой?`; if (a === "other" && (!v || v === name)) return err.textContent = `Другое имя для «${name}»`;
     if (a === "other") { ed.spk = ed.spk.map(s => s.name === name ? { ...s, name: v } : s); ed.applied = sig(ed); sync(); } say(`Сохранено и применено ${hm()}`); d.close();
   };
@@ -1241,7 +1241,7 @@ function whoIs(name) {
 }
 $("#rvSave").onclick = apply; $("#rvFlag").onclick = nextFlag; $("#rvUndo").onclick = () => step(ed.undo, ed.redo); $("#rvRedo").onclick = () => step(ed.redo, ed.undo); $("#rvFind").onclick = () => findOpen("find");
 $("#rvDraft button").onclick = () => { ed.note = ""; $("#rvDraft").hidden = true; };
-$("#rvMore").onclick = e => saysoUI.pop(e.currentTarget, [{ icon: "folder-open", text: "Открыть папку" }, "-", { icon: "rotate-ccw", text: "Сбросить правки", danger: true }], { pick: async t => { if (!t.startsWith("Сбросить") || !await saysoUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить")) return; Object.assign(ed, { turns: ed.base.slice(), spk: ed.names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, note: "" }); $("#rvDraft").hidden = true; picked.clear(); sync(); say(""); drawTabs(); } });
+$("#rvMore").onclick = e => soykaUI.pop(e.currentTarget, [{ icon: "folder-open", text: "Открыть папку" }, "-", { icon: "rotate-ccw", text: "Сбросить правки", danger: true }], { pick: async t => { if (!t.startsWith("Сбросить") || !await soykaUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить")) return; Object.assign(ed, { turns: ed.base.slice(), spk: ed.names.map((name, id) => ({ id, name })), undo: [], redo: [], edits: 0, note: "" }); $("#rvDraft").hidden = true; picked.clear(); sync(); say(""); drawTabs(); } });
 $("#help").addEventListener("beforetoggle", e => { if (e.newState === "open") { const r = $("#rvHelp").getBoundingClientRect(); e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 440) + "px"; } });
 $("#tabs").addEventListener("click", e => { const t = e.target.closest(".etab"); if (t) e.target.closest(".s-tab-x") ? closeEdit(t._ed) : showEdit(t._ed); });
 $("#tabs").addEventListener("auxclick", e => { const t = e.target.closest(".etab"); if (t && e.button === 1) closeEdit(t._ed); });
@@ -1259,8 +1259,8 @@ function findNext(d = 1) { findRun(); const n = hits.length; if (!n) return; let
 const caseLike = (f, r) => $("#fC").checked || !r || f[0] === f[0].toLowerCase() ? r : r[0].toUpperCase() + r.slice(1);
 function replaceOne() { findRun(); if (hit < 0) return findNext(); const m = hits[hit], t = textOf(m.id), r = caseLike(t.slice(m.a, m.b), words($("#fR").value).join(" ")), at = turnAt(m.id); change(() => setText(m.id, t.slice(0, m.a) + r + t.slice(m.b))); hit = -1; findRun(); if (!hits.length) return tell("Заменено. Больше не найдено"); const k = hits.findIndex(x => turnAt(x.id) > at || x.id === m.id && x.a >= m.a + r.length); showHit(k < 0 ? 0 : k, k < 0 ? "заменено, дошли до конца, продолжили с начала" : "заменено"); }
 function replaceAll() { const re = findRe(); if (!re) return; const r = words($("#fR").value).join(" "); let n = 0, k = 0; change(() => { ed.turns.slice().forEach(t => { let c = 0; const s = textOf(t.id).replace(re, f => { c++; return caseLike(f, r); }); if (c && setText(t.id, s)) { n += c; k++; } }); return n; }); hit = -1; findRun(); tell(n ? `Заменено: ${n} в ${k} ${k % 10 === 1 && k % 100 !== 11 ? "реплике" : "репликах"} (Ctrl+Z – вернуть)` : "Не найдено"); }
-function findTab(t) { fnd.classList.toggle("rep", t === "rep"); saysoUI.choose(fnd.querySelector(`[data-f="${t}"]`)); const f = t === "rep" && $("#fQ").value ? $("#fR") : $("#fQ"); f.focus(); f.select(); }
-function findOpen(t) { const s = getSelection(), inText = s.rangeCount && box.contains(s.anchorNode), w = inText ? words(s.toString()).join(" ") : "", row = inText && s.anchorNode.parentElement.closest(".s-turn[data-id]"); if (w && w.length <= 60) $("#fQ").value = w; fFrom = row ? Math.max(0, turnAt(+row.dataset.id)) : 0; hit = -1; const fresh = fnd.hidden; fnd.hidden = false; if (fresh) { saysoUI.place(fnd.querySelector(".s-seg"), true); saysoUI.move(fnd, { opacity: [0, 1], transform: ["translateY(-8px) scale(.96)", "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); } findTab(t); findRun(); }
+function findTab(t) { fnd.classList.toggle("rep", t === "rep"); soykaUI.choose(fnd.querySelector(`[data-f="${t}"]`)); const f = t === "rep" && $("#fQ").value ? $("#fR") : $("#fQ"); f.focus(); f.select(); }
+function findOpen(t) { const s = getSelection(), inText = s.rangeCount && box.contains(s.anchorNode), w = inText ? words(s.toString()).join(" ") : "", row = inText && s.anchorNode.parentElement.closest(".s-turn[data-id]"); if (w && w.length <= 60) $("#fQ").value = w; fFrom = row ? Math.max(0, turnAt(+row.dataset.id)) : 0; hit = -1; const fresh = fnd.hidden; fnd.hidden = false; if (fresh) { soykaUI.place(fnd.querySelector(".s-seg"), true); soykaUI.move(fnd, { opacity: [0, 1], transform: ["translateY(-8px) scale(.96)", "none"] }, { duration: 350, easing: soykaUI.ease("spring") }); } findTab(t); findRun(); }
 function findClose() { if (fnd.hidden) return; fnd.hidden = true; hits = []; hit = -1; if (HL) { CSS.highlights.delete("s-find"); CSS.highlights.delete("s-find-cur"); } }
 fnd.addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (b) ({ close: findClose, find: () => findTab("find"), rep: () => findTab("rep"), one: replaceOne, all: replaceAll, next: () => findNext() })[b.dataset.f](); });
 fnd.addEventListener("input", e => { if (e.target.id !== "fR") { hit = -1; findRun(); } });
@@ -1286,7 +1286,7 @@ document.addEventListener("keydown", e => {
 
 // ---- «Спикеры»: плашки с числом участников у ждущих записей появляются и уходят вместе с переключателем
 $("#qRoles").onchange = async e => {
-  const on = e.target.checked, go = k => $$("#queue button.num").map((b, i) => saysoUI.move(b, { opacity: k ? [0, 1] : [1, 0], transform: k ? ["scale(.8)", "none"] : ["none", "scale(.8)"] }, { duration: k ? 350 : 150, delay: i * 30, easing: saysoUI.ease(k ? "spring" : "ease-out"), fill: "both" }));
+  const on = e.target.checked, go = k => $$("#queue button.num").map((b, i) => soykaUI.move(b, { opacity: k ? [0, 1] : [1, 0], transform: k ? ["scale(.8)", "none"] : ["none", "scale(.8)"] }, { duration: k ? 350 : 150, delay: i * 30, easing: soykaUI.ease(k ? "spring" : "ease-out"), fill: "both" }));
   if (!on) await Promise.all(go(false).map(a => a.finished.catch(() => {}))); if (e.target.checked !== on) return; drawQueue(); if (on) go(true);
   needs();
 };
@@ -1295,12 +1295,12 @@ $("#qRoles").onchange = async e => {
 const off = [], toMenu = e => (e ? e.querySelector("[data-menu]") : $("[data-pick]")).focus({ preventScroll: true });
 function takeOff(rec, e) {
   const next = d => { let n = e; do n = n[d]; while (n && (n.hidden || recs[+n.dataset.rec].gone)); return n; };
-  rec.gone = true; toMenu(next("nextElementSibling") || next("previousElementSibling")); saysoUI.leave(e).then(empty); if (cur === recs.indexOf(rec)) closePl();
-  const it = { rec, hush: saysoUI.toast("Запись убрана из списка", { undo: () => putBack(it) }) }; off.push(it);
+  rec.gone = true; toMenu(next("nextElementSibling") || next("previousElementSibling")); soykaUI.leave(e).then(empty); if (cur === recs.indexOf(rec)) closePl();
+  const it = { rec, hush: soykaUI.toast("Запись убрана из списка", { undo: () => putBack(it) }) }; off.push(it);
 }
 function putBack(it) {
   if (off.includes(it)) off.splice(off.indexOf(it), 1); it.hush(); if (!recs.includes(it.rec) || !it.rec.gone) return;
-  it.rec.gone = false; empty(); const e = $(`[data-rec="${recs.indexOf(it.rec)}"]`); saysoUI.back(e); toMenu(e); e.scrollIntoView({ block: "nearest" });
+  it.rec.gone = false; empty(); const e = $(`[data-rec="${recs.indexOf(it.rec)}"]`); soykaUI.back(e); toMenu(e); e.scrollIntoView({ block: "nearest" });
 }
 document.addEventListener("keydown", e => {
   if (e.code !== "KeyZ" || !(e.ctrlKey || e.metaKey) || e.shiftKey || !off.length || tabs[0].getAttribute("aria-selected") !== "true" || document.querySelector("dialog[open]") || e.target.matches("input,[contenteditable]")) return;
@@ -1318,7 +1318,7 @@ function relay(change) {   // переставить в списке; двига
   change(); cur = on ? recs.indexOf(on) : -1;
   recs.forEach((r, k) => { const e = all.get(r); if (+e.dataset.rec !== k) renum(e, k); if (e.previousElementSibling !== prev) prev ? prev.after(e) : $("#queue").prepend(e); prev = e; });
   all.forEach(e => { e.classList.remove("lift"); e.style.transform = ""; e.getAnimations().forEach(a => a.cancel()); });
-  [...all.values()].map(e => [e, was.get(e) - e.getBoundingClientRect().top]).forEach(([e, d]) => { if (d) saysoUI.move(e, { transform: [`translateY(${d}px)`, "none"] }, { duration: 350, easing: saysoUI.ease("spring") }); });
+  [...all.values()].map(e => [e, was.get(e) - e.getBoundingClientRect().top]).forEach(([e, d]) => { if (d) soykaUI.move(e, { transform: [`translateY(${d}px)`, "none"] }, { duration: 350, easing: soykaUI.ease("spring") }); });
   drawFoot();
 }
 const beside = (row, d) => { let e = row; do e = d < 0 ? e.previousElementSibling : e.nextElementSibling; while (e && e.hidden); return e && !recs[+e.dataset.rec].run ? e : null; };
@@ -1331,7 +1331,7 @@ function carry() {
   for (const d of [-1, 1]) {
     for (let n = beside(row, d); n && (d < 0 ? mid() < n.offsetTop + n.offsetHeight / 2 : mid() > n.offsetTop + n.offsetHeight / 2); n = beside(row, d)) {
       const a = n.getBoundingClientRect().top; d < 0 ? n.before(row) : n.after(row); n.getAnimations().forEach(x => x.cancel());
-      saysoUI.move(n, { transform: [`translateY(${a - n.getBoundingClientRect().top}px)`, "none"] }, { duration: 350, easing: saysoUI.ease("spring") });
+      soykaUI.move(n, { transform: [`translateY(${a - n.getBoundingClientRect().top}px)`, "none"] }, { duration: 350, easing: soykaUI.ease("spring") });
     }
   }
   row.style.transform = `translateY(${y - dy - top() - row.offsetTop}px)`;
@@ -1353,7 +1353,7 @@ $("#queue").addEventListener("keydown", e => {
 
 // ---- сколько распознано за всё время. Пока запись в работе, минуты прибавляются на глазах
 const span = m => `${m / 60 | 0} ч ${String(m % 60).padStart(2, "0")} мин`, total = $("#total"), sum = $("#sum"), tide = $("#tide");
-const day = m => m < 60 ? `${m} мин` : span(m), big = t => { const b = $("#sumNow"); saysoUI.roll(b, t); [...b.children].forEach((s, i) => s.classList.toggle("u", !/\d/.test(t[i]))); };
+const day = m => m < 60 ? `${m} мин` : span(m), big = t => { const b = $("#sumNow"); soykaUI.roll(b, t); [...b.children].forEach((s, i) => s.classList.toggle("u", !/\d/.test(t[i]))); };
 const days = Array.from({ length: 56 }, (_, i) => { const d = new Date(); d.setDate(d.getDate() - 55 + i); const off = [0, 6].includes(d.getDay()), x = Math.abs(Math.sin(i * 12.9898) * 43758.5453) % 1; return { d, m: i === 55 ? 74 : off ? (x > .75 ? 12 + x * 20 | 0 : 0) : (x < .12 ? 0 : 20 + x * x * 190 | 0) }; });
 let all = 128 * 60 + 57, hot = -1;
 const dayName = i => i === 55 ? "сегодня" : days[i].d.toLocaleDateString("ru", { day: "numeric", month: "long" });
@@ -1372,17 +1372,17 @@ sum.addEventListener("beforetoggle", e => {
   const now = $("#sumNow"), to = span(all), zero = k => { const m = all * k | 0; return `${String(m / 60 | 0).padStart(String(all / 60 | 0).length, "0")} ч ${String(m % 60).padStart(2, "0")} мин`; };
   now.className = "s-clock"; now.innerHTML = ""; delete now.dataset.v; big(root.dataset.motion === "less" ? to : zero(0));
   [.45, .75, .92, 1].forEach((k, i) => setTimeout(() => { if (sum.matches(":popover-open") && hot < 0) big(k === 1 ? span(all) : zero(k)); }, 90 + i * 110));
-  if (root.dataset.motion !== "less") [...tide.children].forEach((b, i) => saysoUI.move(b, { transform: ["scaleY(.04)", "none"], opacity: [.2, 1] }, { duration: 600, delay: 60 + i * 9, easing: saysoUI.ease("spring-pop") }));
+  if (root.dataset.motion !== "less") [...tide.children].forEach((b, i) => soykaUI.move(b, { transform: ["scaleY(.04)", "none"], opacity: [.2, 1] }, { duration: 600, delay: 60 + i * 9, easing: soykaUI.ease("spring-pop") }));
 });
 sum.addEventListener("toggle", e => total.setAttribute("aria-expanded", String(e.newState === "open")));
 function beat() {
   const busy = recs.some(r => r.run && !r.gone); total.classList.toggle("busy", busy); if (!busy) return;
-  all++; days[55].m++; const full = all % 60 === 0; saysoUI.roll($("#totalNow"), span(all)); total.classList.remove("beat"); total.offsetWidth; total.classList.add("beat");
+  all++; days[55].m++; const full = all % 60 === 0; soykaUI.roll($("#totalNow"), span(all)); total.classList.remove("beat"); total.offsetWidth; total.classList.add("beat");
   if (sum.matches(":popover-open")) { tideH(); if (hot < 0) big(span(all)); else if (hot === 55) big(day(days[55].m)); }
   // ровный час: цифры волной подпрыгивают
   if (full && root.dataset.motion !== "less") [$("#totalNow"), sum.matches(":popover-open") && hot < 0 && $("#sumNow")].forEach(b => b && [...b.children].forEach((c, i) => c.animate({ transform: ["none", "translateY(-30%)", "none"], color: ["inherit", "var(--accent)", "inherit"] }, { duration: 620, delay: 250 + i * 45, easing: "ease-in-out" })));
 }
-saysoUI.roll($("#totalNow"), span(all)); total.classList.toggle("busy", recs.some(r => r.run)); setInterval(beat, 5000);
+soykaUI.roll($("#totalNow"), span(all)); total.classList.toggle("busy", recs.some(r => r.run)); setInterval(beat, 5000);
 
 // ---- общее
 $("#showDrag").onclick = showDrag;
@@ -1390,15 +1390,15 @@ $("#showEmpty").onclick = () => { closePl(); recs.length = 0; drawQueue(); };
 $("#showNeed").onclick = () => { const r = recs.find(x => x.run); if (r) halt(r); tabs[0].click(); $("#qModel span").textContent = "GigaAM Multilingual-v2"; needs(); drawQueue(); };
 $("#showFirst").onclick = first;
 document.addEventListener("click", e => {
-  let b; if ((b = e.target.closest("[data-options]"))) saysoUI.pop(b, b.dataset.options.split("|").map(text => ({ text })), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; needs(); drawFoot(); } });
+  let b; if ((b = e.target.closest("[data-options]"))) soykaUI.pop(b, b.dataset.options.split("|").map(text => ({ text })), { role: "listbox", value: b.textContent.trim(), pick: v => { b.querySelector("span").textContent = v; needs(); drawFoot(); } });
   else if ((b = e.target.closest("[data-open]"))) openEdit(recs[b.closest("[data-rec]").dataset.rec], b.dataset.open);
-  else if ((b = e.target.closest("[data-ver]"))) { const [i, m] = b.dataset.ver.split("|"), r = recs[i]; saysoUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, "-", { icon: "trash-2", text: "Удалить расшифровку", danger: true }], { pick: async v => { if (v.startsWith("Удалить") && await saysoUI.ask(`Удалить расшифровку ${m}?`, "Запись и расшифровки других моделей останутся.", "Удалить")) { r.by = r.by.filter(x => x[0] !== m); if (r.by.length < 2) r.open = false; drawQueue(); } } }); }
-  else if ((b = e.target.closest("[data-num]"))) { const i = +b.dataset.num, r = recs[i]; saysoUI.pop(b, [{ text: "Авто" }, ...Array.from({ length: 10 }, (_, k) => ({ text: String(k + 1) }))], { role: "listbox", value: String(r.n || "Авто"), pick: v => { r.n = +v || 0; drawRow(i).querySelector(".num").focus(); } }); }
+  else if ((b = e.target.closest("[data-ver]"))) { const [i, m] = b.dataset.ver.split("|"), r = recs[i]; soykaUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, "-", { icon: "trash-2", text: "Удалить расшифровку", danger: true }], { pick: async v => { if (v.startsWith("Удалить") && await soykaUI.ask(`Удалить расшифровку ${m}?`, "Запись и расшифровки других моделей останутся.", "Удалить")) { r.by = r.by.filter(x => x[0] !== m); if (r.by.length < 2) r.open = false; drawQueue(); } } }); }
+  else if ((b = e.target.closest("[data-num]"))) { const i = +b.dataset.num, r = recs[i]; soykaUI.pop(b, [{ text: "Авто" }, ...Array.from({ length: 10 }, (_, k) => ({ text: String(k + 1) }))], { role: "listbox", value: String(r.n || "Авто"), pick: v => { r.n = +v || 0; drawRow(i).querySelector(".num").focus(); } }); }
   else if ((b = e.target.closest("[data-more]"))) { const r = recs[b.dataset.more]; r.open = !r.open; b.closest(".s-row").classList.toggle("open", r.open); b.setAttribute("aria-expanded", String(r.open)); }
   else if ((b = e.target.closest("[data-hear]"))) hearRec(+b.dataset.hear);
   else if ((b = e.target.closest("[data-pen]"))) rename(+b.dataset.pen);
   else if ((b = e.target.closest("[data-pick]"))) $("#files").click();
-  else if ((b = e.target.closest("[data-menu]"))) { const r = b.closest(".s-row"), rec = recs[b.dataset.menu]; saysoUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, ...(rec.by.length || rec.st === "paused" || rec.st === "error" ? [{ icon: "rotate-ccw", text: "Распознать заново" }] : []), "-", { icon: "trash-2", text: "Убрать из списка", danger: true }], { pick: v => { if (v.startsWith("Распознать")) { rec.again = true; rec.st = rec.why = ""; rec.part = 0; rec.held = rec.open = false; drawRow(recs.indexOf(rec)).querySelector("[data-menu]").focus(); drawFoot(); } if (v.startsWith("Убрать")) takeOff(rec, r); } }); }
+  else if ((b = e.target.closest("[data-menu]"))) { const r = b.closest(".s-row"), rec = recs[b.dataset.menu]; soykaUI.pop(b, [{ icon: "folder-open", text: "Открыть папку" }, ...(rec.by.length || rec.st === "paused" || rec.st === "error" ? [{ icon: "rotate-ccw", text: "Распознать заново" }] : []), "-", { icon: "trash-2", text: "Убрать из списка", danger: true }], { pick: v => { if (v.startsWith("Распознать")) { rec.again = true; rec.st = rec.why = ""; rec.part = 0; rec.held = rec.open = false; drawRow(recs.indexOf(rec)).querySelector("[data-menu]").focus(); drawFoot(); } if (v.startsWith("Убрать")) takeOff(rec, r); } }); }
 });
 const fill = r => { r.style.setProperty("--p", (r.value - r.min) / (r.max - r.min) * 100 + "%"); const o = r.nextElementSibling; if (o && o.tagName === "OUTPUT" && !o.id) o.textContent = String(+r.value).replace(".", ","); };
 $$(".s-range").forEach(r => { fill(r); r.oninput = () => fill(r); });

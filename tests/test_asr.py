@@ -7,7 +7,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 
 import asr  # noqa: E402
 import speakers as sp  # noqa: E402
@@ -18,9 +18,9 @@ from asr import whisper  # noqa: E402
 def test_registry_and_device_check():
     assert asr.DEFAULT in asr.names()
     assert asr.backend_class("whisper") is whisper.WhisperBackend
-    with pytest.raises(SaysoError, match="Нет модели"):
+    with pytest.raises(SoykaError, match="Нет модели"):
         asr.create("no-such-model")
-    with pytest.raises(SaysoError, match="не работает"):
+    with pytest.raises(SoykaError, match="не работает"):
         asr.create("whisper", device="npu")  # проверка до загрузки модели
 
 
@@ -55,7 +55,7 @@ def test_default_model_and_whisper_size_flag():
     assert transcribe.pick_asr(None, "small") == "whisper"  # old habit: --model small means Whisper small
     assert transcribe.pick_asr("gigaam-v4-ctc", None) == "gigaam-v4-ctc"
     assert transcribe.pick_asr("whisper", "small") == "whisper"
-    with pytest.raises(SaysoError, match="размер Whisper"):
+    with pytest.raises(SoykaError, match="размер Whisper"):
         transcribe.pick_asr("gigaam-v4-rnnt", "small")
 
 
@@ -64,7 +64,7 @@ def test_default_falls_back_to_whisper_for_what_gigaam_cannot_do(capsys):
     assert transcribe.pick_asr(None, None, "ru", "cuda") == "whisper"
     assert "Whisper" in capsys.readouterr().out
     assert transcribe.pick_asr(None, None, "en", "cpu") == asr.DEFAULT
-    with pytest.raises(SaysoError):  # chosen explicitly: no silent switch
+    with pytest.raises(SoykaError):  # chosen explicitly: no silent switch
         asr.create("gigaam-v4-rnnt", lang="de")
 
 

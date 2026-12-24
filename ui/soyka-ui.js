@@ -1,5 +1,6 @@
-// sayso-ui: поведение элементов без библиотек. Списки, меню, вкладки, подсказки, сообщения, вопрос, движение.
-const saysoUI = (() => {
+/* Копия из .claude/skills/soyka-ui, править там: scripts/build_library.py */
+// soyka-ui: поведение элементов без библиотек. Списки, меню, вкладки, подсказки, сообщения, вопрос, движение.
+const soykaUI = (() => {
   // иконка целиком внутри страницы, а не <use>: её части двигает CSS
   const icon = (n, cls = "") => `<svg class="s-ic i-${n} ${cls}" viewBox="0 0 24 24" aria-hidden="true">${document.getElementById("i-" + n).innerHTML}</svg>`;
   const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };

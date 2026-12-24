@@ -18,7 +18,7 @@ lecture\\whisper-medium\\..., так что прогоны разных моде
     transcribe.bat meeting.mp4 --asr whisper --device cuda
 
 С --speakers в папке модели появляется ещё «– спикеры.txt» (кто что сказал). Исправить имена, говорящих
-и слова – кнопка «Открыть» у записи в окне программы (sayso.bat). Число людей определяется само,
+и слова – кнопка «Открыть» у записи в окне программы (soyka.bat). Число людей определяется само,
 --clusters N задаёт его жёстко. Имена берутся из voices/ по голосу (после первых правок) или из --names
 по порядку появления.
 
@@ -33,7 +33,7 @@ import asr
 import errors
 import places
 import results
-from errors import SaysoError
+from errors import SoykaError
 from pipeline import MEDIA_EXT, Job, Options, Runner
 
 
@@ -97,7 +97,7 @@ def main() -> int:
     if args.asr is None and args.model is None:  # модель по умолчанию из настроек окна
         try:
             default = results.from_tag(places.default_model()) or default
-        except SaysoError:
+        except SoykaError:
             pass  # испорченный settings.json: здесь хватит встроенной модели, папку моделей он остановит и так
     picked = pick_asr(args.asr, args.model, args.lang, args.device, default=default[0])
     if args.asr is None and picked == "whisper" and default[0] == "whisper" and args.model is None:
@@ -165,7 +165,7 @@ def pick_asr(name: str | None, whisper_size: str | None, lang: str | None = "ru"
                 return alt
         return default  # не подходит ничего: asr.create объяснит, что именно
     if whisper_size and name != "whisper":
-        raise SaysoError(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
+        raise SoykaError(f"--model {whisper_size} – это размер Whisper, а выбрана модель {name}. "
                          f"Уберите --model или укажите --asr whisper")
     return name
 

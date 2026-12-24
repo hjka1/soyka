@@ -1,4 +1,4 @@
-/* sayso-ui, «Ночная студия»: стеклянные панели над тёмным или светлым небом. Движение по мотивам Animate UI и на пружинах Motion,
+/* soyka-ui, «Ночная студия»: стеклянные панели над тёмным или светлым небом. Движение по мотивам Animate UI и на пружинах Motion,
    значения – из design-model.yaml. Стекло (.glass, .lens) – картинки преломления рисует ui/glass.js */
 @font-face{font-family:"Manrope";src:url("fonts/manrope-cyrillic.woff2") format("woff2");font-weight:200 800;font-display:block;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
 @font-face{font-family:"Manrope";src:url("fonts/manrope-latin.woff2") format("woff2");font-weight:200 800;font-display:block;unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
@@ -79,7 +79,7 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .lens::after{background:linear-gradient(120deg,var(--rim),rgb(130 190 255/.5) 14%,transparent 34%,transparent 62%,rgb(255 150 110/.55) 82%,rgb(150 240 215/.5) 92%,var(--rim))}
 .lens>*{z-index:1}
 
-/* ---------- смена темы кругом от места нажатия: saysoUI.theme() */
+/* ---------- смена темы кругом от места нажатия: soykaUI.theme() */
 ::view-transition{pointer-events:none}
 ::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
 .s-theming :not(.s-mark){transition:none!important}
@@ -233,7 +233,7 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-range::-webkit-slider-thumb{appearance:none;width:16px;height:16px;margin-top:-6px;border-radius:50%;background:var(--text1);transition:scale var(--t-fast)}
 .s-range:hover::-webkit-slider-thumb{scale:1.15}
 
-/* ---------- вкладки и сегменты: плашка едет пружиной, saysoUI.place() */
+/* ---------- вкладки и сегменты: плашка едет пружиной, soykaUI.place() */
 .s-tabs,.s-seg{position:relative;display:inline-flex;align-items:center}
 .s-tabs{height:48px;padding:5px;border-radius:24px}
 .s-tabs button,.s-seg button{position:relative;z-index:1;display:inline-flex;align-items:center;gap:8px;min-width:0;border:0;background:none;color:var(--text2);font-weight:500;white-space:nowrap;cursor:pointer;transition:color .2s}
@@ -263,10 +263,10 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-bar{height:4px;border-radius:2px;background:var(--surface3);overflow:hidden}
 .s-bar i{display:block;height:100%;border-radius:2px;background:linear-gradient(90deg,#c85a9e,#ff6a55);transform-origin:0 50%;transition:transform var(--t-soft) var(--spring-soft)}
 .s-bar.warn i{background:color-mix(in srgb,var(--text2) 70%,transparent)}
-/* уровень звука, saysoUI.level() */
+/* уровень звука, soykaUI.level() */
 .s-level{position:relative;display:block;height:4px;border-radius:2px;background:color-mix(in srgb,var(--text1) 14%,transparent);overflow:hidden}
 .s-level i{position:absolute;inset:0;border-radius:2px;background:var(--c,var(--live));transform-origin:0 50%;transform:scaleX(0);will-change:transform}   /* свой слой: иначе от края остаются точки над полосой */
-/* цифры перелистываются: saysoUI.roll() */
+/* цифры перелистываются: soykaUI.roll() */
 .s-roll{display:inline-flex;font-variant-numeric:tabular-nums;white-space:pre}
 .s-roll>span{position:relative;overflow-x:visible;overflow-y:clip}
 .s-roll b{display:block;font-weight:inherit}
@@ -301,7 +301,7 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-who span{overflow:hidden;text-overflow:ellipsis}
 .s-who i{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
 .s-say{min-width:0;margin:0;font-size:15px;line-height:26px;overflow-wrap:anywhere}
-/* звучащее слово: подложка едет по словам, saysoUI.hear() */
+/* звучащее слово: подложка едет по словам, soykaUI.hear() */
 .s-say:has(.s-now){position:relative;isolation:isolate}
 .s-now{position:absolute;z-index:-1;left:0;top:0;border-radius:8px;background:color-mix(in srgb,var(--live) 34%,transparent);transition:transform 160ms var(--ease-out),width 160ms var(--ease-out)}
 .s-word{display:inline-block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -351,7 +351,7 @@ dialog.s-dialog[open]{opacity:1;scale:1;transition-duration:var(--t-leave),var(-
 .s-empty b{font-size:19px;line-height:26px;font-weight:400;letter-spacing:-.01em}
 .s-empty p{max-width:420px;margin:0;color:var(--text2);text-wrap:balance}
 .s-empty .s-btn{margin-top:18px}
-/* экраны вкладок: вперёд справа, назад слева, saysoUI.slide() */
+/* экраны вкладок: вперёд справа, назад слева, soykaUI.slide() */
 .s-panes{overflow:clip}
 .s-set{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:16px;min-height:62px;padding:10px 0;border-bottom:1px solid var(--border)}
 .s-set:last-child{border-bottom:0}
@@ -359,7 +359,7 @@ dialog.s-dialog[open]{opacity:1;scale:1;transition-duration:var(--t-leave),var(-
 /* «Стекло» выключено: сплошные панели, видеокарте легче */
 [data-solid] :is(.glass,.lens,.s-pop,.s-toast,.s-dialog){backdrop-filter:none!important;background:var(--opaque)!important}
 
-/* «Меньше движения»: настройка программы или выключенные эффекты Windows, data-motion ставит saysoUI.less().
+/* «Меньше движения»: настройка программы или выключенные эффекты Windows, data-motion ставит soykaUI.less().
    Не обрыв, а короткий мягкий переход: цвет, проявление и малый ход на месте остаются, 150 мс без отскока;
    пружины, рост, перелёты и езда иконок уходят */
 :root[data-motion="less"]{--spring:var(--ease-out);--spring-pop:var(--ease-out);--spring-soft:var(--ease-out);--t-mark:150ms;--t-move:150ms;--t-pop:150ms;--t-soft:150ms;--t-icon:150ms;--t-leave:150ms}

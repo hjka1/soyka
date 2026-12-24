@@ -11,12 +11,12 @@ const plFill = k => k.style.setProperty("--p", (k.max > 0 ? k.value / k.max * 10
 function setRate(r, save = true) {
   r = Math.max(0.5, Math.min(2, Math.round(+r * 20) / 20)) || 1;
   audioEl.playbackRate = audioEl.defaultPlaybackRate = r; $("plRate").textContent = rateText(r);
-  if (save) localStorage.setItem("sayso-rate", String(r));
+  if (save) localStorage.setItem("soyka-rate", String(r));
 }
-setRate(localStorage.getItem("sayso-rate") || 1, false);
+setRate(localStorage.getItem("soyka-rate") || 1, false);
 $("plRate").onclick = e => {   // список частых скоростей, над ним точный ползунок с шагом 0,05
   const b = e.currentTarget, rate = audioEl.defaultPlaybackRate;
-  saysoUI.pop(b, [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => ({text: rateText(r), rate: r})), {role: "listbox", value: rateText(rate), pick: (t, o) => setRate(o.rate)});
+  soykaUI.pop(b, [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => ({text: rateText(r), rate: r})), {role: "listbox", value: rateText(rate), pick: (t, o) => setRate(o.rate)});
   if (b.getAttribute("aria-expanded") !== "true") return;
   const box = [...document.querySelectorAll(".s-pop:not(.out)")].at(-1), top = document.createElement("div"), h = box.offsetHeight;
   top.className = "rate-top"; top.innerHTML = `<input type="range" class="s-range" min="0.5" max="2" step="0.05" value="${rate}" aria-label="Скорость точно"><output></output>`;
@@ -33,12 +33,12 @@ function setVol(v, save = true) {
   v = Math.max(0, Math.min(1, +v));
   audioEl.volume = v; audioEl.muted = v === 0; if (v) loud = v;
   const k = $("plVol"), b = $("plMute"); k.value = v; plFill(k);
-  saysoUI.swap(b, v ? "volume-2" : "volume-x"); b.dataset.tip = v ? "Выключить звук" : "Включить звук"; b.setAttribute("aria-label", b.dataset.tip);
-  if (save) localStorage.setItem("sayso-vol", String(v));
+  soykaUI.swap(b, v ? "volume-2" : "volume-x"); b.dataset.tip = v ? "Выключить звук" : "Включить звук"; b.setAttribute("aria-label", b.dataset.tip);
+  if (save) localStorage.setItem("soyka-vol", String(v));
 }
 $("plVol").oninput = e => setVol(e.target.value);
 $("plMute").onclick = () => setVol(audioEl.volume ? 0 : loud);
-setVol(localStorage.getItem("sayso-vol") ?? 1, false);
+setVol(localStorage.getItem("soyka-vol") ?? 1, false);
 
 // ---------------------------------------------------------------- что играет
 async function playItem(it) { if (pl.id === it.id) togglePlay(); else await loadSource(it, false); }
@@ -81,12 +81,12 @@ function plSlide(on) {
   // плашка с кнопками очереди поднимается над плеером и опускается обратно
   const foot = $("foot"), was = foot.offsetTop;
   $("t-queue").classList.toggle("hears", on);
-  if (was && foot.offsetTop && !$("t-queue").hidden) saysoUI.settle(foot, was + saysoUI.shiftOf(foot) - foot.offsetTop);
+  if (was && foot.offsetTop && !$("t-queue").hidden) soykaUI.settle(foot, was + soykaUI.shiftOf(foot) - foot.offsetTop);
   const c = getComputedStyle(plBox), from = plBox.hidden ? ["translateY(40px)", 0] : [c.transform === "none" ? "none" : c.transform, +c.opacity];
   plGoing = null; plBox.getAnimations().forEach(a => a.cancel());
   plBox.hidden = false;
-  if (on) { saysoUI.move(plBox, {transform: [from[0], "none"], opacity: [from[1], 1]}, {duration: 350, easing: saysoUI.ease("spring")}); return; }
-  const a = plGoing = saysoUI.move(plBox, {transform: [from[0], "translateY(40px)"], opacity: [from[1], 0]}, {duration: 180, easing: saysoUI.ease("ease-out"), fill: "forwards"});
+  if (on) { soykaUI.move(plBox, {transform: [from[0], "none"], opacity: [from[1], 1]}, {duration: 350, easing: soykaUI.ease("spring")}); return; }
+  const a = plGoing = soykaUI.move(plBox, {transform: [from[0], "translateY(40px)"], opacity: [from[1], 0]}, {duration: 180, easing: soykaUI.ease("ease-out"), fill: "forwards"});
   // перенос под очередь обрывает анимацию – спрятать всё равно
   const hide = () => { if (plGoing !== a) return; plGoing = null; if (!pl.id) plBox.hidden = true; a.cancel(); };
   a.finished.then(hide, hide);
@@ -95,12 +95,12 @@ const playing = () => !!pl.id && !!audioEl.getAttribute("src") && !audioEl.pause
 function markPlay(b, me, still) {   // кнопка у записи: still – только что нарисована, без перехода
   const on = me && playing(), name = on ? "pause" : "play";
   b.classList.toggle("on", me);
-  if (still) b.innerHTML = I(name, "solid"); else saysoUI.swap(b, name, "solid");
+  if (still) b.innerHTML = I(name, "solid"); else soykaUI.swap(b, name, "solid");
   b.dataset.tip = on ? "Пауза" : "Слушать";
 }
 function playButtons() {
   const on = playing(), b = $("plPlay");
-  saysoUI.swap(b, on ? "pause" : "play", "solid"); b.dataset.tip = on ? "Пауза, пробел" : "Слушать, пробел"; b.setAttribute("aria-label", on ? "Пауза" : "Слушать");
+  soykaUI.swap(b, on ? "pause" : "play", "solid"); b.dataset.tip = on ? "Пауза, пробел" : "Слушать, пробел"; b.setAttribute("aria-label", on ? "Пауза" : "Слушать");
   for (const [id, e] of rows) { const p = e.querySelector("[data-do=play]"); if (p) markPlay(p, id === pl.id); }
 }
 function syncPlayer() {   // запись убрали или файла не стало – плеер закрывается; переименовали – новое имя

@@ -1,11 +1,11 @@
 [package]
-name = "sayso-window"
+name = "soyka-window"
 version = "0.0.1"
 edition = "2021"
 publish = false
 
 [[bin]]
-name = "sayso"
+name = "soyka"
 path = "src/main.rs"
 
 [build-dependencies]
@@ -14,7 +14,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 anyhow = "1"
 rfd = { version = "0.15", default-features = false }
-sayso-probe = { path = ".." }
+soyka-probe = { path = ".." }
 serde_json = "1"
 tauri = { version = "2", features = ["custom-protocol"] }
 

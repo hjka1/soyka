@@ -237,14 +237,14 @@ def test_both_engines_of_the_model_are_accepted(tmp_path):
 
 def test_live_model_prefers_the_new_engine_and_falls_back(monkeypatch, tmp_path):
     import asr
-    from errors import SaysoError
+    from errors import SoykaError
 
     have, broken, asked = set(live.MODELS), set(), []
 
     def create(key, device, models_dir, threads):
         asked.append((key, device))
         if key in broken:
-            raise SaysoError("dll")
+            raise SoykaError("dll")
         word = SimpleNamespace(start=0.1, end=0.4, text=" Да")
         return SimpleNamespace(start=lambda lang: None,
                                recognize=lambda x, lang, words: [SimpleNamespace(text="Да", words=[word])])
@@ -256,7 +256,7 @@ def test_live_model_prefers_the_new_engine_and_falls_back(monkeypatch, tmp_path)
     broken.add(new)
     assert live.model_recognizer(tmp_path, 8)[0] == old  # Windows blocked the library
     have.discard(old)
-    with pytest.raises(SaysoError):
+    with pytest.raises(SoykaError):
         live.model_recognizer(tmp_path, 8)
     broken.clear()
     have.symmetric_difference_update({new, old})

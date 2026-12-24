@@ -324,7 +324,7 @@ pub(crate) fn full(
                 let n_max = (model.hparams.n_text_ctx / 2 - 4) as usize;
                 let mut bc_per_dec: Vec<Vec<BeamCandidate>> = (0..n_decoders_cur).map(|_| Vec::new()).collect();
 
-                // sayso: at temperature 0 the beam takes the best continuations instead of random draws
+                // soyka: at temperature 0 the beam takes the best continuations instead of random draws
                 let true_beam = params.strategy == SamplingStrategy::BeamSearch && t_cur < 1e-6 && n_decoders_cur > 1;
                 if true_beam {
                     let window = Window { seek, seek_end, delta_min, n_max };
@@ -643,7 +643,7 @@ pub(crate) fn full(
             }
 
             if !is_no_speech {
-                // sayso: token times count from this window, also when it does not open with <|0.00|>
+                // soyka: token times count from this window, also when it does not open with <|0.00|>
                 state.t_beg = i64::from(seek);
                 state.t_last = tokens_cur.first().map_or(state.t_beg, |t| state.t_beg + 2 * i64::from(t.tid - model.vocab.token_beg));
                 state.tid_last = 0;
@@ -658,7 +658,7 @@ pub(crate) fn full(
                 && !max_tokens_timestamp_ending
                 && tokens_cur[tokens_cur.len() - 2].id < model.vocab.token_beg
                 && tokens_cur[tokens_cur.len() - 1].id > model.vocab.token_beg;
-            // sayso: the audio is already cut by speech, so a rest longer than a second is listened to
+            // soyka: the audio is already cut by speech, so a rest longer than a second is listened to
             let rest = seek_end - seek - seek_delta;
             let listen_on = params.finish_tail && seek_delta > 0 && rest > 100;
             if single_timestamp_ending && !listen_on {

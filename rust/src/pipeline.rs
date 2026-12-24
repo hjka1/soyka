@@ -203,7 +203,7 @@ pub fn resumable(job: &Job) -> Result<Text, String> {
         Err(_) => return Err("файл места остановки не читается".into()),
     };
     if state["version"] != 1 {
-        return Err("место остановки записано другой версией sayso".into());
+        return Err("место остановки записано другой версией soyka".into());
     }
     let media = (state["size"].as_u64().unwrap_or(0), state["mtime"].as_f64().unwrap_or(0.0));
     if state["media"] != results::name(&job.recording) || Some(media) != live::fingerprint(&job.recording) {

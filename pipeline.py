@@ -31,7 +31,7 @@ import people
 import places
 import results
 import totals
-from errors import SaysoError
+from errors import SoykaError
 from asr.base import Segment, Word
 from results import AUTO, PARTIAL, SPEAKERS, SRT, TEXT, Result
 
@@ -264,7 +264,7 @@ def _me(named_only: bool = False) -> str:
     """Имя пользователя для его реплик с микрофона; не назвался – «Я» (named_only: тогда пусто)."""
     try:
         name = places.me() or ""
-    except SaysoError:
+    except SoykaError:
         name = ""
     return name if name or named_only else "Я"
 
@@ -344,7 +344,7 @@ class Runner:
         except (OSError, ValueError):
             return None, "файл места остановки не читается"
         if state.get("version") != PARTIAL_VERSION:
-            return None, "место остановки записано другой версией sayso"
+            return None, "место остановки записано другой версией soyka"
         if {k: state.get(k) for k in ("media", "size", "mtime")} != _fingerprint(job.recording):
             return None, "файл записи изменился после остановки"
         if state.get("lang") != self.opts.lang and not asr.backend_class(self.opts.asr).language_free:
@@ -542,7 +542,7 @@ class Runner:
         out.roles_sec, out.people, out.named = time.time() - t1, r["n"], r["named"]
         by_voice = f", по голосу узнаны: {', '.join(r['named'].values())}" if r["named"] else ""
         prog.note(f"  Роли за {out.roles_sec:.0f} с, людей {r['n']}{by_voice} -> {res.path(SPEAKERS)}")
-        prog.note("  Правки: кнопка «Открыть» у записи в окне программы (sayso.bat)")
+        prog.note("  Правки: кнопка «Открыть» у записи в окне программы (soyka.bat)")
         # .auto.json – нетронутый автоматический результат: с ним bench_quality.py сравнивает правки оператора
         return {SPEAKERS: r["txt"], AUTO: json.dumps(r["data"], ensure_ascii=False)}
 

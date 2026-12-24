@@ -16,7 +16,7 @@ from typing import Iterable
 import numpy as np
 
 import status
-from errors import SaysoError
+from errors import SoykaError
 from . import chunks
 from .base import THREADS, Backend, Segment, Word, default_models
 
@@ -27,13 +27,13 @@ MIN_SAMPLES = 400  # 25 мс, окно спектра: короче библио
 
 
 def library():
-    """Модуль transcribe_cpp; без технических сообщений библиотеки. SaysoError, если она не загрузилась."""
+    """Модуль transcribe_cpp; без технических сообщений библиотеки. SoykaError, если она не загрузилась."""
     try:
         import transcribe_cpp as tc
     except ImportError as e:
-        raise SaysoError("не установлен transcribe.cpp: venv\\Scripts\\pip install -r requirements.txt") from e
+        raise SoykaError("не установлен transcribe.cpp: venv\\Scripts\\pip install -r requirements.txt") from e
     except (OSError, RuntimeError) as e:  # Windows не дала загрузить её dll или файлы повреждены
-        raise SaysoError(f"transcribe.cpp не загрузился: {e}") from e
+        raise SoykaError(f"transcribe.cpp не загрузился: {e}") from e
     tc.set_log_callback(None)
     return tc
 
@@ -92,20 +92,20 @@ class GGMLBackend(Backend):
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,
                  threads: int = THREADS):
         if model:
-            raise SaysoError(f"Ключ --model только для Whisper, у {self.title} размер один")
+            raise SoykaError(f"Ключ --model только для Whisper, у {self.title} размер один")
         super().__init__(device, models_dir or default_models(), None, threads)
         tc = library()
         self.fetch_files(self.models_dir)
         status.say(f"Загрузка модели {self.title} в память...")
         card = vulkan_card(tc.backends()) if device == "vulkan" else None
         if device == "vulkan" and card is None:  # была при проверке устройства, теперь нет
-            raise SaysoError("Видеокарта с Vulkan не найдена. Выберите устройство «Процессор»")
+            raise SoykaError("Видеокарта с Vulkan не найдена. Выберите устройство «Процессор»")
         self.error = tc.TranscribeError
         try:
             self.ggml = tc.Model(self.folder(self.models_dir) / FILE, **({"device": card} if card else {"backend": "cpu"}))
             self.session = self.ggml.session(n_threads=threads)
         except self.error as e:
-            raise SaysoError(self._failed("не загрузилась", e)) from e
+            raise SoykaError(self._failed("не загрузилась", e)) from e
 
     def _failed(self, what: str, e: Exception) -> str:
         return f"{self.title}: модель {what} ({e})" + (
@@ -117,5 +117,5 @@ class GGMLBackend(Backend):
         try:
             r = self.session.run(samples, timestamps="token")
         except self.error as e:
-            raise SaysoError(self._failed("остановилась с ошибкой", e)) from e
+            raise SoykaError(self._failed("остановилась с ошибкой", e)) from e
         return chunks.to_segments(token_words((t.text, t.t0_ms / 1000, t.t1_ms / 1000) for t in r.tokens))

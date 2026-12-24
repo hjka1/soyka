@@ -495,14 +495,14 @@ def model_recognizer(models_dir: Path, threads: int) -> tuple[str, Callable[[np.
     """Модель для текста на ходу: (её ключ, фраза 16 кГц -> текст). Не загрузилась одна (Windows не дала
     загрузить библиотеку) – берётся другая скачанная."""
     import asr
-    from errors import SaysoError
+    from errors import SoykaError
 
     keys = downloaded(models_dir) or [MODELS[0]]
     for key in keys:
         try:
             m = asr.create(key, "cpu", models_dir, threads=threads)
             break
-        except SaysoError:
+        except SoykaError:
             if key == keys[-1]:
                 raise
     m.start("ru")

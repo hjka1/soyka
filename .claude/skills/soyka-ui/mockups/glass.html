@@ -2,7 +2,7 @@
 <html lang="ru" data-theme="dark" data-tab="queue" data-motion="after">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Sayso – макет «Ночная студия»</title>
+<title>Soyka – макет «Ночная студия»</title>
 <script src="../../../../ui/motion.js" defer onload="window.gotMotion?.()"></script>
 <style>
 @font-face{font-family:Manrope;src:url("../../../../ui/fonts/manrope-cyrillic.woff2") format("woff2");font-weight:200 800;font-display:block;unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
@@ -277,7 +277,7 @@ kbd{font:500 11.5px/18px Manrope;min-width:18px;padding:0 5px;border-radius:6px;
 <svg width="0" height="0" style="position:absolute" aria-hidden="true" id="lenses"></svg>
 <div class="mock"><b>Движение</b><button data-mo="before">До</button><button data-mo="after">После</button><button id="slow" aria-pressed="false">Медленно</button><u></u><button id="finish">Запись распозналась</button><button id="showB" aria-haspopup="listbox">Показать…</button><i></i><button data-th="dark">Тёмная</button><button data-th="light">Светлая</button><button id="solid" aria-pressed="true">Стекло</button></div>
 <div class="win"><canvas class="bg" data-th="dark" width="480" height="300"></canvas><canvas class="bg" data-th="light" width="480" height="300"></canvas><div class="grain"></div>
-  <header class="top"><span class="logo">sayso</span>
+  <header class="top"><span class="logo">soyka</span>
     <div class="nav lens" role="tablist" id="nav"><i class="mark"></i>
       <div class="tab"><button role="tab" data-tab="queue"><svg class="i"><use href="#i-list-music"/></svg>Записи</button></div>
       <div class="tab"><button role="tab" data-tab="rec"><svg class="i"><use href="#i-mic"/></svg>Диктофон<span class="rec-t" id="recT">0:00</span></button></div></div>
@@ -352,8 +352,8 @@ kbd{font:500 11.5px/18px Manrope;min-width:18px;padding:0 5px;border-radius:6px;
       <div class="li"><div><b>Меньше движения</b><p>Упрощает анимацию окон, меню и кнопок.</p></div><div class="ctl"><button class="sw" role="switch" aria-checked="false" aria-label="Меньше движения"><i></i></button></div></div>
       <div class="li"><div><b>Язык программы</b><p>Меню, кнопки и подсказки.</p></div><div class="ctl"><button class="sel" style="width:160px" data-o="Русский"><span>Русский</span></button></div></div></div></section>
     <section class="part" data-part="dirs" hidden><header><h2>Папки</h2><p>Где хранятся записи и модели.</p></header><div class="scroll">
-      <div class="li"><div style="min-width:0"><b>Записи диктофона</b><p class="cut">C:\Users\Имя\Documents\Записи sayso</p></div><div class="ctl"><button class="btn sm" data-no>Изменить…</button><button class="btn ghost ic sm" data-no title="Открыть папку"><svg class="i"><use href="#i-folder-open"/></svg></button></div></div>
-      <div class="li"><div style="min-width:0"><b>Модели</b><p class="cut">C:\Users\Имя\AppData\Local\sayso\models</p></div><div class="ctl"><button class="btn sm" data-no>Изменить…</button><button class="btn ghost ic sm" data-no title="Открыть папку"><svg class="i"><use href="#i-folder-open"/></svg></button></div></div>
+      <div class="li"><div style="min-width:0"><b>Записи диктофона</b><p class="cut">C:\Users\Имя\Documents\Записи Soyka</p></div><div class="ctl"><button class="btn sm" data-no>Изменить…</button><button class="btn ghost ic sm" data-no title="Открыть папку"><svg class="i"><use href="#i-folder-open"/></svg></button></div></div>
+      <div class="li"><div style="min-width:0"><b>Модели</b><p class="cut">C:\Users\Имя\AppData\Local\soyka\models</p></div><div class="ctl"><button class="btn sm" data-no>Изменить…</button><button class="btn ghost ic sm" data-no title="Открыть папку"><svg class="i"><use href="#i-folder-open"/></svg></button></div></div>
       <div class="li"><div><b>Журнал ошибок</b><p>Пригодится, если что-то пойдёт не так. Никуда не отправляется.</p></div><div class="ctl"><button class="btn ghost ic sm" data-no title="Показать в папке"><svg class="i"><use href="#i-folder-open"/></svg></button></div></div></div></section>
   </div>
 </dialog>

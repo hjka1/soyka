@@ -12,7 +12,7 @@ import people
 import results
 import speakers as sp
 import transcript
-from errors import SaysoError
+from errors import SoykaError
 
 MIN_VOICE_SEC = 3.0
 
@@ -65,7 +65,7 @@ def apply(js: Path, threads: int = 8, voices: bool = True, log=print, same: froz
     data = json.loads(js.read_text(encoding="utf-8"))
     parsed = results.parse(js)
     if parsed is None:
-        raise SaysoError(f"{js} лежит не у своего результата")
+        raise SoykaError(f"{js} лежит не у своего результата")
     res = parsed[0]
     media = res.folder / (data.get("media") or "")
     log(f"Правки: {res.base}, сохранены {data.get('saved', '?')}, правок {data.get('edits', '?')}")

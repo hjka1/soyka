@@ -1,12 +1,12 @@
-//! Пауза, «Стоп» и продолжение на настоящей записи: SAYSO_HOME (с моделями) и SAYSO_TEST_RECORDING; по желанию
-//! SAYSO_TEST_MODEL (whisper-medium) и SAYSO_TEST_DEVICE (vulkan).
+//! Пауза, «Стоп» и продолжение на настоящей записи: SOYKA_HOME (с моделями) и SOYKA_TEST_RECORDING; по желанию
+//! SOYKA_TEST_MODEL (whisper-medium) и SOYKA_TEST_DEVICE (vulkan).
 //! cargo test --release --test stop -- --ignored --nocapture
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
-use sayso_probe::pipeline::{Job, Options, Report, Runner, Stop, STAGE_TEXT};
-use sayso_probe::{models, places, whisper};
+use soyka_probe::pipeline::{Job, Options, Report, Runner, Stop, STAGE_TEXT};
+use soyka_probe::{models, places, whisper};
 
 /// Останавливает из другого потока, когда дошло до доли этапа; перед этим – пауза на секунду.
 struct At<'a> {
@@ -54,14 +54,14 @@ fn memory_mb() -> usize {
 #[ignore]
 #[cfg(windows)]
 fn pause_stop_continue() {
-    let source = PathBuf::from(std::env::var("SAYSO_TEST_RECORDING").unwrap());
-    let dir = std::env::temp_dir().join(format!("sayso-stop-{}", std::process::id())).join(source.file_stem().unwrap());
+    let source = PathBuf::from(std::env::var("SOYKA_TEST_RECORDING").unwrap());
+    let dir = std::env::temp_dir().join(format!("soyka-stop-{}", std::process::id())).join(source.file_stem().unwrap());
     std::fs::create_dir_all(&dir).unwrap();
     let recording = dir.join(source.file_name().unwrap());
     std::fs::copy(&source, &recording).unwrap();
     whisper::FOLDER.set(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("release")).unwrap();
-    let mut opts = Options { device: std::env::var("SAYSO_TEST_DEVICE").unwrap_or("cpu".into()), ..Default::default() };
-    if let Ok(key) = std::env::var("SAYSO_TEST_MODEL") {
+    let mut opts = Options { device: std::env::var("SOYKA_TEST_DEVICE").unwrap_or("cpu".into()), ..Default::default() };
+    if let Ok(key) = std::env::var("SOYKA_TEST_MODEL") {
         opts.choose(models::get(&key).unwrap());
     }
     let mut runner = Runner::new(opts.clone(), places::models().unwrap());

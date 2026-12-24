@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import estimate  # noqa: E402
@@ -193,7 +193,7 @@ def test_failed_item_is_marked_and_queue_goes_on(env):
 def test_model_that_does_not_load_stops_the_queue(env, tmp_path):
     q, w, events, hooks, recs = env
     q.add([recs / "a.m4a"])
-    w.make_runner = lambda opts: (_ for _ in ()).throw(SaysoError("GigaAM не знает язык «xx»"))
+    w.make_runner = lambda opts: (_ for _ in ()).throw(SoykaError("GigaAM не знает язык «xx»"))
     w.start()
     w.wait(10)
     assert [e["type"] for e in events] == ["fatal", "idle"] and "язык" in events[0]["text"]
@@ -245,7 +245,7 @@ def test_model_loads_before_the_first_item_and_failure_stops(env, tmp_path):
 
     def make(opts):
         r = pipeline.Runner(opts, runs=None, models_dir=tmp_path)
-        r.load = lambda with_speakers=None: (_ for _ in ()).throw(SaysoError("Видеокарта Intel недоступна"))
+        r.load = lambda with_speakers=None: (_ for _ in ()).throw(SoykaError("Видеокарта Intel недоступна"))
         return r
     w.make_runner = make
     w.start()
@@ -310,7 +310,7 @@ def test_damaged_queue_file_and_settings_do_not_break_the_window(env, tmp_path, 
     assert again.items[0].speakers is None and again.items[1].speakers is False  # своя настройка записи
     assert again.items[1].job().speakers is False
     w2 = jobqueue.Worker(again)
-    monkeypatch.setattr(jobqueue, "Runner", lambda *a, **k: (_ for _ in ()).throw(SaysoError("settings.json не читается")))
+    monkeypatch.setattr(jobqueue, "Runner", lambda *a, **k: (_ for _ in ()).throw(SoykaError("settings.json не читается")))
     snap = w2.snapshot()
     assert "settings.json" in snap["settings_error"] and snap["items"][0]["state"] == "unknown"
 
@@ -405,7 +405,7 @@ def test_people_rules_with_broken_settings_answer_instead_of_failing(env, monkey
     assert w.change_people(it.id, lambda: None) == ""
 
     def broken():
-        raise SaysoError("settings.json испорчен")
+        raise SoykaError("settings.json испорчен")
     monkeypatch.setattr(w, "probe", broken)
     assert "испорчен" in w.people_block(it.id) and w.result_of(it.id) is None
     row = w.snapshot()["items"][0]

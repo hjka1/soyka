@@ -1,6 +1,7 @@
 """The recorder without devices: tracks, silence for muted sources and gaps, names, mixing."""
 import datetime as dt
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -147,6 +148,10 @@ def test_three_track_m4a_mix_first_sources_marked(tmp_path):
     out = tmp_path / "rec.m4a"
     audio.mix([mic, sys_], out, names=["mic", "sys"])
     assert audio.tracks(out) == {"mix": 0, "mic": 1, "sys": 2}
+    old = tmp_path / "old.m4a"  # запись, сделанная до переименования программы
+    marks = [a for i, n in enumerate(("mix", "mic", "sys")) for a in (f"-metadata:s:a:{i}", f"handler_name=sayso-{n}")]
+    subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-map", "0", "-c", "copy", *marks, str(old)], check=True)
+    assert audio.tracks(old) == {"mix": 0, "mic": 1, "sys": 2}
 
     def level(track):  # сила тонов 440 и 1000 Гц в дорожке (окно 1 с: номер отсчёта спектра = Гц)
         w = tmp_path / f"{track}.wav"

@@ -13,7 +13,7 @@ import urllib.request
 from pathlib import Path
 
 import status
-from errors import SaysoError
+from errors import SoykaError
 
 TIMEOUT = 30  # секунд без единого байта = связь зависла, переподключиться
 RETRIES = 8
@@ -49,7 +49,7 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
     attempt = 0  # неудачные попытки; перезапуск с нуля после 416 попыткой не считается
     while True:
         have = part.stat().st_size if part.exists() else 0
-        headers = {"User-Agent": "sayso"}
+        headers = {"User-Agent": "soyka"}
         if have:
             headers["Range"] = f"bytes={have}-"
         try:
@@ -73,12 +73,12 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
                 continue
             attempt += 1
             if attempt >= retries or e.code in (401, 403, 404):
-                raise SaysoError(f"Не удалось скачать {url}: HTTP {e.code}")
+                raise SoykaError(f"Не удалось скачать {url}: HTTP {e.code}")
             err = f"HTTP {e.code}"
         except (urllib.error.URLError, OSError) as e:
             attempt += 1
             if attempt >= retries:
-                raise SaysoError(f"Не удалось скачать {url}: {e}. Запустите ещё раз, скачанное не пропадёт")
+                raise SoykaError(f"Не удалось скачать {url}: {e}. Запустите ещё раз, скачанное не пропадёт")
             err = str(e)
         status.say(f"  связь прервалась ({err}), продолжаю с {have >> 20} МБ...")
         time.sleep(min(2 * attempt, 10))
@@ -86,7 +86,7 @@ def download(url: str, dst: Path, sha256: str | None = None, timeout: float = TI
         got = sha256_of(part)
         if got != sha256:
             part.unlink()
-            raise SaysoError(f"{dst.name}: файл не совпал с проверенным (sha256 {got[:12]}…, ждали {sha256[:12]}…). "
+            raise SoykaError(f"{dst.name}: файл не совпал с проверенным (sha256 {got[:12]}…, ждали {sha256[:12]}…). "
                              f"{mismatch}")
     part.replace(dst)
     return dst

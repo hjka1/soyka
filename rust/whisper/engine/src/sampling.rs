@@ -349,7 +349,7 @@ pub(crate) fn sample_token_topk(vocab: &Vocab, decoder: &mut DecoderState, k: us
     result
 }
 
-/// The `k` most likely tokens, best first (sayso).
+/// The `k` most likely tokens, best first (soyka).
 pub(crate) fn best_tokens(vocab: &Vocab, decoder: &DecoderState, k: usize) -> Vec<TokenData> {
     let mut ids: Vec<usize> =
         (0..vocab.n_vocab as usize).filter(|&i| decoder.logprobs[i] > f32::NEG_INFINITY).collect();

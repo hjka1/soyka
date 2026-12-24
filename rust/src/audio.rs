@@ -73,7 +73,7 @@ const QUIET: [&str; 6] = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y"
 pub fn read(src: &Path, track: Option<usize>, cancel: &dyn Fn() -> bool) -> Result<Vec<f32>> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let wav = std::env::temp_dir().join(format!("sayso-{}-{n}.wav", std::process::id()));
+    let wav = std::env::temp_dir().join(format!("soyka-{}-{n}.wav", std::process::id()));
     let read = || -> Result<Vec<f32>> {
         let o = run("ffmpeg", |c| {
             c.args(QUIET).arg(src);
@@ -119,7 +119,7 @@ pub fn mix(parts: &[PathBuf], out: &Path, both: bool) -> Result<()> {
             c.args(["-filter_complex", &format!("[0:a][1:a]{sum}[mix]"), "-map", "[mix]", "-map", "0:a", "-map", "1:a", "-ac", "1", "-c:a", "aac",
                     "-b:a:0", "96k", "-disposition:a:0", "default", "-b:a:1", "64k", "-disposition:a:1", "0", "-b:a:2", "64k", "-disposition:a:2", "0"]);
             for (i, name) in ["mix", "mic", "sys"].iter().enumerate() {
-                c.args([format!("-metadata:s:a:{i}"), format!("handler_name=sayso-{name}")]);
+                c.args([format!("-metadata:s:a:{i}"), format!("handler_name=soyka-{name}")]);
             }
         } else {
             if parts.len() > 1 {
@@ -151,9 +151,10 @@ pub fn duration(src: &Path) -> Option<f64> {
     probe(src, &["-show_entries", "format=duration"], &|| false).ok()??.trim().parse().ok()
 }
 
-/// Дорожки записи диктофона: номера общей, микрофона и звука компьютера; None – обычная запись.
+/// Дорожки записи диктофона: номера общей, микрофона и звука компьютера; None – обычная запись. sayso-… – записи до
+/// переименования программы.
 pub fn tracks(src: &Path, cancel: &dyn Fn() -> bool) -> Result<Option<[usize; 3]>, Cancelled> {
     let out = probe(src, &["-select_streams", "a", "-show_entries", "stream_tags=handler_name"], cancel)?.unwrap_or_default();
-    let at = |n: &str| out.lines().position(|l| l.trim() == format!("sayso-{n}"));
+    let at = |n: &str| out.lines().position(|l| ["soyka-", "sayso-"].iter().any(|mark| l.trim().strip_prefix(mark) == Some(n)));
     Ok((|| Some([at("mix")?, at("mic")?, at("sys")?]))())
 }

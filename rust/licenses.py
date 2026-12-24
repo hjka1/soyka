@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SITE = HERE.parent / "venv" / "Lib" / "site-packages"
-OWN = {"sayso-probe", "sayso-window", "sayso-whisper"}
+OWN = {"soyka-probe", "soyka-window", "soyka-whisper"}
 # в пакете нет файла лицензии: текст – из репозитория авторов
 BORROWED = {"webview2-com": "webview2-com", "webview2-com-sys": "webview2-com", "webview2-com-macros": "webview2-com", "alloc-stdlib": "alloc-stdlib"}
 MPL = "Mozilla Public License Version 2.0"
@@ -29,8 +29,8 @@ NATIVE = [
     ("JSON for Modern C++", "https://github.com/nlohmann/json", "MIT", [HERE / "licenses/nlohmann-json.txt"]),
     ("ONNX Runtime и то, что внутри него", "https://github.com/microsoft/onnxruntime", "MIT",
      [SITE / "onnxruntime/LICENSE", SITE / "onnxruntime/ThirdPartyNotices.txt"]),
-    ("Окно: coss ui, Lucide, Motion, шрифт Manrope", "https://github.com/hjka1/sayso", "MIT, ISC, OFL-1.1", [HERE.parent / "ui/licenses"]),
-    ("sayso; основан на voice-roles", "https://github.com/criocore/voice-roles", "MIT", [HERE.parent / "LICENSE"]),
+    ("Окно: coss ui, Lucide, Motion, шрифт Manrope", "https://github.com/hjka1/soyka", "MIT, ISC, OFL-1.1", [HERE.parent / "ui/licenses"]),
+    ("soyka; основан на voice-roles", "https://github.com/criocore/voice-roles", "MIT", [HERE.parent / "LICENSE"]),
 ]
 MODELS = """Модели в установщик не входят, программа скачивает их по просьбе: GigaAM (MIT, Сбер; сборки handy-computer),
 Whisper (MIT, OpenAI; сборки ggerganov), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo)."""
@@ -68,7 +68,7 @@ def crate_texts(p: dict) -> list[str]:
 
 
 def main() -> None:
-    found = {**crates(HERE / "Cargo.toml", "sayso-window"), **crates(HERE / "whisper" / "Cargo.toml", "sayso-whisper")}
+    found = {**crates(HERE / "Cargo.toml", "soyka-window"), **crates(HERE / "whisper" / "Cargo.toml", "soyka-whisper")}
     local = {"whisper-rs", "ggml-rs-sys"}  # лежат у нас и названы в NATIVE
     texts, lost = {}, []  # текст -> чей
     mpl = next(t for p in found.values() for t in crate_texts(p) if t.startswith(MPL))
@@ -80,7 +80,7 @@ def main() -> None:
             lost.append(f"{name} {version}: {p['license']}")
         for t in got:
             texts.setdefault(t, []).append(f"{name} {version} ({p['license']}) {p['repository'] or ''}".strip())
-    out = ["Лицензии sayso и библиотек внутри неё", "", MODELS, "",
+    out = ["Лицензии soyka и библиотек внутри неё", "", MODELS, "",
            "Для чтения и записи звука рядом лежит FFmpeg (LGPL-3.0), отдельной программой: папка ffmpeg, там же её лицензия.",
            "Её можно заменить своей сборкой. Исходники: https://github.com/BtbN/FFmpeg-Builds и https://ffmpeg.org.",
            "Среда C++ (msvcp140, vcruntime140, vcomp140) – Microsoft, распространяется по условиям Visual Studio.",

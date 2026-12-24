@@ -9,7 +9,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from asr import cudalibs, whisper  # noqa: E402
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 
 
 @pytest.fixture
@@ -69,7 +69,7 @@ def test_broken_library_says_what_to_do(libs, monkeypatch):
     def broken(p):
         raise OSError("не библиотека")
     monkeypatch.setattr(cudalibs.ctypes, "CDLL", broken)
-    with pytest.raises(SaysoError, match="скачайте заново"):
+    with pytest.raises(SoykaError, match="скачайте заново"):
         cudalibs.load(libs)
 
 
@@ -101,11 +101,11 @@ def test_card_is_tried_once_and_left_alone_after_a_missing_library(monkeypatch):
     monkeypatch.setattr(whisper, "cuda_type", lambda: "float16")
     monkeypatch.setattr(cudalibs, "load", lambda d: None)
     Model.error, missing = "CUDA out of memory", Model.error
-    with pytest.raises(SaysoError, match="поменьше"):
+    with pytest.raises(SoykaError, match="поменьше"):
         whisper.WhisperBackend("cuda", Path("m"), "medium")
     Model.error = missing  # не хватило памяти – пробовать снова можно
     for _ in range(2):
-        with pytest.raises(SaysoError, match="перезапустите"):
+        with pytest.raises(SoykaError, match="перезапустите"):
             whisper.WhisperBackend("cuda", Path("m"), "medium")
     assert loads == ["float16", "float16"]
     whisper.WhisperBackend("cpu", Path("m"), "medium")  # на процессоре – как обычно

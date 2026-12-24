@@ -1,17 +1,17 @@
-//! Окно sayso: страница ui/app.html и мост к ней. Что страница может попросить – в ../src/api.rs.
+//! Окно soyka: страница ui/app.html и мост к ней. Что страница может попросить – в ../src/api.rs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
-use sayso_probe::api::{Api, Dialogs};
-use sayso_probe::{journal, places, results};
+use soyka_probe::api::{Api, Dialogs};
+use soyka_probe::{journal, places, results};
 use serde_json::Value;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
-const BACK_DARK: (u8, u8, u8) = (6, 11, 24); // --background в ui/sayso-ui.css
+const BACK_DARK: (u8, u8, u8) = (6, 11, 24); // --background в ui/soyka-ui.css
 const BACK_LIGHT: (u8, u8, u8) = (223, 232, 246);
 const OTHER_WAIT: Duration = Duration::from_secs(90); // закрываясь, программа доделывает своё – до минуты
 
@@ -27,7 +27,7 @@ addEventListener("DOMContentLoaded", () => {
   document.addEventListener("drop", e => {
     if (![...e.dataTransfer.types].includes("Files")) return;
     e.preventDefault();
-    chrome.webview.postMessageWithAdditionalObjects("sayso-drop", [...e.dataTransfer.files]);
+    chrome.webview.postMessageWithAdditionalObjects("soyka-drop", [...e.dataTransfer.files]);
   });
   setTimeout(() => dispatchEvent(new Event("pywebviewready")));
 });
@@ -77,7 +77,7 @@ fn webview_setup(w: &WebviewWindow, api: Arc<Api>) -> tauri::Result<()> {
     unsafe fn dropped_files(args: &ICoreWebView2WebMessageReceivedEventArgs) -> windows_core::Result<Option<Vec<PathBuf>>> {
         let mut text = PWSTR::null();
         args.TryGetWebMessageAsString(&mut text)?;
-        if take_pwstr(text) != "sayso-drop" {
+        if take_pwstr(text) != "soyka-drop" {
             return Ok(None);
         }
         let (all, mut n, mut out) = (args.cast::<ICoreWebView2WebMessageReceivedEventArgs2>()?.AdditionalObjects()?, 0, vec![]);
@@ -179,7 +179,7 @@ fn only_one() -> Option<Option<places::Claim>> {
             }
             Ok(None) if show_other() => return None,
             Ok(None) if t.elapsed() > OTHER_WAIT => {
-                rfd::MessageDialog::new().set_title("Sayso").set_description("Sayso уже открыта и ещё заканчивает работу. Откройте её чуть позже").show();
+                rfd::MessageDialog::new().set_title("Soyka").set_description("Soyka уже открыта и ещё заканчивает работу. Откройте её чуть позже").show();
                 return None;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
@@ -189,14 +189,14 @@ fn only_one() -> Option<Option<places::Claim>> {
 
 fn main() {
     let Some(claim) = only_one() else { return };
-    journal::write(&format!("sayso {} открыта", env!("CARGO_PKG_VERSION")));
+    journal::write(&format!("soyka {} открыта", env!("CARGO_PKG_VERSION")));
     std::panic::set_hook(Box::new(|e| journal::write(&format!("ОШИБКА в программе: {e}"))));
     let (shown, closing): (Shown, Arc<AtomicBool>) = Default::default();
     let emit = {
         let (shown, closing) = (shown.clone(), closing.clone());
         Arc::new(move |e: Value| {
             if let Some(w) = shown.get().filter(|_| !closing.load(Ordering::Relaxed)) {
-                w.eval(format!("window.sayso && sayso.event({e})")).ok(); // окно закрывается – сказать некому
+                w.eval(format!("window.soyka && soyka.event({e})")).ok(); // окно закрывается – сказать некому
             }
         })
     };
@@ -204,7 +204,7 @@ fn main() {
         Ok(a) => a,
         Err(e) => {
             journal::write(&format!("ОШИБКА, не запустилось: {e:#}"));
-            rfd::MessageDialog::new().set_title("Sayso").set_description(format!("Не запустилось: {e:#}")).show();
+            rfd::MessageDialog::new().set_title("Soyka").set_description(format!("Не запустилось: {e:#}")).show();
             return;
         }
     };
@@ -213,7 +213,7 @@ fn main() {
         let url = format!("app.html?v={}&theme={}&font={}&calm={}&glass={}", env!("CARGO_PKG_VERSION"), look["theme"].as_str().unwrap_or("auto"),
                           look["font"].as_str().unwrap_or("manrope"), (look["calm"] == true) as u8, (look["glass"] == true) as u8);
         let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
-            .title("Sayso").inner_size(1320.0, 820.0).min_inner_size(1040.0, 620.0).center()
+            .title("Soyka").inner_size(1320.0, 820.0).min_inner_size(1040.0, 620.0).center()
             .data_directory(places::home().join("webview"))
             .disable_drag_drop_handler() // иначе Tauri забирает перетаскивание себе и участников диктофона не перетащить
             .initialization_script(BRIDGE)
@@ -243,7 +243,7 @@ fn main() {
                         closing.store(true, Ordering::Relaxed);
                         w.hide().ok(); // место записи сохраняется до 20 секунд: не висеть всё это время «Не отвечает»
                         api.close();
-                        journal::write("sayso закрыта");
+                        journal::write("soyka закрыта");
                         quit();
                     });
                 }
@@ -253,6 +253,6 @@ fn main() {
     }).run(tauri::generate_context!());
     if let Err(e) = app {
         journal::write(&format!("ОШИБКА, окно не открылось: {e}"));
-        rfd::MessageDialog::new().set_title("Sayso").set_description(format!("Окно не открылось: {e}")).show();
+        rfd::MessageDialog::new().set_title("Soyka").set_description(format!("Окно не открылось: {e}")).show();
     }
 }

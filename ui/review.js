@@ -14,9 +14,9 @@
 // (у новой тот же id, если это та же реплика): шаг отмены – копия списка реплик (ссылки) и говорящих.
 // Строка на экране живёт, пока жива реплика с её id: меняются только её части, ушедшие уезжают, новые выезжают.
 // Строки лежат пачками по 10 (.bunch): за краем окна браузер не рисует пачку целиком – так быстрее, чем следить за каждой.
-window.SaysoReview = (() => {
+window.SoykaReview = (() => {
   const UNDO = 200;   // шагов отмены
-  const I = (...a) => saysoUI.icon(...a);
+  const I = (...a) => soykaUI.icon(...a);
   const h = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
   const clone = o => JSON.parse(JSON.stringify(o));
   const clockOf = n => { n = Math.floor(Math.max(0, n || 0)); const hh = n / 3600 | 0, m = (n / 60 | 0) % 60, s = String(n % 60).padStart(2, "0"); return hh ? `${hh}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };
@@ -224,7 +224,7 @@ window.SaysoReview = (() => {
       if (w.dataset.k !== String(k) || w.lastChild.textContent !== s.name) {
         const moved = w.dataset.k !== undefined && w.dataset.k !== String(k);
         w.dataset.k = k; w.style.setProperty("--v", `var(--v${k % 8})`); w.lastChild.textContent = s.name;
-        if (moved) saysoUI.move(w, {opacity: [0, 1], transform: ["translateX(-8px)", "none"]}, {duration: 350, easing: saysoUI.ease("spring")});
+        if (moved) soykaUI.move(w, {opacity: [0, 1], transform: ["translateX(-8px)", "none"]}, {duration: 350, easing: soykaUI.ease("spring")});
       }
       if (e._t === t) return;
       e._t = t; e.querySelector(".s-time").textContent = clockOf(t.start);
@@ -235,13 +235,13 @@ window.SaysoReview = (() => {
       const live = new Set(data.turns.map(t => t.id)); let prev = null;
       for (const [id, e] of rows) if (!live.has(id)) {
         rows.delete(id); picked.delete(id); e.inert = true; delete e.dataset.id;
-        still || calm() ? dropRow(e) : saysoUI.leave(e).then(() => dropRow(e));
+        still || calm() ? dropRow(e) : soykaUI.leave(e).then(() => dropRow(e));
       }
       data.turns.forEach((t, i) => {
         let e = rows.get(t.id); const fresh = !e;
         if (fresh) rows.set(t.id, e = rowOf(t));
         fillRow(e, t, !i);
-        if (fresh) { putRow(e, prev); if (!still) { e.hidden = true; saysoUI.back(e); } }
+        if (fresh) { putRow(e, prev); if (!still) { e.hidden = true; soykaUI.back(e); } }
         prev = e;
       });
       drawVoices(still); marks(); findSoon(); host.changed();
@@ -249,7 +249,7 @@ window.SaysoReview = (() => {
     function marks() {   // выделенные и звучащая; полоса «Выделено» над плеером
       for (const [id, e] of rows) { e.classList.toggle("sel", picked.has(id)); e.classList.toggle("on", id === heardId); }
       const n = picked.size, key = n ? data.speakers.map(s => s.name).join("\n") : "";
-      if (n && bulk.hidden) { bulk.hidden = false; saysoUI.move(bulk, {opacity: [0, 1], transform: ["translateY(16px) scale(.96)", "none"]}, {duration: 350, easing: saysoUI.ease("spring")}); }
+      if (n && bulk.hidden) { bulk.hidden = false; soykaUI.move(bulk, {opacity: [0, 1], transform: ["translateY(16px) scale(.96)", "none"]}, {duration: 350, easing: soykaUI.ease("spring")}); }
       root.classList.toggle("many", !!n);
       if (!n) { bulk.hidden = true; bulk._key = ""; return; }
       if (bulk._key !== key) {
@@ -309,7 +309,7 @@ window.SaysoReview = (() => {
       anchor = id;
       if (picked.size && !e.target.closest("button")) { picked.clear(); marks(); }   // обычный щелчок снимает выделение; кнопки его не трогают
       if (e.target.closest(".s-time")) playTurn(id);
-      else if ((b = e.target.closest(".s-who"))) saysoUI.pop(b, ...whoList(data.speakers[data.turns[i].spk].name, k => toWho(picked.has(id) ? [...picked] : [id], k)));
+      else if ((b = e.target.closest(".s-who"))) soykaUI.pop(b, ...whoList(data.speakers[data.turns[i].spk].name, k => toWho(picked.has(id) ? [...picked] : [id], k)));
       else if ((b = e.target.closest("[data-op]"))) {
         const o = b.dataset.op;
         if (o === "up") change(() => mergeAt(at(id)));
@@ -317,7 +317,7 @@ window.SaysoReview = (() => {
         else {
           const t = data.turns[i], who = data.speakers[t.spk].name, n0 = data.speakers.length;
           change(() => { data.turns.splice(at(id), 1); return true; });
-          saysoUI.toast("Реплика удалена", {undo: () => { if (alive && at(t.id) < 0) change(() => {
+          soykaUI.toast("Реплика удалена", {undo: () => { if (alive && at(t.id) < 0) change(() => {
             const j = data.turns.findIndex(x => x.start > t.start);
             let k = data.speakers.findIndex(s => s.name === who);   // номера могли сдвинуться после слияния – ищем по имени
             if (k < 0) k = data.speakers.length === n0 ? t.spk : newSpeaker(who);   // переименовали – тот же номер; слили с другим – вернуть человека
@@ -332,7 +332,7 @@ window.SaysoReview = (() => {
       if (!b) return;
       const k = b.dataset.to;
       if (k === "off") { picked.clear(); marks(); }
-      else if (k === "more") saysoUI.pop(b, ...whoList("", j => toWho([...picked], j)));
+      else if (k === "more") soykaUI.pop(b, ...whoList("", j => toWho([...picked], j)));
       else give([...picked], +k);
     });
 
@@ -349,7 +349,7 @@ window.SaysoReview = (() => {
       while ((x = w.nextNode())) { if (n <= x.length) return getSelection().collapse(x, n); n -= x.length; }
       getSelection().selectAllChildren(p); getSelection().collapseToEnd();
     }
-    box.addEventListener("focusin", e => { if (e.target.matches(".s-say") && e.target.querySelector(".s-now")) saysoUI.hear(null); });
+    box.addEventListener("focusin", e => { if (e.target.matches(".s-say") && e.target.querySelector(".s-now")) soykaUI.hear(null); });
     box.addEventListener("focusout", e => {
       const row = e.target.matches(".s-say") && e.target.closest(".s-turn[data-id]");
       if (row && !quiet) change(() => setText(at(+row.dataset.id), sayOf(e.target)));
@@ -389,7 +389,7 @@ window.SaysoReview = (() => {
     function drawVoices(still) {
       const total = {};
       data.turns.forEach(t => { total[t.spk] = (total[t.spk] || 0) + (t.end - t.start); });
-      while (cards.length > data.speakers.length) { const e = cards.pop(); delete e.dataset.k; still || calm() ? e.remove() : saysoUI.leave(e).then(() => e.remove()); }
+      while (cards.length > data.speakers.length) { const e = cards.pop(); delete e.dataset.k; still || calm() ? e.remove() : soykaUI.leave(e).then(() => e.remove()); }
       data.speakers.forEach((s, k) => {
         let e = cards[k]; const fresh = !e;
         if (fresh) { e = cards[k] = document.createElement("div"); e.className = "voice"; e.style.setProperty("--v", `var(--v${k % 8})`); e.dataset.k = k; }
@@ -402,7 +402,7 @@ window.SaysoReview = (() => {
         }
         e.querySelector(".num").textContent = k < 9 ? k + 1 : "";
         const m = e.querySelector(".s-meta"); if (m) m.textContent = clockOf(total[k] || 0);
-        if (fresh) { side.append(e); if (!still) { e.hidden = true; saysoUI.back(e); } }
+        if (fresh) { side.append(e); if (!still) { e.hidden = true; soykaUI.back(e); } }
       });
     }
     function rename(k) {   // имя человека: под полем – сохранённые голоса, которых здесь ещё нет
@@ -449,7 +449,7 @@ window.SaysoReview = (() => {
       const k = +card.dataset.k;
       let b;
       if (e.target.closest("[data-v-ren]")) rename(k);
-      else if ((b = e.target.closest("[data-v-give]"))) saysoUI.pop(b, data.speakers.map((s, j) => ({text: s.name, dot: j % 8, j})).filter(x => x.j !== k), {pick: (t, it) => mergeTo(k, it.j)});
+      else if ((b = e.target.closest("[data-v-give]"))) soykaUI.pop(b, data.speakers.map((s, j) => ({text: s.name, dot: j % 8, j})).filter(x => x.j !== k), {pick: (t, it) => mergeTo(k, it.j)});
     }, own);
     side.addEventListener("dblclick", e => { const c = e.target.closest(".voice:not(.edit)"); if (c && e.target.closest(".nm")) rename(+c.dataset.k); }, own);
     // карточку тянут мышью сами: встроенное перетаскивание в WebView2 идёт через Windows и тормозит.
@@ -459,7 +459,7 @@ window.SaysoReview = (() => {
       if (!c || e.button || e.target.closest("button") || c.dataset.k === undefined) return;
       e.preventDefault();
       if (document.activeElement) document.activeElement.blur();   // недописанный текст – сохранить до правки
-      hold = {k: +c.dataset.k, card: c, x: e.clientX, y: e.clientY, v: saysoUI.track()}; hold.v.add(e);
+      hold = {k: +c.dataset.k, card: c, x: e.clientX, y: e.clientY, v: soykaUI.track()}; hold.v.add(e);
     }, own);
     const onMove = e => {
       if (!hold) return;
@@ -488,8 +488,8 @@ window.SaysoReview = (() => {
       if (d.to) d.to.classList.remove("aim");
       const to = cancel !== true && d.to && d.to.isConnected && data.speakers[d.k] ? d.to : null, id = to && to.dataset.k === undefined ? +to.dataset.id : 0, dst = to && !id ? +to.dataset.k : -1;
       // отпустили: плашка летит с той же скоростью в цель, мимо цели – обратно в свою карточку
-      const spot = to ? to.querySelector(id ? ".s-who i" : ".num") : d.card.querySelector(".num"), r = spot && spot.getBoundingClientRect(), fly = saysoUI.springy() && r && r.width;
-      if (fly) saysoUI.toss(d.el, d.at, r, d.v.get(), !!to); else d.el.remove();
+      const spot = to ? to.querySelector(id ? ".s-who i" : ".num") : d.card.querySelector(".num"), r = spot && spot.getBoundingClientRect(), fly = soykaUI.springy() && r && r.width;
+      if (fly) soykaUI.toss(d.el, d.at, r, d.v.get(), !!to); else d.el.remove();
       if (to) id ? give(picked.has(id) ? [...picked] : [id], d.k) : mergeTo(d.k, dst);   // правка – сразу, летит только плашка: Ctrl+S и закрытие окна её уже видят
     }
     const onUp = () => holdEnd(), onCancel = () => holdEnd(true);
@@ -517,7 +517,7 @@ window.SaysoReview = (() => {
       let k = tr.words.findIndex(w => t <= w.e); if (k < 0) k = tr.words.length - 1;
       if (!p._full) { p.innerHTML = sayHtml(tr, true); p._full = true; findSoon(); }
       const w = p.querySelectorAll("span")[k];
-      if (w && (w !== said || !p.querySelector(".s-now"))) saysoUI.hear(said = w);   // место слова меряется, только когда слово сменилось
+      if (w && (w !== said || !p.querySelector(".s-now"))) soykaUI.hear(said = w);   // место слова меряется, только когда слово сменилось
     });
     function reach(e, block = "center") {   // к реплике: рядом – плавно, далеко – сразу
       if (!e) return;
@@ -659,7 +659,7 @@ window.SaysoReview = (() => {
     }
     function findTab(t) {
       fnd.classList.toggle("rep", t === "rep");
-      saysoUI.choose(fnd.querySelector(`[data-f="${t}"]`));
+      soykaUI.choose(fnd.querySelector(`[data-f="${t}"]`));
       const f = t === "rep" && F("fQ").value ? F("fR") : F("fQ");
       f.focus(); f.select();
     }
@@ -680,7 +680,7 @@ window.SaysoReview = (() => {
         if (tr) { const pre = document.createRange(); pre.selectNodeContents(say); pre.setEnd(s.focusNode, s.focusOffset); const n = pre.toString().length; fAt = {id: +tr.dataset.id, a: n, b: n}; }
       }
       fnd.hidden = false;
-      if (fresh) { saysoUI.place(fnd.querySelector(".s-seg"), true); saysoUI.move(fnd, {opacity: [0, 1], transform: ["translateY(-8px) scale(.96)", "none"]}, {duration: 350, easing: saysoUI.ease("spring")}); }
+      if (fresh) { soykaUI.place(fnd.querySelector(".s-seg"), true); soykaUI.move(fnd, {opacity: [0, 1], transform: ["translateY(-8px) scale(.96)", "none"]}, {duration: 350, easing: soykaUI.ease("spring")}); }
       findTab(t);
       findRun();
     }
@@ -775,7 +775,7 @@ window.SaysoReview = (() => {
         l.sig = l.map(x => x.join(":")).join(); return l;
       },
       show(on) {   // вкладку показали или спрятали: место в тексте – прежнее, подсветка звучащего слова – своя
-        if (!on) { spotAt = spot(); saysoUI.hear(null); findClose(); holdEnd(true); return; }
+        if (!on) { spotAt = spot(); soykaUI.hear(null); findClose(); holdEnd(true); return; }
         toSpot(spotAt); spotAt = 0;
       },
       reach(sec) {   // в плеере перешли к месту: показать реплику
@@ -783,7 +783,7 @@ window.SaysoReview = (() => {
         if (t) { heardId = t.id; marks(); saw = 0; reach(rows.get(t.id)); }
       },
       destroy() {
-        alive = false; off.abort(); glass.drop(bulk); holdEnd(true); findClose(); saysoUI.hear(null);
+        alive = false; off.abort(); glass.drop(bulk); holdEnd(true); findClose(); soykaUI.hear(null);
         document.removeEventListener("keydown", onKey);
         removeEventListener("resize", onResize); removeEventListener("keydown", onKeyMode); removeEventListener("keyup", onKeyUp); removeEventListener("blur", onBlur);
         removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("pointercancel", onCancel);

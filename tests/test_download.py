@@ -9,7 +9,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 
 from asr import download as dl  # noqa: E402
 
@@ -105,6 +105,6 @@ def test_oversized_part_restarts_even_on_last_attempt(range_server, tmp_path):
 def test_wrong_checksum_is_rejected(server, tmp_path, monkeypatch):
     monkeypatch.setattr(dl.time, "sleep", lambda s: None)
     dst = tmp_path / "model.onnx"
-    with pytest.raises(SaysoError, match="sha256"):
+    with pytest.raises(SoykaError, match="sha256"):
         dl.download(server, dst, "0" * 64, timeout=5)
     assert not dst.exists() and not dst.with_name("model.onnx.part").exists()

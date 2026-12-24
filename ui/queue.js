@@ -65,9 +65,10 @@ const openBtn = (it, v, ghost) => v.review ? `<button class="s-btn${ghost ? " sm
 const menuBtn = `<button class="s-btn ghost icon" data-do="menu" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button>`;
 const titleHtml = it => `<div class="title"><div class="s-name" data-name="${esc(it.name)}"><span>${esc(it.name)}</span><span></span></div>${it.state === "missing" ? "" : `<button class="pen" data-do="pen" data-tip="Переименовать" aria-label="Переименовать ${esc(it.name)}">${I("pencil")}</button>`}</div>`;
 const timeHtml = it => it.duration ? `<span class="s-meta">${long(it.duration)}</span>` : "";
+const WAITS = ["queued", "paused", "error"];   // ещё распознавать: только у них порядок что-то значит. Запись в работе не двигают
+const gripHtml = it => WAITS.includes(it.state) ? `<button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>` : "";
 function bigHtml(it) {   // запись в работе: проценты и волна, которая заполняется слева направо (рисунок условный, не по звуку)
-  const grip = it.state === "paused" ? `<button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>` : "";   // в работе – первая, её не двигают
-  return grip + `<div class="now-top"><div style="min-width:0">${titleHtml(it)}<div class="about">${stateHtml(it)}${timeHtml(it)}${crowd(it)}`
+  return gripHtml(it) + `<div class="now-top"><div style="min-width:0">${titleHtml(it)}<div class="about">${stateHtml(it)}${timeHtml(it)}${crowd(it)}`
     + `<button class="s-btn ghost icon sm" data-do="play" aria-label="Слушать ${esc(it.name)}">${I("play")}</button>${menuBtn.replace("icon", "icon sm")}</div></div>`
     + `<div class="pct"><span data-done></span><small>%</small></div></div><canvas class="wave" aria-hidden="true"></canvas><div class="ends"><span data-at></span><span>${it.duration ? hm(it.duration) : ""}</span></div>` + notes(it);
 }
@@ -78,7 +79,7 @@ function rowHtml(it) {
   const fan = rest.length ? `<button class="s-btn ghost icon fan" data-do="fan" aria-expanded="false" data-tip="Есть и в ${esc(rest.map(v => modelTitle(v.tag)).join(", "))}" aria-label="Другие расшифровки">${I("chevron-down")}</button>` : "";
   const vers = rest.length ? `<ul class="vers">${all.map((v, k) => `<li style="--i:${k}"><b>${esc(modelTitle(v.tag))}${v.tag === snap.model_key ? '<span class="s-tag">выбрана</span>' : ""}</b><span class="s-meta">${whenText(v.when)}</span><span class="s-row-end">${openBtn(it, v, true)}<button class="s-btn ghost icon sm" data-do="ver" data-tag="${esc(v.tag)}" data-tip="Ещё" aria-label="Ещё, ${esc(modelTitle(v.tag))}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
   const inside = work ? `<div class="s-bar warn"><i data-bar></i></div>` : vers;
-  return `<div class="s-row-main"><button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>`
+  return `<div class="s-row-main">${gripHtml(it)}`
     + `<button class="s-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="Слушать ${esc(it.name)}">${I("play", "solid")}</button>`
     + `<div style="min-width:0">${titleHtml(it)}<div class="about">${timeHtml(it)}${crowd(it)}</div></div>`
     + `<div style="min-width:0">${stateHtml(it)}${by}</div>`
@@ -116,7 +117,7 @@ function drawQueue() {   // -> обещание: список на экране
   if (lift) return Promise.resolve();   // строку несут – список дорисуется, когда отпустят
   if (turning) return turning.then(drawQueue);
   const was = bigNow, now = bigId();
-  if (now === was || !drawn || editing || tabNow !== "t-queue" || document.hidden || !saysoUI.springy()) { bigNow = now; putRows(); return Promise.resolve(); }
+  if (now === was || !drawn || editing || tabNow !== "t-queue" || document.hidden || !soykaUI.springy()) { bigNow = now; putRows(); return Promise.resolve(); }
   return turning = turn(was, now).finally(() => { turning = null; });
 }
 // запись дораспозналась: большая карточка сжимается в строку, следующая строка вырастает в большую. Участвуют только видимые
@@ -132,7 +133,7 @@ async function turn(was, now) {
     }
   };
   tag();
-  const go = await Motion.animateLayout(box, () => { bigNow = now; putRows(); tag(); fitRows(); }, saysoUI.spring(.5));
+  const go = await Motion.animateLayout(box, () => { bigNow = now; putRows(); tag(); fitRows(); }, soykaUI.spring(.5));
   for (const id of [was, now]) { const e = rows.get(id); if (e) parts(e).slice(1).forEach(x => { if (!x.matches(".s-name")) x.animate({opacity: [0, 0, 1]}, {duration: 420, easing: "ease-out"}); }); }
   const tidy = landed = () => {   // долетели – или строку берут в руку раньше: снова обычные строки. Снимается только то, что поставил перелёт
     if (landed !== tidy) return;
@@ -151,10 +152,11 @@ async function turn(was, now) {
 function putRows() {
   const box = $("queue"), fresh = [], ids = new Set(snap.items.map(x => x.id));
   for (const [id, e] of rows) if (!ids.has(id) && !e._gone) { e.remove(); rows.delete(id); opened.delete(id); }
+  box.classList.toggle("sort", snap.items.filter(x => WAITS.includes(x.state)).length > 1);   // ручки – когда есть кого с кем поменять
   let prev = null;
   for (const it of snap.items) {
     const add = !rows.has(it.id), e = drawRow(it);
-    if (e._gone) { e._gone = false; returning.delete(it.id); saysoUI.back(e); }
+    if (e._gone) { e._gone = false; returning.delete(it.id); soykaUI.back(e); }
     let next = prev ? prev.nextElementSibling : box.firstElementChild;
     while (next && next !== e && next._gone) next = next.nextElementSibling;
     if (next !== e) prev ? prev.after(e) : box.prepend(e);
@@ -171,7 +173,7 @@ let over = 0, rise = 0, swell = null, aimX = .5, noneT = 0;   // over – ско
 function empty() {
   const no = !$("queue").children.length, n = $("none"), show = no || over > 0, pane = $("t-queue");
   $("queue").hidden = no; clearTimeout(noneT); pane.classList.toggle("over", over > 0);
-  if (show) { n.classList.remove("off"); if (n.hidden) { n.hidden = false; saysoUI.move(n, {opacity: [0, 1]}, {duration: 180, easing: "ease-out"}); } }
+  if (show) { n.classList.remove("off"); if (n.hidden) { n.hidden = false; soykaUI.move(n, {opacity: [0, 1]}, {duration: 180, easing: "ease-out"}); } }
   else { if (!n.hidden) { n.classList.add("off"); noneT = setTimeout(() => { n.hidden = true; }, 200); } return; }
   n.classList.toggle("over", over > 0); n.classList.toggle("lay", over > 0 && !no);
   $("noneT").textContent = over > 1 ? `Отпустите, чтобы добавить ${over} ${plural(over, "файл", "файла", "файлов")}` : over ? "Отпустите, чтобы добавить" : "Перетащите сюда записи или папку";
@@ -188,7 +190,7 @@ function drawBig(t = 0) {   // большая карточка: t – время
 }
 function tick() { drawBig(); drawFootText(); drawTotal(); }   // ход записи в работе: события идут часто, поэтому меняются только числа
 function renderRunning() { const it = snap && itemOf(snap.running); if (it && !lift && !turning) drawRow(it); tick(); renderRecJob(); }
-function cheer(id) { const e = rows.get(id), s = e && e.querySelector(".s-state"); if (s && tabNow === "t-queue" && itemOf(id)?.state === "done") saysoUI.done(s); }
+function cheer(id) { const e = rows.get(id), s = e && e.querySelector(".s-state"); if (s && tabNow === "t-queue" && itemOf(id)?.state === "done") soykaUI.done(s); }
 
 // ---------------------------------------------------------------- имя и люди в одну строку
 // имя не помещается: выпадает середина. Между словами; не выходит – последнее слово целиком; и так не выходит – где придётся
@@ -252,14 +254,14 @@ const DO = {
   folder: async (it, b) => toast(await api.open_folder(it.id, b.dataset.tag)),
   retry: async it => { await api.retry(it.id); refresh(); },
   fan: it => { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); drawRow(it); },
-  num: (it, b) => saysoUI.pop(b, [{text: "Авто", id: -1}, ...Array.from({length: 10}, (_, k) => ({text: String(k + 1), id: k + 1})).filter(o => o.id >= it.people.length)],
+  num: (it, b) => soykaUI.pop(b, [{text: "Авто", id: -1}, ...Array.from({length: 10}, (_, k) => ({text: String(k + 1), id: k + 1})).filter(o => o.id >= it.people.length)],
     {role: "listbox", value: it.clusters > 0 ? String(it.clusters) : "Авто", pick: async (t, o) => { toast(await api.set_clusters(it.id, o.id)); await refresh(); focusOn(it.id, "num"); }}),
   unperson: async (it, b) => { toast(await api.remove_person(it.id, b.dataset.name)); refresh(); },
   "rename-retry": (it) => { const name = (renameErr[it.id] || {}).name || it.pending_name; delete renameErr[it.id]; doRename(it, name); },
   "rename-cancel": async it => { delete renameErr[it.id]; await api.cancel_rename(it.id); refresh(); },
   ver: (it, b) => {
     const tag = b.dataset.tag, title = modelTitle(tag);
-    saysoUI.pop(b, [FOLDER, "-", {...BIN, text: "Удалить расшифровку", id: "delete"}], {pick: async (t, o) => {
+    soykaUI.pop(b, [FOLDER, "-", {...BIN, text: "Удалить расшифровку", id: "delete"}], {pick: async (t, o) => {
       if (o.id === "folder") return toast(await api.open_folder(it.id, tag));
       if (!await ask(`Удалить расшифровку ${title}?`, "Удалить", "Запись и расшифровки других моделей останутся.")) return;
       const err = await api.delete_result(it.id, tag);
@@ -272,7 +274,7 @@ const DO = {
     const s = it.state, all = it.versions || [], busy = s === "running";
     // у записи на паузе и с ошибкой прежние расшифровки открываются отсюда
     const old = s === "paused" ? all.filter(v => v.review).map(v => ({icon: "file-text", text: `Открыть ${modelTitle(v.tag)}`, id: "open", tag: v.tag})) : [];
-    saysoUI.pop(b, [FOLDER, ...old, ...(!busy && s !== "missing" && (all.length || s === "paused" || s === "error") ? [{icon: "rotate-ccw", text: "Распознать заново", id: "again"}] : []),
+    soykaUI.pop(b, [FOLDER, ...old, ...(!busy && s !== "missing" && (all.length || s === "paused" || s === "error") ? [{icon: "rotate-ccw", text: "Распознать заново", id: "again"}] : []),
       ...(busy ? [] : ["-", {...BIN, text: "Убрать из списка", id: "remove"}])], {pick: async (t, o) => {
       if (o.id === "folder") toast(await api.open_folder(it.id));
       else if (o.id === "open") openReview(it, o.tag);
@@ -319,8 +321,8 @@ function takeOff(it) {
   e._gone = true; snap.items = snap.items.filter(x => x !== it);
   (to ? to.querySelector("[data-do=menu]") : document.querySelector("[data-pick]")).focus({preventScroll: true});
   if (pl.id === it.id) closePlayer();
-  saysoUI.leave(e).then(ok => { if (ok && e._gone) { e.remove(); rows.delete(it.id); opened.delete(it.id); empty(); } });
-  const x = {id: it.id, hush: saysoUI.toast("Запись убрана из списка", {undo: () => putBack(x)})};
+  soykaUI.leave(e).then(ok => { if (ok && e._gone) { e.remove(); rows.delete(it.id); opened.delete(it.id); empty(); } });
+  const x = {id: it.id, hush: soykaUI.toast("Запись убрана из списка", {undo: () => putBack(x)})};
   off.push(x);
   x.out = api.remove(it.id).then(refresh);
 }
@@ -346,12 +348,12 @@ $("queue").addEventListener("pointerdown", e => {
   if (!g || e.button || editing) return;
   if (turning) return; if (landed) landed();
   e.preventDefault(); g.focus({preventScroll: true});
-  const row = g.closest(".s-row"), v = saysoUI.track(); v.add(e);
+  const row = g.closest(".s-row"), v = soykaUI.track(); v.add(e);
   lift = {row, dy: e.clientY - row.getBoundingClientRect().top, y: e.clientY, v};
   row.classList.add("lift"); document.body.classList.add("holding"); carry();
 });
 // строка n уступает место row: доезжает с того места, где её видно
-function hop(row, n, d) { const a = n.offsetTop + saysoUI.shiftOf(n); d < 0 ? n.before(row) : n.after(row); saysoUI.settle(n, a - n.offsetTop); }
+function hop(row, n, d) { const a = n.offsetTop + soykaUI.shiftOf(n); d < 0 ? n.before(row) : n.after(row); soykaUI.settle(n, a - n.offsetTop); }
 function carry() {
   const {row, dy, y} = lift, top = () => $("queue").getBoundingClientRect().top, mid = () => y - dy - top() + row.offsetHeight / 2;
   for (const d of [-1, 1]) {
@@ -359,7 +361,7 @@ function carry() {
       hop(row, n, d);
     }
   }
-  saysoUI.hold(row, lift.at = y - dy - top() - row.offsetTop);
+  soykaUI.hold(row, lift.at = y - dy - top() - row.offsetTop);
 }
 addEventListener("pointermove", e => {
   if (!lift) return;
@@ -373,7 +375,7 @@ function drop() {   // строка доезжает до места, поряд
   if (!lift) return;
   const {row, at, v} = lift;
   lift = null; document.body.classList.remove("holding"); row.classList.remove("lift");
-  saysoUI.settle(row, at, v.get()[1]);   // летит на место с той скоростью, с какой отпустили
+  soykaUI.settle(row, at, v.get()[1]);   // летит на место с той скоростью, с какой отпустили
   row.style.zIndex = 4; setTimeout(() => { row.style.zIndex = ""; }, 400);
   focusOn(row.dataset.id, "grip");   // строка переезжала – фокус с неё слетел
   keepOrder(row.dataset.id);
@@ -397,8 +399,8 @@ $("queue").addEventListener("keydown", e => {
   e.preventDefault(); if (turning) return; if (landed) landed();
   const row = e.target.closest(".s-row"), d = e.key === "ArrowUp" ? -1 : 1, n = beside(row, d);
   if (!n) return;
-  const a = row.offsetTop + saysoUI.shiftOf(row);
-  hop(row, n, d); saysoUI.settle(row, a - row.offsetTop);
+  const a = row.offsetTop + soykaUI.shiftOf(row);
+  hop(row, n, d); soykaUI.settle(row, a - row.offsetTop);
   e.target.focus({preventScroll: true}); row.scrollIntoView({block: "nearest"}); keepOrder(row.dataset.id);
 });
 
@@ -410,9 +412,9 @@ function arrive(list) {
   if (tabNow !== "t-queue") return;
   list[list.length - 1].scrollIntoView({block: "nearest"}); fitRows();
   list.forEach((e, k) => {
-    if (returning.delete(e.dataset.id)) { e.hidden = true; saysoUI.back(e); return; }
+    if (returning.delete(e.dataset.id)) { e.hidden = true; soykaUI.back(e); return; }
     const n = Math.min(k, 12);
-    saysoUI.move(e, {opacity: [0, 1], transform: ["translateY(24px)", "none"]}, {duration: 350, delay: n * 40, easing: saysoUI.ease("spring")});
+    soykaUI.move(e, {opacity: [0, 1], transform: ["translateY(24px)", "none"]}, {duration: 350, delay: n * 40, easing: soykaUI.ease("spring")});
     e.animate({backgroundColor: ["var(--accent-subtle)", "var(--accent-subtle)", "var(--surface1)"]}, {duration: 1600, delay: 200 + n * 40});
   });
 }
@@ -422,8 +424,8 @@ function dropShow(n) {   // 0 – файлы унесли или отпусти�
   const none = !$("queue").children.length, end = () => { if (!over) empty(); };
   over = n; if (n || !none) empty();
   if (swell) swell.stop();
-  if (!saysoUI.springy()) { rise = n ? 1 : 0; return empty(); }
-  swell = Motion.animate(rise, n ? 1 : 0, {...saysoUI.spring(n ? .45 : .3, n ? .25 : 0), onUpdate: v => { rise = Math.max(0, v); if (!over) drawHush(0); }, onComplete: end});
+  if (!soykaUI.springy()) { rise = n ? 1 : 0; return empty(); }
+  swell = Motion.animate(rise, n ? 1 : 0, {...soykaUI.spring(n ? .45 : .3, n ? .25 : 0), onUpdate: v => { rise = Math.max(0, v); if (!over) drawHush(0); }, onComplete: end});
 }
 let dropT = 0;
 const dropHide = () => dropShow(0), isFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files"), asked = () => document.querySelector("dialog[open]");

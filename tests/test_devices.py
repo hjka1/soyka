@@ -8,7 +8,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from asr import devices, gigaam  # noqa: E402
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 
 
 def test_cpu_threads_hybrid_takes_fast_core_threads():
@@ -63,9 +63,9 @@ def test_unavailable_device_is_reported_before_loading(monkeypatch):
     import asr
 
     monkeypatch.setattr(devices, "intel_gpu", lambda: devices.Device("intel", "Видеокарта Intel", False, "нет"))
-    with pytest.raises(SaysoError, match="недоступна: нет"):
+    with pytest.raises(SoykaError, match="недоступна: нет"):
         asr.create("gigaam-v4-rnnt", device="intel")
-    with pytest.raises(SaysoError, match="не работает на «intel»"):
+    with pytest.raises(SoykaError, match="не работает на «intel»"):
         asr.create("whisper", device="intel")
 
 

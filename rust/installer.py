@@ -1,4 +1,4 @@
-"""Установщик sayso для Windows -> rust\\target\\release\\bundle\\nsis\\Sayso_<версия>_x64-setup.exe
+"""Установщик soyka для Windows -> rust\\target\\release\\bundle\\nsis\\Soyka_<версия>_x64-setup.exe
 
     venv\\Scripts\\python rust\\installer.py
 
@@ -24,7 +24,7 @@ TAURI = "@tauri-apps/cli@2.13.1"
 # сборки последнего дня месяца BtbN не удаляет
 FFMPEG = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip"
 FFMPEG_SHA256 = "6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7"
-NEEDED = ("sayso.exe", "transcribe.dll", "ggml-vulkan.dll", "sayso_whisper.dll")
+NEEDED = ("soyka.exe", "transcribe.dll", "ggml-vulkan.dll", "soyka_whisper.dll")
 
 
 def ffmpeg(dst: Path) -> None:
@@ -54,7 +54,7 @@ def runtime(dst: Path) -> None:
 
 def main() -> None:
     env = {**os.environ, "TRANSCRIBE_DIR": str(TARGET / "transcribe"), "CI": "true"}
-    subprocess.run(["cargo", "build", "--release", "-p", "sayso-window"], cwd=HERE, check=True, env=env)
+    subprocess.run(["cargo", "build", "--release", "-p", "soyka-window"], cwd=HERE, check=True, env=env)
     lost = [n for n in NEEDED if not (TARGET / "release" / n).exists()]
     if lost:
         sys.exit(f"нет {', '.join(lost)} в target\\release: сначала сборка из README.md")

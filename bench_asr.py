@@ -24,7 +24,7 @@ import errors
 import places
 import results
 from bench_quality import best_mapping
-from errors import SaysoError
+from errors import SoykaError
 
 WORD = re.compile(r"[^\W_]+")  # буквы и цифры любого алфавита: größer, қазақ – одно слово
 NEAR = 1.0  # слово модели дальше этого от слова эталона = говорящий не найден
@@ -146,7 +146,7 @@ def main() -> int:
     parsed = results.parse(js)
     autos = find_autos(parsed[0].folder if parsed else js.parent, base)
     if not autos:
-        raise SaysoError(f"У записи {base} нет <модель>\\{results.SERVICE_DIR}\\{base}{results.AUTO}: "
+        raise SoykaError(f"У записи {base} нет <модель>\\{results.SERVICE_DIR}\\{base}{results.AUTO}: "
                          f"их пишет transcribe.bat --speakers")
     times = {}
     if args.times:
@@ -159,7 +159,7 @@ def main() -> int:
                     print(f"--times: строка не разобрана, нужно «модель<TAB>секунды»: {line!r}")
     words = [w for tr in truth["turns"] for w in tr["words"]]
     if not words:
-        raise SaysoError(f"В {js.name} нет ни одного слова: сравнивать не с чем")
+        raise SoykaError(f"В {js.name} нет ни одного слова: сравнивать не с чем")
     hi = min(args.hi, max(w["e"] for w in words) + 1)
     span = f"{args.lo:.0f}–{hi:.0f} с"
 

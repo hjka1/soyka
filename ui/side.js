@@ -11,7 +11,7 @@ function choice(id, opts, value, {off = "", none = "…", pick} = {}) {   // opt
   b.disabled = !!off || !cur;
   b.toggleAttribute("data-single", one); b.tabIndex = one ? -1 : 0;
   one ? b.removeAttribute("aria-haspopup") : b.setAttribute("aria-haspopup", "listbox");
-  b.onclick = () => { if (!one) saysoUI.pop(b, opts, {role: "listbox", value: text, pick: (t, o) => { if (o.id !== value) pick(o.id); }}); };
+  b.onclick = () => { if (!one) soykaUI.pop(b, opts, {role: "listbox", value: text, pick: (t, o) => { if (o.id !== value) pick(o.id); }}); };
   tip(b.closest(".s-field"), off);
 }
 const tip = (e, text) => { if (!e) return; if (text) e.dataset.tip = text; else delete e.dataset.tip; };   // недоступная кнопка подсказку не покажет – её показывает поле
@@ -44,8 +44,8 @@ function langOrder(codes) {
 async function setOptions(changes) { toast(await api.set_options(changes)); refresh(); }
 $("qRoles").onchange = async e => {   // плашки с числом участников у ждущих записей появляются и уходят вместе с переключателем
   const on = e.target.checked, nums = () => [...document.querySelectorAll("#queue button.num")];
-  const go = k => nums().map((b, i) => saysoUI.move(b, {opacity: k ? [0, 1] : [1, 0], transform: k ? ["scale(.8)", "none"] : ["none", "scale(.8)"]},
-    {duration: k ? 350 : 150, delay: i * 30, easing: saysoUI.ease(k ? "spring" : "ease-out"), fill: "both"}));
+  const go = k => nums().map((b, i) => soykaUI.move(b, {opacity: k ? [0, 1] : [1, 0], transform: k ? ["scale(.8)", "none"] : ["none", "scale(.8)"]},
+    {duration: k ? 350 : 150, delay: i * 30, easing: soykaUI.ease(k ? "spring" : "ease-out"), fill: "both"}));
   if (!on) go(false);
   toast(await api.set_options({speakers: on})); await refresh();
   if (!on) nums().forEach(b => b.getAnimations().forEach(a => a.cancel()));   // остались: у записи свои «Спикеры» или менять нельзя
@@ -76,7 +76,7 @@ function drawNeeds() {   // строки появляются и уходят с
     const ready = !x && got && was === "load|" + got, held = e.contains(document.activeElement);
     e.dataset.k = now; clearTimeout(e._t);
     if (ready) {
-      e.innerHTML = `<span class="s-state"></span>`; saysoUI.done(e.firstChild, "Скачано");
+      e.innerHTML = `<span class="s-state"></span>`; soykaUI.done(e.firstChild, "Скачано");
       e._t = setTimeout(() => { if (!e.dataset.k) fold(e, false); }, 1500); return;
     }
     if (!kind) return fold(e, false);
@@ -94,12 +94,12 @@ function fold(e, on) {   // высота вместе с отступом: то,
   const full = e.offsetHeight, end = () => { e.style.overflow = ""; if (!on) { e.hidden = true; e.innerHTML = ""; } };
   if (!e.offsetParent) return end();
   e.style.overflow = "clip";
-  saysoUI.move(e, {height: [h + "px", (on ? full : 0) + "px"], paddingTop: [pad, on ? "8px" : "0px"], opacity: [o, on ? 1 : 0]},
-    {duration: on ? 350 : 200, easing: saysoUI.ease(on ? "spring" : "ease-out")}).finished.then(end, () => {});
+  soykaUI.move(e, {height: [h + "px", (on ? full : 0) + "px"], paddingTop: [pad, on ? "8px" : "0px"], opacity: [o, on ? 1 : 0]},
+    {duration: on ? 350 : 200, easing: soykaUI.ease(on ? "spring" : "ease-out")}).finished.then(end, () => {});
 }
 function drawPct() {
   document.querySelectorAll("[data-pct]").forEach(s => {
-    s.closest(".load").querySelector(".s-bar i").style.transform = `scaleX(${dl.pct / 100})`; saysoUI.roll(s, dl.pct + " %");
+    s.closest(".load").querySelector(".s-bar i").style.transform = `scaleX(${dl.pct / 100})`; soykaUI.roll(s, dl.pct + " %");
   });
 }
 async function getModel(key) { const msg = await api.download_model(key); if (msg) { toast(msg); loadModels(); } }
@@ -134,7 +134,7 @@ function drawTotal() {
   total.classList.toggle("busy", busy);
   if (m === shownMin) return;
   const step = shownMin >= 0 && m > shownMin, hour = step && m % 60 === 0; shownMin = m;
-  saysoUI.roll($("totalNow"), span(m)); total.setAttribute("aria-label", `Распознано за всё время: ${span(m)}`);
+  soykaUI.roll($("totalNow"), span(m)); total.setAttribute("aria-label", `Распознано за всё время: ${span(m)}`);
   if (busy && step) { total.classList.remove("beat"); total.offsetWidth; total.classList.add("beat"); }
   const shown = sum.matches(":popover-open");
   if (shown) { tideH(); if (hot < 0) big(m); else if (hot === DAYS - 1) big(dayMin(hot)); }
@@ -169,8 +169,8 @@ sum.addEventListener("beforetoggle", e => {
   hot = -1; tide.classList.remove("hot"); $("sumSay").textContent = "распознано за всё время"; $("sumFrom").textContent = dayName(0); tideH();
   // число набегает до итога, волна проходит слева направо
   big(all);
-  if (!saysoUI.springy() || back) return;
+  if (!soykaUI.springy() || back) return;
   count = Motion.animate(0, all, {duration: .7, ease: [.22, 1, .36, 1], onUpdate: big, onComplete: () => big(hot < 0 ? allMin() : dayMin(hot))});
-  [...tide.children].forEach((b, i) => saysoUI.move(b, {transform: ["scaleY(.04)", "none"], opacity: [.2, 1]}, {duration: 600, delay: 60 + i * 9, easing: saysoUI.ease("spring-pop")}));
+  [...tide.children].forEach((b, i) => soykaUI.move(b, {transform: ["scaleY(.04)", "none"], opacity: [.2, 1]}, {duration: 600, delay: 60 + i * 9, easing: soykaUI.ease("spring-pop")}));
 });
 sum.addEventListener("toggle", e => total.setAttribute("aria-expanded", String(e.newState === "open")));

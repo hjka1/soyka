@@ -2,8 +2,9 @@
 диктофона.
 
 Запись диктофона с микрофоном и звуком компьютера – .m4a с тремя дорожками: общая (её играют плееры
-и берёт ffmpeg по умолчанию), микрофон, звук компьютера. Дорожки помечены handler_name sayso-mix,
-sayso-mic, sayso-sys: по ним распознавание знает, кто говорил в микрофон. ffmpeg и ffprobe ищутся здесь и только здесь (exe): рядом с программой – в папке ffmpeg\\
+и берёт ffmpeg по умолчанию), микрофон, звук компьютера. Дорожки помечены handler_name soyka-mix,
+soyka-mic, soyka-sys (в записях до переименования программы – sayso-…): по ним распознавание знает,
+кто говорил в микрофон. ffmpeg и ffprobe ищутся здесь и только здесь (exe): рядом с программой – в папке ffmpeg\\
 (или ffmpeg\\bin, как в архиве gyan.dev) или в самой папке программы (так их положит сборка .exe),
 иначе – в PATH.
 """
@@ -17,12 +18,12 @@ from pathlib import Path
 from typing import Callable
 
 import places
-from errors import SaysoError
+from errors import SoykaError
 
 INSTALL = "установите его (winget install Gyan.FFmpeg) и перезапустите программу"
 
 
-class AudioError(SaysoError):
+class AudioError(SoykaError):
     """ffmpeg не найден или не справился; текст – для человека, с объяснением самого ffmpeg."""
 
 
@@ -74,7 +75,8 @@ def _why(r: subprocess.CompletedProcess, last_line: bool = True) -> str:
     return err.splitlines()[-1] if last_line else err[-300:]
 
 
-TRACK = "sayso-"  # метка дорожек диктофона: sayso-mix, sayso-mic, sayso-sys
+TRACK = "soyka-"  # метка дорожек диктофона: soyka-mix, soyka-mic, soyka-sys
+OLD_TRACK = "sayso-"  # прежнее имя программы: такими помечены записи до 24.12.2026
 
 
 def to_wav(src: Path, dst: Path, track: int | None = None, cancel: Callable[[], bool] | None = None) -> None:
@@ -126,7 +128,7 @@ def tracks(path: Path) -> dict[str, int]:
     if r.returncode:
         return {}
     names = [line.strip() for line in r.stdout.splitlines()]
-    out = {n[len(TRACK):]: i for i, n in enumerate(names) if n.startswith(TRACK)}
+    out = {n[len(TRACK):]: i for i, n in enumerate(names) if n.startswith((TRACK, OLD_TRACK))}  # длина одна
     return out if {"mix", "mic", "sys"} <= set(out) else {}
 
 

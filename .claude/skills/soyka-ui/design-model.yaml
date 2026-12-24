@@ -1,5 +1,5 @@
-# Единый источник значений sayso-ui. Меняется здесь, затем в assets/sayso-ui.css, затем build_library.py.
-name: "sayso-ui"
+# Единый источник значений soyka-ui. Меняется здесь, затем в assets/soyka-ui.css, затем build_library.py.
+name: "soyka-ui"
 philosophy: "Студия звукозаписи ночью: стекло над небом, светится только звук, текст главный."
 primary_mode: "both"
 brand_domain: "расшифровка записей с говорящими, настольная программа для Windows"
@@ -17,7 +17,7 @@ sources:
     - "подсветка за указателем только в меню и вкладках"
     - "стекло включается и выключается в настройках программы, а не по настройке прозрачности Windows"
 
-# цвета и размеры – ровно как в assets/sayso-ui.css
+# цвета и размеры – ровно как в assets/soyka-ui.css
 tokens:
   colors:
     light:

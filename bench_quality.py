@@ -22,7 +22,7 @@ import errors
 import places
 import results
 import speakers as sp
-from errors import SaysoError
+from errors import SoykaError
 
 
 # ---------------------------------------------------------------- сравнение двух разметок
@@ -171,7 +171,7 @@ def main() -> int:
         parsed = results.parse(js)  # правки – в <папка записи>/<модель>/служебные, запись – в папке записи
         media = (parsed[0].folder if parsed else js.parent) / (truth.get("media") or "")
         if not media.exists():
-            raise SaysoError(f"Запись не найдена: {media}")
+            raise SoykaError(f"Запись не найдена: {media}")
         th = [float(x) for x in args.sweep.split(",") if x.strip()]
         cl = [int(x) for x in args.sweep_clusters.split(",") if x.strip()]
         print(f"Перебор на {media.name}: каждый вариант = полная диаризация, это минуты")

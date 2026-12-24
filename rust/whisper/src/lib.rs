@@ -1,5 +1,5 @@
-//! Whisper для sayso: простые функции C поверх движка (engine/). Ответы – строки JSON, их отдают обратно в
-//! sayso_whisper_free. Кто вызывает – ../src/whisper.rs.
+//! Whisper для soyka: простые функции C поверх движка (engine/). Ответы – строки JSON, их отдают обратно в
+//! soyka_whisper_free. Кто вызывает – ../src/whisper.rs.
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -32,7 +32,7 @@ unsafe fn text(s: *const c_char) -> String {
 
 /// Видеокарты: [{"index", "name", "discrete"}].
 #[no_mangle]
-pub extern "C" fn sayso_whisper_cards() -> *mut c_char {
+pub extern "C" fn soyka_whisper_cards() -> *mut c_char {
     guarded(|| Ok(list_gpu_devices().iter().map(|d| json!({"index": d.index, "name": d.description, "discrete": d.device_type == GPUDeviceType::Gpu})).collect()))
 }
 
@@ -40,7 +40,7 @@ pub extern "C" fn sayso_whisper_cards() -> *mut c_char {
 /// # Safety
 /// path – строка C, out – куда записать.
 #[no_mangle]
-pub unsafe extern "C" fn sayso_whisper_open(path: *const c_char, threads: i32, card: i32, out: *mut *mut Engine) -> *mut c_char {
+pub unsafe extern "C" fn soyka_whisper_open(path: *const c_char, threads: i32, card: i32, out: *mut *mut Engine) -> *mut c_char {
     let path = text(path);
     guarded(|| {
         let options = WhisperOptions { n_threads: threads, use_gpu: card >= 0, gpu_device: card.max(0) };
@@ -56,9 +56,9 @@ pub unsafe extern "C" fn sayso_whisper_open(path: *const c_char, threads: i32, c
 /// Кусок до 30 с (16 кГц) -> {"lang", "words": [[с, по, "слово"]]}, секунды – от начала куска; {"stopped"}; {"error"}.
 /// lang – код языка или пусто: определить.
 /// # Safety
-/// engine – из sayso_whisper_open, samples – n чисел, lang – строка C; один вызов за раз.
+/// engine – из soyka_whisper_open, samples – n чисел, lang – строка C; один вызов за раз.
 #[no_mangle]
-pub unsafe extern "C" fn sayso_whisper_run(engine: *mut Engine, samples: *const f32, n: usize, lang: *const c_char, stop: Stop, data: *const c_void) -> *mut c_char {
+pub unsafe extern "C" fn soyka_whisper_run(engine: *mut Engine, samples: *const f32, n: usize, lang: *const c_char, stop: Stop, data: *const c_void) -> *mut c_char {
     let (engine, samples, lang) = (&mut *engine, std::slice::from_raw_parts(samples, n), text(lang));
     let data = data as usize; // указатель не Send, а отмену спрашивают в этом же потоке
     guarded(|| {
@@ -86,13 +86,13 @@ pub unsafe extern "C" fn sayso_whisper_run(engine: *mut Engine, samples: *const 
 /// # Safety
 /// s – ответ одной из функций выше.
 #[no_mangle]
-pub unsafe extern "C" fn sayso_whisper_free(s: *mut c_char) {
+pub unsafe extern "C" fn soyka_whisper_free(s: *mut c_char) {
     drop(CString::from_raw(s));
 }
 
 /// # Safety
-/// engine – из sayso_whisper_open, больше не нужен.
+/// engine – из soyka_whisper_open, больше не нужен.
 #[no_mangle]
-pub unsafe extern "C" fn sayso_whisper_close(engine: *mut Engine) {
+pub unsafe extern "C" fn soyka_whisper_close(engine: *mut Engine) {
     drop(Box::from_raw(engine));
 }

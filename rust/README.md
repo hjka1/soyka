@@ -1,4 +1,4 @@
-# sayso на Rust
+# soyka на Rust
 
 Перенос программы с Python: запись → текст (GigaAM v4 и Multilingual-v2 через transcribe.cpp, Whisper – своим движком) → спикеры → те же файлы, что пишет Python,
 очередь, правки, модели, плеер, диктофон с текстом на ходу. Будущая основная версия; пока основная – на Python.
@@ -10,12 +10,12 @@
 ```powershell
 venv\Scripts\python rust\prebuilt.py    # один раз: transcribe.cpp из пакета Python, ggml для Whisper (21 МБ с GitHub)
 cd rust
-whisper\build.bat                        # один раз и после правок в whisper\: sayso_whisper.dll рядом с программой
-$env:TRANSCRIBE_DIR = "C:\Agents\sayso\rust\target\transcribe"
+whisper\build.bat                        # один раз и после правок в whisper\: soyka_whisper.dll рядом с программой
+$env:TRANSCRIBE_DIR = "$PWD\target\transcribe"
 cargo build --release
 # пауза, «Стоп», продолжение на настоящей записи (2 минуты):
-$env:SAYSO_TEST_RECORDING = "<запись>"; cargo test --release --test stop -- --ignored --nocapture
-# то же с другой моделью: $env:SAYSO_TEST_MODEL = "whisper-medium" или "gigaam-ml-v2"; $env:SAYSO_TEST_DEVICE = "vulkan"
+$env:SOYKA_TEST_RECORDING = "<запись>"; cargo test --release --test stop -- --ignored --nocapture
+# то же с другой моделью: $env:SOYKA_TEST_MODEL = "whisper-medium" или "gigaam-ml-v2"; $env:SOYKA_TEST_DEVICE = "vulkan"
 ```
 
 Первая сборка качает sherpa-onnx (120 МБ, статическая библиотека) с GitHub.
@@ -42,8 +42,8 @@ cargo test --profile quick --lib
 ## Запустить
 
 ```powershell
-$env:SAYSO_HOME = "<папка данных>"   # не задана – %LOCALAPPDATA%\sayso-rust; данные нынешней sayso не трогает
-rust\target\release\sayso-probe.exe <запись> [--model whisper-medium|gigaam-ml-v2] [--lang ru] --speakers [--clusters N] [--device cpu|vulkan] [--force]
+$env:SOYKA_HOME = "<папка данных>"   # не задана – %LOCALAPPDATA%\soyka-rust; данные нынешней soyka не трогает
+rust\target\release\soyka-probe.exe <запись> [--model whisper-medium|gigaam-ml-v2] [--lang ru] --speakers [--clusters N] [--device cpu|vulkan] [--force]
 ```
 
 Папка моделей берётся из `settings.json` в папке данных (`"models_dir"`), как у Python.
@@ -51,18 +51,18 @@ rust\target\release\sayso-probe.exe <запись> [--model whisper-medium|gigaa
 Окно – та же страница `ui/`, что у Python, без изменений; мост к ней – `src/api.rs`, само окно (Tauri 2) – `window/`:
 
 ```powershell
-cargo run --profile quick -p sayso-window      # для разработки
-cargo build --release -p sayso-window          # target\release\sayso.exe, 10 минут
-.\sayso.bat                                    # открыть собранное с моделями из этой папки проекта
+cargo run --profile quick -p soyka-window      # для разработки
+cargo build --release -p soyka-window          # target\release\soyka.exe, 10 минут
+.\soyka.bat                                    # открыть собранное с моделями из этой папки проекта
 ```
 
-Программа в одной папке данных работает одна (`sayso.lock`, `places::claim`): вторая копия показывает окно первой и выходит,
+Программа в одной папке данных работает одна (`soyka.lock`, `places::claim`): вторая копия показывает окно первой и выходит,
 а если первая ещё закрывается – дожидается её и открывается сама.
 
-## Данные прежней sayso
+## Данные прежней версии (на Python)
 
 ```powershell
-rust\target\release\sayso-probe.exe --bring C:\Agents\sayso   # папка, где у прежней settings.json и voices\
+rust\target\release\soyka-probe.exe --bring <папка>   # папка, где у прежней settings.json и voices\
 ```
 
 Копирует голоса, имя, папки, вид окна и счётчик распознанного. Только то, чего ещё нет: прежняя папка не меняется,
@@ -79,7 +79,7 @@ rust\target\release\sayso-probe.exe --bring C:\Agents\sayso   # папка, гд
 venv\Scripts\python rust\installer.py    # сам собирает программу, около 12 минут
 ```
 
-Получается `target\release\bundle\nsis\Sayso_<версия>_x64-setup.exe`. Ставит в `%LOCALAPPDATA%\Sayso` без прав администратора:
+Получается `target\release\bundle\nsis\Soyka_<версия>_x64-setup.exe`. Ставит в `%LOCALAPPDATA%\Soyka` без прав администратора:
 программа, библиотеки, среда C++ из Build Tools, FFmpeg (LGPL) и `Лицензии.txt` (собирает `licenses.py`; у чего лицензии нет – сборка встанет).
 Моделей внутри нет. Файл не подписан: SmartScreen предупредит о неизвестном издателе.
 
@@ -116,7 +116,7 @@ GigaAM v4 на этой записи быстрее в 2,6 раза (24 и 15 с
 
 Движок – порт whisper.cpp на Rust из проекта [vibe](https://github.com/thewh1teagle/vibe) (MIT, коммит 0a957b0), лежит
 в `whisper/engine`, лицензия рядом. Внутри ggml 0.22 с Vulkan: любая видеокарта, Vulkan SDK не нужен. Собирается отдельной
-`sayso_whisper.dll` (58 МБ): её ggml требует динамической среды C++, а sherpa-onnx в программе – статической.
+`soyka_whisper.dll` (58 МБ): её ggml требует динамической среды C++, а sherpa-onnx в программе – статической.
 
 Что изменено в движке (`engine/src/full.rs`):
 
@@ -129,7 +129,7 @@ Whisper medium, 7 минут, эталон 902 слова (23.12.2026, i5-13500H
 
 | Движок | Ошибок в словах | Пропало слов | Текст, с |
 |---|---|---|---|
-| faster-whisper (sayso на Python), процессор, два прогона | 7,8 и 11,6 % | 23 и 37 | 196 |
+| faster-whisper (soyka на Python), процессор, два прогона | 7,8 и 11,6 % | 23 и 37 | 196 |
 | vibe как есть, видеокарта | 17,3 % | 75 | 152 |
 | с изменениями в этой программе, видеокарта | 13,1 % | 50 | 120 |
 | то же, процессор | 14,4 % | 46 | 228 |

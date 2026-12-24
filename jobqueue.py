@@ -31,7 +31,7 @@ import estimate
 import places
 import rename
 import results
-from errors import SaysoError
+from errors import SoykaError
 from pipeline import MEDIA_EXT, Job, Options, Runner, Stop, text_complete
 
 QUEUE_VERSION = 1
@@ -447,7 +447,7 @@ class Worker:
         if self.busy:
             return False
         self.stop_after = self._stopping = self._paused = False
-        self._thread = threading.Thread(target=self._loop, name="sayso-queue", daemon=True)
+        self._thread = threading.Thread(target=self._loop, name="soyka-queue", daemon=True)
         self._thread.start()
         return True
 
@@ -594,7 +594,7 @@ class Worker:
             item, st = self.item_state(id)
         except KeyError:
             return "Записи больше нет в очереди"
-        except SaysoError as e:  # испорчен settings.json
+        except SoykaError as e:  # испорчен settings.json
             return str(e)
         return people_block(item, st["state"], self.queue.opts)
 
@@ -622,14 +622,14 @@ class Worker:
                 return None if busy else results.Result.of(Path(item.path), tag)
             item, st = self.item_state(id)
             return results.Result.of(Path(item.path), st["result"]) if st["state"] == "done" else None
-        except (KeyError, SaysoError):
+        except (KeyError, SoykaError):
             return None
 
     def snapshot(self) -> dict:
         """Всё для отрисовки окна: настройки, записи с состоянием и оценкой времени."""
         try:
             runner = self.probe()
-        except SaysoError as e:  # испорчен settings.json: окно покажет причину, а не закроется
+        except SoykaError as e:  # испорчен settings.json: окно покажет причину, а не закроется
             return {"options": {k: getattr(self.queue.opts, k) for k in OPTION_KEYS}, "settings_error": str(e),
                     "items": [{**dataclasses.asdict(i), "name": Path(i.path).name, "state": "unknown",
                                "uses_speakers": i.uses_speakers(self.queue.opts), "people_block": str(e), "lost": []}

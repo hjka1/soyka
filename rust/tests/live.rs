@@ -1,12 +1,12 @@
-//! Текст на ходу на настоящей записи, быстрее реального времени: SAYSO_HOME (с моделями) и SAYSO_TEST_RECORDING.
+//! Текст на ходу на настоящей записи, быстрее реального времени: SOYKA_HOME (с моделями) и SOYKA_TEST_RECORDING.
 //! cargo test --profile quick --test live -- --ignored --nocapture
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use sayso_probe::session::{Draft, Engine, Live, Setup};
-use sayso_probe::voices::Voices;
-use sayso_probe::{audio, cpu, people, places, results, Src};
+use soyka_probe::session::{Draft, Engine, Live, Setup};
+use soyka_probe::voices::Voices;
+use soyka_probe::{audio, cpu, people, places, results, Src};
 
 fn engine() -> Arc<Mutex<Engine>> {
     let (d, threads) = (places::models().unwrap(), cpu::threads());
@@ -43,8 +43,8 @@ fn microphone(x: &[f32]) -> Vec<f32> {
 #[test]
 #[ignore]
 fn room_and_call() {
-    let x = audio::read(&PathBuf::from(std::env::var("SAYSO_TEST_RECORDING").unwrap()), None, &|| false).unwrap();
-    let out = std::env::temp_dir().join(format!("sayso-live-{}", std::process::id()));
+    let x = audio::read(&PathBuf::from(std::env::var("SOYKA_TEST_RECORDING").unwrap()), None, &|| false).unwrap();
+    let out = std::env::temp_dir().join(format!("soyka-live-{}", std::process::id()));
     let e = engine();
     let room = run(&e, &out.join("комната/комната.m4a"), &[(Src::Mic, x.clone())]);
     assert!(room.phrases.len() > 20 && room.covered.len() == 1);

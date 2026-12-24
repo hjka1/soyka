@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 
 import places  # noqa: E402
 import people  # noqa: E402
@@ -22,20 +22,20 @@ def home(tmp_path, monkeypatch):
 
 
 def test_data_folder_from_sources_portable_exe_and_installed_exe(tmp_path):
-    app = tmp_path / "Program Files" / "sayso"
+    app = tmp_path / "Program Files" / "soyka"
     app.mkdir(parents=True)
     local = str(tmp_path / "Local")
     assert places.data_home(False, app, local) == app  # из исходников – рядом с кодом
-    assert places.data_home(True, app, local) == tmp_path / "Local" / "sayso"  # sayso.exe – у пользователя
+    assert places.data_home(True, app, local) == tmp_path / "Local" / "soyka"  # soyka.exe – у пользователя
     (app / "portable.txt").write_text("", encoding="utf-8")
-    assert places.data_home(True, app, local) == app  # переносная – рядом с sayso.exe
+    assert places.data_home(True, app, local) == app  # переносная – рядом с soyka.exe
     (app / "portable.txt").unlink()
     (app / "settings.json").write_text("{}", encoding="utf-8")  # данные уже лежат рядом – там и остаются
     assert places.data_home(True, app, local) == app
 
 
 def test_settings_create_the_data_folder(tmp_path, monkeypatch):
-    monkeypatch.setattr(places, "HOME", tmp_path / "Local" / "sayso")
+    monkeypatch.setattr(places, "HOME", tmp_path / "Local" / "soyka")
     places.save_settings(me="Миша")
     assert places.me() == "Миша"
 
@@ -55,7 +55,7 @@ def test_data_next_to_program_models_folder_from_settings(home, tmp_path_factory
 
 def test_broken_settings_say_what_to_do(home):
     (home / "settings.json").write_text("{oops", encoding="utf-8")
-    with pytest.raises(SaysoError, match="settings.json"):
+    with pytest.raises(SoykaError, match="settings.json"):
         places.models()
 
 
@@ -88,13 +88,13 @@ def test_role_models_download_once_and_only_the_model_is_unpacked(home, monkeypa
 
 def test_settings_shapes_and_paths(home):
     (home / "settings.json").write_text('{"models_dir": 5}', encoding="utf-8")
-    with pytest.raises(SaysoError, match="удалите"):
+    with pytest.raises(SoykaError, match="удалите"):
         places.models()
     places.save_settings(models_dir=None)  # the window can always reset a broken file
     assert places.settings() == {}
-    if sys.platform == "win32":  # путь без диска – правило Windows; на Linux /sayso-models – корень
-        places.save_settings(models_dir="/sayso-models")  # no drive: from the program folder, not the disk root
-        assert places.models() == home / "sayso-models"
+    if sys.platform == "win32":  # путь без диска – правило Windows; на Linux /soyka-models – корень
+        places.save_settings(models_dir="/soyka-models")  # no drive: from the program folder, not the disk root
+        assert places.models() == home / "soyka-models"
 
 
 def test_runner_fetches_role_models_before_recognition(home, monkeypatch):
@@ -113,12 +113,12 @@ def test_runner_fetches_role_models_before_recognition(home, monkeypatch):
 def test_recordings_folder_from_settings_and_voice_list(home, monkeypatch):
     import numpy as np
 
-    assert places.recordings().name == "Записи sayso"
+    assert places.recordings().name == "Записи Soyka"
     folder = "D:/Диктофон" if sys.platform == "win32" else "/mnt/Диктофон"  # путь с диском – как есть
     places.save_settings(recordings_dir=folder)
     assert places.recordings() == Path(folder) and places.queue() == home / "queue.json"
     (home / "settings.json").write_text('{"recordings_dir": 5}', encoding="utf-8")
-    with pytest.raises(SaysoError, match="recordings_dir"):
+    with pytest.raises(SoykaError, match="recordings_dir"):
         places.recordings()
     (home / "voices").mkdir()
     np.save(home / "voices" / "Борис.npy", np.ones((3, 4), dtype=np.float32))

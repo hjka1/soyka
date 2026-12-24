@@ -12,7 +12,7 @@ NODE = shutil.which("node")
 
 def align(words, text, a=0.0, b=None):
     script = (f"global.window = {{}}; require({json.dumps(str(UI))});"
-              f"process.stdout.write(JSON.stringify(window.SaysoReview.align({json.dumps(words)}, {json.dumps(text)}, "
+              f"process.stdout.write(JSON.stringify(window.SoykaReview.align({json.dumps(words)}, {json.dumps(text)}, "
               f"{a}, {a if b is None else b})));")
     out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, encoding="utf-8", check=True)
     return json.loads(out.stdout)

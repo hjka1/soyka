@@ -35,7 +35,7 @@ impl Player {
         let mut token = [0u8; 16];
         getrandom::fill(&mut token).map_err(|e| anyhow::anyhow!("{e}"))?; // чужие страницы и программы адрес не угадают
         let token: String = token.iter().map(|b| format!("{b:02x}")).collect();
-        let cache = std::env::temp_dir().join(format!("sayso-player-{token}"));
+        let cache = std::env::temp_dir().join(format!("soyka-player-{token}"));
         let base = format!("http://{}/{token}", server.local_addr()?);
         let (f, c) = (find.clone(), cache.clone());
         std::thread::spawn(move || {

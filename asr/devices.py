@@ -16,7 +16,7 @@ import sys
 from dataclasses import dataclass
 from typing import Iterable
 
-from errors import SaysoError
+from errors import SoykaError
 from places import NO_WINDOW
 
 CPU, INTEL, CUDA, VULKAN = "cpu", "intel", "cuda", "vulkan"
@@ -300,7 +300,7 @@ def intel_gpu() -> Device:
 
     try:
         ovruntime.activate(default_models())  # скачанный в models/openvino (окно: Настройки → Модели)
-    except SaysoError:
+    except SoykaError:
         pass  # испорченный settings.json: остаётся OpenVINO из окружения, если он есть
     try:
         import openvino as ov
@@ -350,7 +350,7 @@ def nvidia_gpu(need: str) -> Device:
             models = default_models()
             cudalibs.clean(models)
             have = cudalibs.installed(models)
-        except SaysoError:
+        except SoykaError:
             have = cudalibs.in_system()  # испорченный settings.json: остаётся CUDA, установленная в системе
         if not have:
             return Device(CUDA, TITLES[CUDA], False, f"{name}: нужна библиотека cuBLAS, скачайте её в окне "
@@ -370,7 +370,7 @@ def vulkan_gpu() -> Device:
 
     try:
         card = tcpp.vulkan_card(tcpp.library().backends())
-    except (SaysoError, RuntimeError, OSError) as e:
+    except (SoykaError, RuntimeError, OSError) as e:
         return Device(VULKAN, TITLES[VULKAN], False, str(e))
     if card is None:
         return Device(VULKAN, TITLES[VULKAN], False, "видеокарты с Vulkan нет (или не установлен её драйвер)")

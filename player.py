@@ -93,7 +93,7 @@ class Player:
         name = hashlib.sha1(f"{path}|{st.st_size}|{st.st_mtime_ns}".encode()).hexdigest()[:20] + ".m4a"
         with self._lock:
             if self._cache is None:
-                self._cache = Path(tempfile.mkdtemp(prefix="sayso-player-"))
+                self._cache = Path(tempfile.mkdtemp(prefix="soyka-player-"))
             out = self._cache / name
             if not out.exists():
                 self._cache.mkdir(parents=True, exist_ok=True)

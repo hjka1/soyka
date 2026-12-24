@@ -17,7 +17,7 @@ import zipfile
 from pathlib import Path
 
 import status
-from errors import SaysoError
+from errors import SoykaError
 
 VERSION = "12.8.4.1"
 WHEEL = f"nvidia_cublas_cu12-{VERSION}-py3-none-win_amd64.whl"
@@ -69,13 +69,13 @@ def load(models_dir: Path) -> None:
     try:
         _loaded[str(d)] = [ctypes.CDLL(str(d / n)) for n in DLLS]
     except OSError as e:
-        raise SaysoError(f"cuBLAS не загрузилась ({e}): удалите её в Настройки → Модели и скачайте заново")
+        raise SoykaError(f"cuBLAS не загрузилась ({e}): удалите её в Настройки → Модели и скачайте заново")
 
 
 def fetch(models_dir: Path) -> None:
     """Скачать колесо (докачка, sha256), распаковать две библиотеки во временную папку и переложить на место."""
     if sys.platform != "win32":
-        raise SaysoError("cuBLAS скачивается только для Windows; на Linux установите CUDA 12")
+        raise SoykaError("cuBLAS скачивается только для Windows; на Linux установите CUDA 12")
     from .download import download
 
     dst = folder(models_dir)

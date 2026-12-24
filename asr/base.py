@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Iterator
 
-from errors import SaysoError
+from errors import SoykaError
 
 
 @dataclass
@@ -76,7 +76,7 @@ class Backend:
     def check_lang(cls, lang: str) -> str:
         """Язык из --lang, приведённый к коду модели. Проверяется до загрузки модели."""
         if cls.languages is not None and lang not in cls.languages:
-            raise SaysoError(f"{cls.title} не знает язык «{lang}». Есть: {', '.join(cls.languages)}")
+            raise SoykaError(f"{cls.title} не знает язык «{lang}». Есть: {', '.join(cls.languages)}")
         return lang
 
     def __init__(self, device: str = "cpu", models_dir: Path | None = None, model: str | None = None,

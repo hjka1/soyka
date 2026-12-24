@@ -10,9 +10,9 @@ function goPart(name, still) {
   navs.forEach((b, i) => { b.setAttribute("aria-selected", String(i === to)); b.tabIndex = i === to ? 0 : -1; });
   parts.forEach(p => p.hidden = p.dataset.part !== name);
   const shown = parts.find(p => !p.hidden);
-  if (navs[to].offsetWidth) saysoUI.mark(setDlg.querySelector("#navList>.s-mark"), 0, navs[to].offsetTop, 0, still);
-  shown.querySelectorAll(".s-seg").forEach(g => saysoUI.place(g, true));
-  if (!still && from !== to) saysoUI.move(shown, {opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"]}, {duration: 280, easing: saysoUI.ease("ease-out")});
+  if (navs[to].offsetWidth) soykaUI.mark(setDlg.querySelector("#navList>.s-mark"), 0, navs[to].offsetTop, 0, still);
+  shown.querySelectorAll(".s-seg").forEach(g => soykaUI.place(g, true));
+  if (!still && from !== to) soykaUI.move(shown, {opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"]}, {duration: 280, easing: soykaUI.ease("ease-out")});
 }
 setOpener.onclick = e => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
   if (setDlg.open) return;
@@ -71,7 +71,7 @@ $("looks").onchange = e => {
   const v = tone(e.target.value), r = e.target.closest(".look").getBoundingClientRect();
   const at = press || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, detail: 1};
   press = null; saveLook({theme: e.target.value});
-  if (v !== page.dataset.theme) saysoUI.theme(() => setTheme(v), at);
+  if (v !== page.dataset.theme) soykaUI.theme(() => setTheme(v), at);
 };
 // «Стекло» выключено – панели сплошные: видеокарта не размывает то, что под ними
 function showGlass() { $("glassOn").checked = look.glass; page.toggleAttribute("data-solid", !look.glass); }
@@ -82,7 +82,7 @@ fontBtns.forEach(b => {
   b.setAttribute("aria-pressed", String(b.dataset.v === look.font));
   b.onclick = () => {   // ширина слов другая: метки вкладок и обрезанные имена – заново
     if (b.dataset.v === look.font) return;
-    page.dataset.font = b.dataset.v; saysoUI.choose(b); placeTabs(); if (snap) fitRows(); saveLook({font: b.dataset.v});
+    page.dataset.font = b.dataset.v; soykaUI.choose(b); placeTabs(); if (snap) fitRows(); saveLook({font: b.dataset.v});
   };
 });
 // «Меньше движения»: выключены эффекты в самой Windows – движения уже нет, и включить его отсюда нельзя
@@ -90,7 +90,7 @@ const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("calm"), 
 function showCalm() {
   calm.checked = still.matches || look.calm; calm.disabled = still.matches;
   $("calmSay").textContent = still.matches ? "Анимация отключена в настройках Windows." : calmText;
-  saysoUI.less(look.calm);
+  soykaUI.less(look.calm);
 }
 calm.onchange = () => { saveLook({calm: calm.checked}); showCalm(); };
 still.addEventListener("change", showCalm); showCalm();
@@ -186,7 +186,7 @@ function renderModels() {
       : k === "have" ? (r.cache ? "" : `<span class="s-state">${I("check")}${yes}</span>`) : k === "part" ? `<span class="s-help">${part}</span><button class="s-btn ghost icon sm" data-del="${esc(r.key)}" data-tip="Удалить скачанное" aria-label="Удалить скачанное">${I("trash-2")}</button>` : "";
     act.innerHTML = k === "have" ? (r.present ? del : "")
       : k === "get" || k === "part" ? `<button class="s-btn sm" data-get="${esc(r.key)}">${I("download")}Скачать</button>` : "";
-    if (k === "have" && was.startsWith("load|") && got === r.key && m.offsetParent && st.firstChild) saysoUI.done(st.firstChild, yes);
+    if (k === "have" && was.startsWith("load|") && got === r.key && m.offsetParent && st.firstChild) soykaUI.done(st.firstChild, yes);
     if (held) { const b = act.querySelector("button") || st.querySelector("button"); if (b) b.focus(); }
   }
   drawPct(); drawDefault();

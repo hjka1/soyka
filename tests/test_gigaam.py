@@ -8,7 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from errors import SaysoError  # noqa: E402
+from errors import SoykaError  # noqa: E402
 
 from asr import chunks, gigaam  # noqa: E402
 from asr.base import Word  # noqa: E402
@@ -102,11 +102,11 @@ def test_numpy_rnnt_search_matches_model_graph():
 def test_language_is_checked_before_any_work():
     ctc = gigaam.CTCBackend.__new__(gigaam.CTCBackend)  # no model load
     assert ctc.check_lang("ru") == "ru" and ctc.check_lang("en") == "en"
-    with pytest.raises(SaysoError, match="не знает язык"):
+    with pytest.raises(SoykaError, match="не знает язык"):
         ctc.check_lang("de")
     assert gigaam.MultilingualBackend.check_lang("kz") == "kk"
     assert gigaam.MultilingualBackend.check_lang("de") == "de"
-    with pytest.raises(SaysoError, match="не знает язык"):
+    with pytest.raises(SoykaError, match="не знает язык"):
         gigaam.RNNTBackend.check_lang("de")
     assert __import__("asr").backend_class("whisper").check_lang("ja") == "ja"  # Whisper: any language
 

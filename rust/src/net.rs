@@ -6,7 +6,7 @@ use anyhow::Result;
 
 pub fn agent(url: &str) -> Result<ureq::Agent> {
     let wait = Duration::from_secs(30);
-    let mut b = ureq::AgentBuilder::new().timeout_connect(wait).timeout_read(wait).user_agent("sayso");
+    let mut b = ureq::AgentBuilder::new().timeout_connect(wait).timeout_read(wait).user_agent("soyka");
     #[cfg(windows)] // проверяет сертификаты сама Windows: в её хранилище есть и сертификат компании
     {
         b = b.tls_connector(std::sync::Arc::new(native_tls::TlsConnector::new()?));

@@ -17,7 +17,7 @@ import asr
 import catalog
 import places
 import status
-from errors import SaysoError
+from errors import SoykaError
 from jobqueue import Worker
 
 
@@ -84,7 +84,7 @@ class ModelStore:
         """Модели для настроек: скачана ли, размер; OpenVINO – только при видеокарте Intel, cuBLAS – при NVIDIA."""
         try:
             d = places.models()
-        except SaysoError as e:
+        except SoykaError as e:
             return {"error": str(e), "rows": []}
         from asr import devices
 
@@ -102,7 +102,7 @@ class ModelStore:
                 with_speakers = self.worker.needs_speakers()
             opts = dataclasses.replace(self.worker.queue.opts, speakers=with_speakers)
             return catalog.missing(opts, places.models())
-        except (SaysoError, OSError):  # испорченные настройки, недоступный диск: скажет сам запуск
+        except (SoykaError, OSError):  # испорченные настройки, недоступный диск: скажет сам запуск
             return []
 
     # ---------------------------------------------------------------- «Начать»
@@ -156,7 +156,7 @@ class ModelStore:
         """Скачать в фоне, по одной; ход – событиями download, конец каждой – событием models."""
         try:
             d = places.models()
-        except SaysoError as e:
+        except SoykaError as e:
             return str(e)
         with self._lock:
             if self.worker.busy:
@@ -244,7 +244,7 @@ class ModelStore:
             gc.collect()  # отпустить файлы только что выгруженной модели
             try:
                 later = catalog.delete(key, places.models())
-            except (OSError, ValueError, KeyError, RuntimeError, SaysoError) as e:
+            except (OSError, ValueError, KeyError, RuntimeError, SoykaError) as e:
                 return {"error": f"Не удалилась: {e}"}
             if catalog.runtime(key) and not later:
                 self._forget_devices()
