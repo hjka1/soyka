@@ -31,7 +31,10 @@ fn cores() -> Vec<(u8, Vec<(u16, usize)>)> {
 
 /// Гибридный процессор – все потоки быстрых ядер, обычный – по потоку на ядро.
 pub fn threads() -> usize {
-    let cores = cores();
+    threads_of(&cores())
+}
+
+fn threads_of(cores: &[(u8, Vec<(u16, usize)>)]) -> usize {
     let Some(top) = cores.iter().map(|c| c.0).max() else {
         return std::thread::available_parallelism().map_or(8, |n| n.get().min(8));
     };
@@ -147,6 +150,15 @@ pub fn hybrid() -> bool {
 #[cfg(windows)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn threads_are_for_fast_cores() {
+        let core = |class, mask| (class, vec![(0u16, mask)]);
+        assert_eq!(threads_of(&[core(1, 0b11), core(1, 0b1100), core(0, 1 << 4), core(0, 1 << 5)]), 4); // гибридный: по два потока быстрых
+        assert_eq!(threads_of(&[core(0, 0b11), core(0, 0b1100)]), 2); // обычный: по одному на ядро
+        assert!((1..=8).contains(&threads_of(&[]))); // Windows не сказала
+        assert!(threads() >= 1);
+    }
 
     #[test]
     fn whisper_gets_all_cores_and_gives_them_back() {

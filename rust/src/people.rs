@@ -57,10 +57,18 @@ pub fn to_npy(rows: &[Vec<f32>]) -> Vec<u8> {
 
 /// Все голоса папки по алфавиту; испорченный файл пропускается: остальные нужнее.
 pub fn load(dir: &Path) -> Voices {
+    files(dir).iter().filter_map(|p| Some((results::stem(p), read(p).ok()?))).collect()
+}
+
+fn files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|e| e == "npy")).collect();
     files.sort();
-    files.iter().filter_map(|p| Some((p.file_stem()?.to_str()?.to_string(), npy(&std::fs::read(p).ok()?).ok()?))).collect()
+    files
+}
+
+fn read(p: &Path) -> Result<Vec<Vec<f32>>> {
+    npy(&std::fs::read(p)?)
 }
 
 pub fn same_name(a: &str, b: &str) -> bool {
@@ -93,7 +101,8 @@ pub fn has(name: &str) -> bool {
 
 /// Люди для окна; «Я» – первым, даже пока его голоса нет.
 pub fn rows(me: &str) -> Value {
-    let mut saved: Vec<(String, usize)> = load(&places::voices()).into_iter().map(|(n, v)| (n, v.len())).collect();
+    // и те, чей файл не читается (образцов 0): иначе такой голос не удалить
+    let mut saved: Vec<(String, usize)> = files(&places::voices()).iter().map(|p| (results::stem(p), read(p).map_or(0, |v| v.len()))).collect();
     saved.sort_by_key(|s| s.0.to_lowercase());
     let mine = saved.iter().find(|s| same_name(&s.0, me)).map_or(0, |s| s.1);
     let mut out: Vec<Value> = saved.iter().filter(|s| !same_name(&s.0, me)).map(|(n, k)| json!({"name": n, "n": k, "me": false})).collect();
@@ -129,25 +138,28 @@ pub fn similarity(name: &str, e: &[f32], saved: &Voices) -> Option<f32> {
     Some(rows.iter().map(|r| dot(r, e)).fold(f32::MIN, f32::max))
 }
 
-/// Пополнить голос образцом; trust – человек подтвердил, что это тот же. -> что сказать.
-pub fn learn(name: &str, e: &[f32], trust: bool) -> String {
+/// Пополнить голос образцом; trust – человек подтвердил, что это тот же. -> что сказать; Err – почему не записан, хотя должен был.
+pub fn learn(name: &str, e: &[f32], trust: bool) -> Result<String, String> {
     let error = name_error(name);
-    let Some(p) = file(name).filter(|_| error.is_empty()) else { return format!("голос не записан: {error}") };
+    let Some(p) = file(name).filter(|_| error.is_empty()) else { return Err(format!("голос не записан: {error}")) };
     let score = similarity(name, e, &load(&places::voices()));
     match score {
-        Some(s) if s < SAME_PERSON && !trust => return format!(
-            "не похож на сохранённый (сходство {s:.2}), не записан. Другой человек с тем же именем? Удалите его голос в «Людях», если голос устарел"),
-        Some(s) if s > REPEAT => return "такой образец уже есть".into(),
+        Some(s) if s < SAME_PERSON && !trust => return Ok(format!(
+            "не похож на сохранённый (сходство {s:.2}), не записан. Другой человек с тем же именем? Удалите его голос в «Людях», если голос устарел")),
+        Some(s) if s > REPEAT => return Ok("такой образец уже есть".into()),
         _ => {}
     }
-    let mut rows = std::fs::read(&p).ok().and_then(|b| npy(&b).ok()).unwrap_or_default();
+    // голос не читается – не писать поверх: пропали бы прежние образцы
+    let mut rows = match if p.exists() { read(&p) } else { Ok(vec![]) } {
+        Ok(rows) => rows,
+        Err(why) => return Err(format!("голос не записан: сохранённый файл не читается ({why}). Удалите этот голос в «Людях», и он начнётся заново")),
+    };
     rows.push(e.to_vec());
     rows.drain(..rows.len().saturating_sub(KEEP));
-    let saved = std::fs::create_dir_all(places::voices()).and_then(|_| std::fs::write(&p, to_npy(&rows)));
-    match (saved, score) {
-        (Err(e), _) => format!("голос не записан: {e}"),
-        (_, None) => "новый голос".into(),
-        (_, Some(s)) => format!("добавлен образец (сходство {s:.2}), образцов {}", rows.len()),
+    match (places::write_bytes(&p, &to_npy(&rows)), score) {
+        (Err(e), _) => Err(format!("голос не записан: {e}")),
+        (_, None) => Ok("новый голос".into()),
+        (_, Some(s)) => Ok(format!("добавлен образец (сходство {s:.2}), образцов {}", rows.len())),
     }
 }
 

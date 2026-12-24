@@ -4,15 +4,16 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use crate::people::same_name;
 use crate::pipeline::{self, Job, Options, Report, Runner, Stop};
 use crate::progress::Progress;
 use crate::rename::{self, RenameError};
-use crate::results::{self, Res, AUTO, SPEAKERS, TEXT};
-use crate::{asr, audio, estimate, live, models, places};
+use crate::results::{self, Res, AUTO, PARTIAL, SPEAKERS, TEXT};
+use crate::tools::{Real, Tools};
+use crate::{asr, estimate, live, models, places};
 
 /// Событие в окно.
 pub type Emit = Arc<dyn Fn(Value) + Send + Sync>;
@@ -104,6 +105,10 @@ pub struct List {
 
 pub struct Queue {
     list: Mutex<List>,
+    pub(crate) adding: Mutex<()>, // добавляют по одному: иначе одна запись, брошенная дважды, встала бы в очередь два раза
+    tools: Arc<dyn Tools>,
+    trouble: String,
+    keep: bool, // прежний файл очереди не прочитался и не скопировался: не писать поверх
 }
 
 #[derive(Default)]
@@ -133,18 +138,36 @@ fn media_files(d: &Path) -> Vec<PathBuf> {
 
 impl Queue {
     pub fn load() -> Self {
-        let data: Value = std::fs::read_to_string(places::queue()).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+        Self::with(Arc::new(Real))
+    }
+
+    pub fn with(tools: Arc<dyn Tools>) -> Self {
         let mut opts = Options::default();
-        let mut items = vec![];
-        if data["version"] == 1 {
-            change_options(&mut opts, &data["options"]);
-            items = data["items"].as_array().into_iter().flatten().filter_map(Item::read).collect();
+        let (mut items, mut trouble, mut keep) = (vec![], String::new(), false);
+        match places::read_json(&places::queue()) {
+            Ok(None) => {}
+            Ok(Some(data)) if data["version"] == 1 => {
+                change_options(&mut opts, &data["options"]);
+                items = data["items"].as_array().into_iter().flatten().filter_map(Item::read).collect();
+            }
+            _ => trouble = match places::set_aside(&places::queue()) { // испорчена или от другой версии
+                Ok(copy) => format!("Очередь не прочиталась и начата заново. Записи и расшифровки целы – добавьте их снова. Прежняя очередь – в файле «{copy}»"),
+                Err(e) => {
+                    keep = true;
+                    format!("Очередь не прочиталась ({e}): изменения в ней не сохранятся, перезапустите программу")
+                }
+            },
         }
-        Self { list: Mutex::new(List { items, opts }) }
+        Self { list: Mutex::new(List { items, opts }), adding: Default::default(), tools, trouble, keep }
+    }
+
+    /// Что случилось с очередью при запуске ("" – ничего).
+    pub fn trouble(&self) -> &str {
+        &self.trouble
     }
 
     pub fn lock(&self) -> MutexGuard<'_, List> {
-        self.list.lock().unwrap()
+        self.list.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn opts(&self) -> Options {
@@ -159,6 +182,9 @@ impl Queue {
     pub fn change<T>(&self, change: impl FnOnce(&mut List) -> T) -> T {
         let mut l = self.lock();
         let out = change(&mut l);
+        if self.keep {
+            return out;
+        }
         let data = json!({"version": 1, "options": options_json(&l.opts), "items": l.items.iter().map(Item::json).collect::<Vec<_>>()});
         places::write_whole(&places::queue(), &places::pretty(&data)).ok(); // не сохранилась – живёт в памяти до следующей попытки
         out
@@ -174,6 +200,9 @@ impl Queue {
 
     /// Добавить записи: каждая – в свою папку. first – в начало очереди; speakers – своя настройка «Спикеры».
     pub fn add(&self, paths: &[PathBuf], first: bool, speakers: Option<bool>) -> Added {
+        // по одному: две копии одной записи не разойдутся по двум папкам. Записи диктофона копировать не надо – не ждёт чужих файлов
+        let copies = paths.iter().any(|p| !p.is_file() || !results::placed(p));
+        let _one = copies.then(|| self.adding.lock().unwrap_or_else(|e| e.into_inner()));
         let mut out = Added::default();
         let mut files = vec![];
         for p in paths {
@@ -190,10 +219,16 @@ impl Queue {
                 Ok(None) => out.duplicates.push(results::name(&p)),
                 Ok(Some(home)) => {
                     let mut item = Item::new(std::path::absolute(&home).unwrap_or(home));
-                    (item.duration, item.speakers) = (audio::duration(&item.path), speakers);
+                    (item.duration, item.speakers) = (self.tools.duration(&item.path), speakers);
                     let at = if first { out.items.len() } else { usize::MAX };
-                    self.change(|l| l.items.insert(at.min(l.items.len()), item.clone()));
-                    out.items.push(item);
+                    let free = self.change(|l| {
+                        let free = !l.items.iter().any(|i| same(&i.path, &item.path));
+                        if free {
+                            l.items.insert(at.min(l.items.len()), item.clone());
+                        }
+                        free
+                    });
+                    if free { out.items.push(item); } else { out.duplicates.push(results::name(&p)); }
                 }
             }
         }
@@ -250,8 +285,12 @@ impl Queue {
 
     /// Человека переименовали или его голос удалили (new – None): поправить во всех записях.
     pub fn rename_person(&self, old: &str, new: Option<&str>) {
+        let fixed = |l: &[String]| l.iter().filter_map(|p| if p == old { new.map(String::from) } else { Some(p.clone()) }).collect();
         self.change(|l| for i in &mut l.items {
-            i.people = i.people.iter().filter_map(|p| if p == old { new.map(String::from) } else { Some(p.clone()) }).collect();
+            i.people = fixed(&i.people);
+            if new.is_some() { // а без голоса человек в записи всё равно был
+                i.expected = fixed(&i.expected);
+            }
         });
     }
 }
@@ -322,6 +361,7 @@ impl State {
 pub struct Worker {
     pub queue: Arc<Queue>,
     emit: Emit,
+    tools: Arc<dyn Tools>,
     state: Mutex<State>,
     runner: Mutex<Option<(Options, Runner)>>, // модель – одна на очередь
     /// Голоса: распознавание их читает, применение правок пишет – не одновременно.
@@ -362,11 +402,17 @@ impl Report for Events<'_> {
 
 impl Worker {
     pub fn new(queue: Arc<Queue>, emit: Emit) -> Arc<Self> {
-        Arc::new(Self { queue, emit, state: Default::default(), runner: Mutex::new(None), files: Mutex::new(()) })
+        let tools = queue.tools.clone();
+        Arc::new(Self { queue, emit, tools, state: Default::default(), runner: Mutex::new(None), files: Mutex::new(()) })
     }
 
+    // сбой внутри распознавания не должен запереть очередь до перезапуска: замки берутся и после него
     fn state(&self) -> MutexGuard<'_, State> {
-        self.state.lock().unwrap()
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn runner(&self) -> MutexGuard<'_, Option<(Options, Runner)>> {
+        self.runner.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn busy(&self) -> bool {
@@ -390,16 +436,17 @@ impl Worker {
         }
         (s.busy, s.stop_after, s.stopping, s.paused) = (true, false, false, false);
         let me = self.clone();
-        std::thread::Builder::new().name("sayso-queue".into()).spawn(move || {
+        places::spawn(move || {
             if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| me.work())).is_err() {
                 (me.emit)(json!({"type": "fatal", "text": "Очередь остановилась из-за ошибки в программе"}));
             }
             {
-                let mut s = me.state.lock().unwrap_or_else(|e| e.into_inner());
+                let mut s = me.state();
                 (s.busy, s.running, s.stop) = (false, None, None);
             }
             (me.emit)(json!({"type": "idle"}));
-        }).is_ok()
+        });
+        true
     }
 
     fn set(&self, change: impl FnOnce(&mut State)) {
@@ -446,7 +493,7 @@ impl Worker {
     pub fn reset(&self) -> bool {
         let s = self.state();
         if !s.busy {
-            *self.runner.lock().unwrap() = None;
+            *self.runner() = None;
         }
         !s.busy
     }
@@ -505,7 +552,9 @@ impl Worker {
         }
         let job = item.job(o);
         let ready = |tag: &str| json!({"state": "done", "result": tag, "found": found(&Res::of(&item.path, tag).path(SPEAKERS))});
-        if !item.restart && pipeline::done(&job) {
+        // ошибка, после которой осталось место, – из прогона поверх прежнего результата: он готов, а новый – нет
+        let broken = !item.error.is_empty() && Res::of(&item.path, &job.tag).path(PARTIAL).exists();
+        if !item.restart && !broken && pipeline::done(&job) {
             return ready(&o.tag());
         }
         if !item.error.is_empty() { // раньше места остановки: такую запись очередь сама не берёт
@@ -606,26 +655,33 @@ impl Worker {
 
     fn work(&self) {
         let fatal = |e: anyhow::Error| (self.emit)(json!({"type": "fatal", "text": format!("{e:#}")}));
+        if self.queue.opts().device != "cpu" && self.next().is_some() && !self.tools.card() { // вынули видеокарту, удалили драйвер
+            self.queue.change(|l| l.opts.device = "cpu".into());
+            (self.emit)(json!({"type": "queue", "message": "Видеокарта не найдена: распознаётся на процессоре"}));
+        }
         let opts = self.queue.opts();
-        let mut slot = self.runner.lock().unwrap();
+        let mut slot = self.runner();
         if slot.as_ref().is_none_or(|r| r.0 != opts) {
             *slot = None; // прежняя модель – из памяти до загрузки новой
             match places::models() {
-                Ok(d) => *slot = Some((opts.clone(), Runner::new(opts.clone(), d))),
+                Ok(d) => *slot = Some((opts.clone(), Runner::with(opts.clone(), d, self.tools.clone()))),
                 Err(e) => return fatal(e),
             }
         }
         let runner = &mut slot.as_mut().unwrap().1;
-        if !runner.loaded() && self.next().is_some() {
-            crate::journal::write(&format!("Загружается {}, {}", opts.tag(), opts.device));
-            (self.emit)(json!({"type": "loading"}));
-            if let Err(e) = runner.load() {
-                return fatal(e);
-            }
-            (self.emit)(json!({"type": "loaded"}));
-        }
         loop {
-            let Some(item) = self.next() else { return };
+            if self.next().is_none() {
+                return;
+            }
+            if !runner.loaded() { // в первый раз или после сбоя
+                crate::journal::write(&format!("Загружается {}, {}", opts.tag(), opts.device));
+                (self.emit)(json!({"type": "loading"}));
+                if let Err(e) = guarded(|| runner.load(), "Ошибка в программе: модель не загрузилась") {
+                    return fatal(e);
+                }
+                (self.emit)(json!({"type": "loaded"}));
+            }
+            let Some(item) = self.next() else { return }; // после загрузки: за это время порядок могли сменить
             let stop = Arc::new(Stop::default());
             {
                 let mut s = self.state();
@@ -676,8 +732,12 @@ impl Worker {
         (self.emit)(json!({"type": "stages", "id": item.id, "stages": stages}));
         let mut events = Events { id: &item.id, file: Progress::new(&job.recording, stages), emit: &self.emit, sent: None };
         // сбой внутри одной записи не должен остановить очередь
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runner.run(&job, stop, &mut events)))
-            .unwrap_or_else(|_| Err(anyhow!("Ошибка в программе: запись не распозналась")))
+        let r = guarded(|| runner.run(&job, stop, &mut events).map(Ok).or_else(|e| anyhow::Ok(Err(e))), "Ошибка в программе: запись не распозналась");
+        r.unwrap_or_else(|e| {
+            runner.unload();
+            events.fail(&e.to_string());
+            Err(e)
+        })
     }
 
     pub fn retry(&self, id: &str) {
@@ -687,7 +747,11 @@ impl Worker {
         }
     }
 
+    /// «Заново»: с самого начала, даже если прошлое «Заново» остановили на полпути.
     pub fn restart(&self, id: &str) {
+        if let Some(i) = self.queue.get(id).filter(|_| self.running().as_deref() != Some(id)) {
+            std::fs::remove_file(Res::of(&i.path, &self.queue.opts().tag()).path(PARTIAL)).ok();
+        }
         self.queue.edit(id, |i| (i.restart, i.error) = (true, String::new()));
     }
 
@@ -700,10 +764,7 @@ impl Worker {
     }
 }
 
-/// Проверить, что запись есть, и дать её путь.
-pub fn path_of(q: &Queue, id: &str) -> Result<PathBuf> {
-    match q.get(id) {
-        Some(i) => Ok(i.path),
-        None => bail!("Записи нет в очереди"),
-    }
+/// Сбой (panic) – ошибкой с понятным текстом.
+fn guarded<T>(run: impl FnOnce() -> Result<T>, text: &'static str) -> Result<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| Err(anyhow!(text)))
 }

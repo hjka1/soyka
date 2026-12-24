@@ -16,7 +16,7 @@ import zipfile
 from pathlib import Path
 
 import licenses
-from prebuilt import VS
+from prebuilt import vs_tools
 
 HERE = Path(__file__).resolve().parent
 TARGET = HERE / "target"
@@ -45,7 +45,7 @@ def ffmpeg(dst: Path) -> None:
 
 def runtime(dst: Path) -> None:
     """Среда C++ для ggml и transcribe.cpp: на чистой Windows её нет. Класть рядом с программой Microsoft разрешает."""
-    redist = sorted((VS.parent.parent / "Redist" / "MSVC").glob("*/x64/Microsoft.VC*.CRT"))[-1]
+    redist = sorted((vs_tools().parents[5] / "Redist" / "MSVC").glob("*/x64/Microsoft.VC*.CRT"))[-1]
     openmp = next(redist.parent.glob("Microsoft.VC*.OpenMP"))
     dst.mkdir(exist_ok=True)
     for f in [redist / "msvcp140.dll", redist / "vcruntime140.dll", redist / "vcruntime140_1.dll", openmp / "vcomp140.dll"]:

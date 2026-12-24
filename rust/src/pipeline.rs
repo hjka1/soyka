@@ -2,18 +2,20 @@
 //! Пауза держит на месте; «Стоп» сохраняет распознанное в .partial.json, и следующий прогон продолжит с этого куска.
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use anyhow::{bail, Result};
+use anyhow::{anyhow, Result};
 use serde_json::{json, Value};
 
 use crate::results::{self, ts, Res, AUTO, PARTIAL, SPEAKERS, SRT, TEXT};
-use crate::{asr, audio, chunks, cpu, estimate, live, models, people, places, round, speakers, whisper, Segment, Src, Word, SR};
+use crate::tools::{Engine, Real, Tools};
+use crate::{asr, audio, chunks, cpu, estimate, live, models, people, places, round, speakers, Segment, Src, Word, SR};
 
 pub const STAGE_AUDIO: &str = "Подготовка аудио";
 pub const STAGE_TEXT: &str = "Распознавание";
 const STOP_MARK: &str = "[остановлено на ";
 const NOT_STARTED: &str = "до начала распознавания";
+const SAVE_EVERY: Duration = Duration::from_secs(120); // место на случай, если программа или компьютер выключатся
 
 /// Общее для всей очереди.
 #[derive(Debug, Clone, PartialEq)]
@@ -165,13 +167,14 @@ impl Text {
         self.segments.iter().flat_map(|s| s.words.iter().map(|w| (w.clone(), s.src))).collect()
     }
 
-    fn state(&self, job: &Job) -> Value {
+    /// redo – записывается поверх прежнего полного результата («Заново») или вместо него: такое место продолжают и с restart.
+    fn state(&self, job: &Job, redo: bool) -> Value {
         let recording = &job.recording;
         let (size, mtime) = live::fingerprint(recording).unwrap_or_default();
         let src = |s: &Segment| s.src.map_or("", |s| if s == Src::Mic { "mic" } else { "sys" });
         let segs: Vec<Value> = self.segments.iter().map(|s| json!([s.start, s.end, s.text,
             s.words.iter().map(|w| json!([w.start, w.end, w.text])).collect::<Vec<_>>(), src(s)])).collect();
-        json!({"version": 1, "media": results::name(recording), "size": size, "mtime": mtime, "tag": job.tag, "lang": job.lang, "words": true,
+        json!({"version": 1, "media": results::name(recording), "size": size, "mtime": mtime, "tag": job.tag, "lang": job.lang, "words": true, "redo": redo,
                "spans": self.spans, "next": self.next, "pos": self.pos, "detected": self.detected, "segments": segs})
     }
 
@@ -191,10 +194,14 @@ impl Text {
 /// Сохранённое место остановки или почему продолжить нельзя (пусто – его нет).
 pub fn resumable(job: &Job) -> Result<Text, String> {
     let p = Res::of(&job.recording, &job.tag).path(PARTIAL);
-    if !p.exists() || job.restart {
-        return Err(String::new());
-    }
-    let state: Value = std::fs::read_to_string(&p).ok().and_then(|t| serde_json::from_str(&t).ok()).ok_or("файл места остановки не читается")?;
+    let none = || Err(String::new());
+    let state = match places::read_json(&p) {
+        Ok(None) => return none(),
+        Ok(Some(s)) if job.restart && s["redo"] != true => return none(), // место до «Заново»
+        Err(_) if job.restart => return none(),
+        Ok(Some(s)) => s,
+        Err(_) => return Err("файл места остановки не читается".into()),
+    };
     if state["version"] != 1 {
         return Err("место остановки записано другой версией sayso".into());
     }
@@ -219,45 +226,30 @@ pub fn done(job: &Job) -> bool {
 
 // ---------------------------------------------------------------- прогон
 
-enum Model {
-    Gigaam(asr::Recognizer),
-    Whisper(whisper::Engine),
-}
-
-impl Model {
-    fn load(o: &Options, models_dir: &Path) -> Result<Self> {
-        let threads = o.threads as i32;
-        let Some(m) = models::get(&o.tag()) else { bail!("Модели «{}» нет в этой версии: выберите другую", o.tag()) };
-        if m.asr != models::WHISPER {
-            return Ok(Self::Gigaam(asr::Recognizer::load(&m.file(models_dir), &o.device, threads)?));
-        }
-        let card = asr::device_of(&o.device)?;
-        let card = (o.device != "cpu").then_some(card.description.as_str());
-        Ok(Self::Whisper(whisper::Engine::load(&m.file(models_dir), card, threads)?))
-    }
-
-    /// Кусок записи -> фразы; None – остановили посреди куска.
-    fn recognize_at(&mut self, samples: &[f32], lo: f64, hi: f64, stop: &Stop) -> Result<Option<Vec<Segment>>> {
-        match self {
-            Self::Gigaam(m) => m.recognize_at(samples, lo, hi).map(Some),
-            Self::Whisper(m) => m.recognize_at(samples, lo, hi, stop),
-        }
-    }
-}
-
 /// Модель загружается один раз на очередь.
 pub struct Runner {
     pub opts: Options,
     models_dir: PathBuf,
-    model: Option<Model>,
+    tools: Arc<dyn Tools>,
+    model: Option<Box<dyn Engine>>,
+    pub(crate) save_every: Duration,
 }
 
 impl Runner {
-    pub fn new(mut opts: Options, models_dir: PathBuf) -> Self {
+    pub fn new(opts: Options, models_dir: PathBuf) -> Self {
+        Self::with(opts, models_dir, Arc::new(Real))
+    }
+
+    pub fn with(mut opts: Options, models_dir: PathBuf, tools: Arc<dyn Tools>) -> Self {
         if opts.threads == 0 {
             opts.threads = cpu::threads();
         }
-        Self { opts, models_dir, model: None }
+        Self { opts, models_dir, tools, model: None, save_every: SAVE_EVERY }
+    }
+
+    /// После сбоя: в каком состоянии модель, неизвестно – следующая запись загрузит её заново.
+    pub fn unload(&mut self) {
+        self.model = None;
     }
 
     pub fn loaded(&self) -> bool {
@@ -268,7 +260,7 @@ impl Runner {
         cpu::pin(self.opts.threads);
         cpu::full_speed();
         if self.model.is_none() {
-            self.model = Some(Model::load(&self.opts, &self.models_dir)?);
+            self.model = Some(self.tools.engine(&self.opts, &self.models_dir)?);
         }
         Ok(())
     }
@@ -277,7 +269,12 @@ impl Runner {
         if !job.restart && done(job) {
             return Ok(Outcome { skipped: true, ..Default::default() });
         }
-        let r = self.load().and_then(|_| self.go(job, stop, report));
+        let ready = if job.speakers && !models::downloaded(models::ROLES, &self.models_dir) { // узнать об этом после часа распознавания поздно
+            Err(anyhow!("Не скачаны модели разметки голоса: скачайте их (Настройки → Модели) или выключите «Спикеры»"))
+        } else {
+            self.load()
+        };
+        let r = ready.and_then(|_| self.go(job, stop, report));
         match &r {
             Ok(o) if o.stopped.is_empty() => report.end("Готово"),
             Ok(o) => report.end(&format!("Остановлено: {}", o.stopped)),
@@ -299,16 +296,7 @@ impl Runner {
         let state = state.ok();
         report.stage(STAGE_AUDIO);
         let cancel = || stop.requested();
-        let read = || -> Result<_> {
-            let tracks = if job.speakers { audio::tracks(rec) } else { None };
-            let samples = audio::read(rec, tracks.map(|t| t[0]), &cancel)?;
-            let split = match tracks { // запись диктофона с двух источников
-                Some([_, mic, sys]) => Some((audio::read(rec, Some(mic), &cancel)?, audio::read(rec, Some(sys), &cancel)?)),
-                None => None,
-            };
-            Ok((samples, split))
-        };
-        let (samples, split) = match read() {
+        let samples = match self.tools.sound(rec, &cancel) {
             Err(e) if e.is::<audio::Cancelled>() => { // прежнее место остановки, если было, цело
                 out.stopped = NOT_STARTED.into();
                 return Ok(out);
@@ -329,22 +317,23 @@ impl Runner {
         }
         if job.speakers {
             // до конца ролей место остановки хранит весь текст: «Стоп» на ролях не заставит распознавать заново
-            results::write(&res.path(PARTIAL), &text.state(job).to_string())?;
+            places::write_whole(&res.path(PARTIAL), &text.state(job, had || job.restart).to_string())?;
             let t = Instant::now();
-            let roles = match self.roles(&samples, split.as_ref(), &text, job, &res, stop, report, out.text_sec) {
-                Err(e) if e.is::<Stopped>() => {
+            let roles = match self.roles(&samples, &text, job, &res, stop, report, out.text_sec) {
+                Err(e) if e.is::<Stopped>() || e.is::<audio::Cancelled>() => {
                     out.stopped = "на ролях: текст готов, при следующем запуске посчитаются только роли".into();
                     return Ok(out);
                 }
                 r => r?,
             };
+            // «– спикеры.txt» – последним: по нему запись считается готовой
             if hold {
                 write_text()?;
             }
             match roles {
                 Some(r) => {
-                    results::write(&res.path(SPEAKERS), &r.text)?;
                     results::write(&res.path(AUTO), &places::json_line(&r.data))?;
+                    results::write(&res.path(SPEAKERS), &r.text)?;
                     (out.people, out.roles_sec) = (Some(r.people), Some(t.elapsed().as_secs_f64()));
                 }
                 None => results::write(&res.path(SPEAKERS), &format!("# {}\n\nРечи не найдено.\n", res.base()))?,
@@ -374,7 +363,7 @@ impl Runner {
                 let spans = if total > 0.0 && draft.as_ref().is_some_and(|d| d.heard(0.0, total)) {
                     vec![(0.0, total)] // прослушано целиком: искать речь незачем
                 } else {
-                    let found = chunks::speech_spans(samples, &self.models_dir, &mut |frac| {
+                    let found = self.tools.speech(samples, &self.models_dir, &mut |frac| {
                         report.update(0.0, 1.0, &format!("поиск речи {:.0}%", frac * 100.0));
                         !stop.wait()
                     })?;
@@ -389,23 +378,23 @@ impl Runner {
             }
         };
         let model = self.model.as_mut().unwrap();
-        match model {
-            Model::Gigaam(m) => m.lang = (job.lang != "auto").then(|| job.lang.clone()),
-            Model::Whisper(m) => m.start(&job.lang, text.detected.as_deref()),
-        }
+        model.start(&job.lang, text.detected.as_deref());
+        // место остановки; вместо прежнего полного результата неполный текст не кладётся
+        let keep = |text: &Text| -> Result<()> {
+            if !had {
+                let mark = format!("{STOP_MARK}{}: дальше запись пока не распознана]", ts(text.pos, false));
+                let (txt, srt) = results::text_files(&text.segments, Some((&mark, text.pos)));
+                results::write(&res.path(TEXT), &txt)?;
+                results::write(&res.path(SRT), &srt)?;
+            }
+            places::write_whole(&res.path(PARTIAL), &text.state(job, had || job.restart).to_string())
+        };
+        let mut saved = Instant::now();
         while text.next < text.spans.len() {
             if stop.wait() {
-                let at = format!("на {} из {}", ts(text.pos, false), ts(total, false));
-                out.stopped = if had {
-                    format!("{at}, прежний полный результат не тронут")
-                } else {
-                    let mark = format!("{STOP_MARK}{}: дальше запись пока не распознана]", ts(text.pos, false));
-                    let (txt, srt) = results::text_files(&text.segments, Some((&mark, text.pos)));
-                    results::write(&res.path(TEXT), &txt)?;
-                    results::write(&res.path(SRT), &srt)?;
-                    results::write(&res.path(PARTIAL), &text.state(job).to_string())?;
-                    format!("{at}: распознанное сохранено, следующий запуск продолжит с этого места")
-                };
+                keep(&text)?;
+                out.stopped = format!("на {} из {}: распознанное сохранено, следующий запуск продолжит с этого места{}", ts(text.pos, false), ts(total, false),
+                                      if had { ". Прежний полный результат не тронут" } else { "" });
                 return Ok(None);
             }
             let (lo, hi) = text.spans[text.next];
@@ -414,15 +403,22 @@ impl Runner {
                     out.from_live += 1;
                     s
                 }
-                None => match model.recognize_at(samples, lo, hi, stop)? {
-                    Some(s) => s,
-                    None => continue, // остановили: выйдет в начале круга, этот кусок – в следующий раз
+                None => match model.recognize(samples, lo, hi, stop) {
+                    Ok(Some(s)) => s,
+                    Ok(None) => continue, // остановили: выйдет в начале круга, этот кусок – в следующий раз
+                    Err(e) => { // час работы не пропадает: повтор продолжит отсюда
+                        self.model = None;
+                        let kept = text.next > 0 && keep(&text).is_ok();
+                        return Err(if kept { anyhow!("{e:#}. Распознанное до {} сохранено: повтор продолжит с этого места", ts(text.pos, false)) } else { e });
+                    }
                 },
             };
             text.segments.extend(segments.into_iter().filter(|s| !s.text.is_empty()));
             (text.next, text.pos) = (text.next + 1, hi);
-            if let Model::Whisper(m) = model {
-                text.detected = m.lang().map(String::from);
+            text.detected = model.detected();
+            if saved.elapsed() >= self.save_every {
+                places::write_whole(&res.path(PARTIAL), &text.state(job, had || job.restart).to_string()).ok();
+                saved = Instant::now();
             }
             report.update(hi, total, &format!("{} / {}", ts(hi, false), ts(total, false)));
         }
@@ -430,24 +426,25 @@ impl Runner {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn roles(&self, samples: &[f32], split: Option<&(Vec<f32>, Vec<f32>)>, text: &Text, job: &Job, res: &Res,
+    fn roles(&self, samples: &[f32], text: &Text, job: &Job, res: &Res,
              stop: &Arc<Stop>, report: &mut dyn Report, text_sec: f64) -> Result<Option<speakers::Roles>> {
         let words = text.words();
         if words.is_empty() {
             return Ok(None);
         }
+        let split = self.tools.pair(&job.recording, &|| stop.requested())?; // только теперь: на часовую встречу это сотни мегабайт памяти
         let me = places::me();
         let hints = if job.restart { vec![] } else { live::load(&job.recording).map_or(vec![], |d| d.hints) };
         let (base, media, voices) = (res.base(), results::name(&job.recording), people::load(&places::voices()));
         let ask = speakers::Ask {
             title: &base, media: &media, models: &self.models_dir, clusters: job.clusters, threshold: self.opts.threshold,
             voice_sim: self.opts.voice_sim, threads: self.opts.threads as i32, people: &job.people, voices: &voices,
-            split: split.map(|s| (&s.0[..], &s.1[..], if me.is_empty() { "Я" } else { &me })), hints: &hints,
+            split: split.as_ref().map(|s| (&s.0[..], &s.1[..], if me.is_empty() { "Я" } else { &me })), hints: &hints,
             params: json!({"asr": self.opts.asr, "model": self.opts.model, "device": self.opts.device, "names_given": false, "text_sec": text_sec.round()}),
         };
-        let r = speakers::run(samples, &words, ask, report, stop)?;
+        let r = self.tools.roles(samples, &words, ask, report, stop)?;
         for (name, e) in r.learn.iter().filter(|l| l.0 != "Я" || me == "Я") {
-            report.note(&format!("Голос {name}: {}", people::learn(name, e, false)));
+            report.note(&format!("Голос {name}: {}", people::learn(name, e, false).unwrap_or_else(|e| e)));
         }
         Ok(Some(r))
     }
@@ -486,17 +483,17 @@ mod tests {
         let text = Text { segments: vec![Segment { start: 0.1, end: 0.5, text: "Да.".into(), words: vec![word], src: Some(Src::Mic) }],
                           spans: vec![(0.0, 9.0), (9.5, 20.0)], next: 1, pos: 9.0, detected: Some("ru".into()) };
         let p = Res::of(&rec, asr::TAG).path(PARTIAL);
-        results::write(&p, &text.state(&job(&rec)).to_string()).unwrap();
+        results::write(&p, &text.state(&job(&rec), false).to_string()).unwrap();
         assert_eq!(resumable(&job(&rec)), Ok(text.clone()));
         assert_eq!(resumable(&Job { restart: true, ..job(&rec) }), Err(String::new()));
         // место остановки – у каждой модели своё, а где язык задаётся – и у каждого языка
         let whisper = |lang: &str| Job { tag: "whisper-medium".into(), lang: lang.into(), ..job(&rec) };
         assert_eq!(resumable(&whisper("auto")), Err(String::new()));
-        results::write(&Res::of(&rec, "whisper-medium").path(PARTIAL), &text.state(&whisper("ru")).to_string()).unwrap();
+        results::write(&Res::of(&rec, "whisper-medium").path(PARTIAL), &text.state(&whisper("ru"), false).to_string()).unwrap();
         assert_eq!(resumable(&whisper("ru")), Ok(text.clone()));
         assert_eq!(resumable(&whisper("en")), Err("язык был «ru», теперь «en»".into()));
         let multilingual = |lang: &str| Job { tag: "gigaam-ml-v2".into(), lang: lang.into(), ..job(&rec) };
-        results::write(&Res::of(&rec, "gigaam-ml-v2").path(PARTIAL), &text.state(&multilingual("kk")).to_string()).unwrap();
+        results::write(&Res::of(&rec, "gigaam-ml-v2").path(PARTIAL), &text.state(&multilingual("kk"), false).to_string()).unwrap();
         assert_eq!(resumable(&multilingual("auto")), Err("язык был «kk», теперь «auto»".into()));
         results::write(&rec, "другой звук").unwrap();
         assert_eq!(resumable(&job(&rec)), Err("файл записи изменился после остановки".into()));

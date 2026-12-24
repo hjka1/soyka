@@ -2,11 +2,13 @@
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
 
 use crate::{results, SR};
+
+const PROBE_WAIT: Duration = Duration::from_secs(30);
 
 /// Нажали «Стоп», пока работал ffmpeg.
 #[derive(Debug)]
@@ -29,7 +31,8 @@ fn command(name: &str) -> Command {
     c
 }
 
-fn run(name: &str, args: impl FnOnce(&mut Command), cancel: Option<&dyn Fn() -> bool>) -> Result<Output> {
+/// cancel – спрашивается всё время работы: true – прервать.
+fn run(name: &str, args: impl FnOnce(&mut Command), cancel: &dyn Fn() -> bool) -> Result<Output> {
     let mut c = command(name);
     args(&mut c);
     let mut child = c.spawn().map_err(|e| match e.kind() {
@@ -47,16 +50,13 @@ fn run(name: &str, args: impl FnOnce(&mut Command), cancel: Option<&dyn Fn() -> 
         })
     }
     let (stdout, stderr) = (drain(child.stdout.take()), drain(child.stderr.take()));
-    while let Some(cancel) = cancel {
-        if child.try_wait()?.is_some() {
-            break;
-        }
+    while child.try_wait()?.is_none() {
         if cancel() {
             child.kill().ok();
             child.wait().ok();
             return Err(Cancelled.into());
         }
-        std::thread::sleep(Duration::from_millis(50));
+        std::thread::sleep(Duration::from_millis(20));
     }
     let status = child.wait()?;
     Ok(Output { status, stdout: stdout.join().unwrap_or_default(), stderr: stderr.join().unwrap_or_default() })
@@ -81,11 +81,16 @@ pub fn read(src: &Path, track: Option<usize>, cancel: &dyn Fn() -> bool) -> Resu
                 c.args(["-map", &format!("0:a:{t}")]);
             }
             c.args(["-vn", "-ac", "1", "-ar", &SR.to_string(), "-c:a", "pcm_s16le"]).arg(&wav);
-        }, Some(cancel))?;
+        }, cancel)?;
         if !o.status.success() {
             bail!("ffmpeg не смог прочитать звук из {}: {}", results::name(src), why(&o));
         }
-        Ok(hound::WavReader::open(&wav)?.into_samples::<i16>().map(|s| s.map(|v| v as f32 / 32768.0)).collect::<Result<_, _>>()?)
+        let r = hound::WavReader::open(&wav)?;
+        let mut all = Vec::with_capacity(r.len() as usize); // часы звука: без запаса памяти, который остаётся от роста
+        for s in r.into_samples::<i16>() {
+            all.push(s? as f32 / 32768.0);
+        }
+        Ok(all)
     };
     let got = read();
     std::fs::remove_file(&wav).ok();
@@ -96,7 +101,7 @@ pub fn read(src: &Path, track: Option<usize>, cancel: &dyn Fn() -> bool) -> Resu
 pub fn to_m4a(src: &Path, dst: &Path) -> Result<()> {
     let o = run("ffmpeg", |c| {
         c.args(QUIET).arg(src).args(["-vn", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", "-f", "mp4"]).arg(dst);
-    }, None)?;
+    }, &|| false)?;
     if !o.status.success() {
         bail!("ffmpeg не смог прочитать звук из {}: {}", results::name(src), why(&o));
     }
@@ -123,26 +128,32 @@ pub fn mix(parts: &[PathBuf], out: &Path, both: bool) -> Result<()> {
             c.args(["-ac", "1", "-c:a", "aac", "-b:a", "96k"]);
         }
         c.arg(out);
-    }, None)?;
+    }, &|| false)?;
     if !o.status.success() {
         bail!("ffmpeg не собрал запись: {}", String::from_utf8_lossy(&o.stderr).trim());
     }
     Ok(())
 }
 
-fn probe(src: &Path, args: &[&str]) -> Option<String> {
-    let o = run("ffprobe", |c| { c.args(["-v", "error"]).args(args).args(["-of", "csv=p=0"]).arg(src); }, None).ok()?;
-    o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+/// None – не узнать: не запись, ffprobe нет или молчит дольше PROBE_WAIT (файл на отвалившемся диске).
+fn probe(src: &Path, args: &[&str], cancel: &dyn Fn() -> bool) -> Result<Option<String>, Cancelled> {
+    let t = Instant::now();
+    let late = || t.elapsed() > PROBE_WAIT;
+    let o = run("ffprobe", |c| { c.args(["-v", "error"]).args(args).args(["-of", "csv=p=0"]).arg(src); }, &|| cancel() || late());
+    match o {
+        Err(e) if e.is::<Cancelled>() && !late() => Err(Cancelled),
+        o => Ok(o.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).into_owned())),
+    }
 }
 
 /// Длина записи в секундах; None – не узнать.
 pub fn duration(src: &Path) -> Option<f64> {
-    probe(src, &["-show_entries", "format=duration"])?.trim().parse().ok()
+    probe(src, &["-show_entries", "format=duration"], &|| false).ok()??.trim().parse().ok()
 }
 
 /// Дорожки записи диктофона: номера общей, микрофона и звука компьютера; None – обычная запись.
-pub fn tracks(src: &Path) -> Option<[usize; 3]> {
-    let out = probe(src, &["-select_streams", "a", "-show_entries", "stream_tags=handler_name"])?;
+pub fn tracks(src: &Path, cancel: &dyn Fn() -> bool) -> Result<Option<[usize; 3]>, Cancelled> {
+    let out = probe(src, &["-select_streams", "a", "-show_entries", "stream_tags=handler_name"], cancel)?.unwrap_or_default();
     let at = |n: &str| out.lines().position(|l| l.trim() == format!("sayso-{n}"));
-    Some([at("mix")?, at("mic")?, at("sys")?])
+    Ok((|| Some([at("mix")?, at("mic")?, at("sys")?]))())
 }

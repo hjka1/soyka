@@ -139,13 +139,27 @@ fn fixed(p: &Path, kind: &str, res: &Res, old_media: &str, new_media: &str, new_
 
 fn why(e: &std::io::Error, p: &Path) -> RenameError {
     let name = results::name(p);
+    // внутри папки открыт файл – Windows отвечает «нет доступа» (5), а не «занят»
+    let folder = p.is_dir() && cfg!(windows) && e.raw_os_error() == Some(5);
     let text = match e.raw_os_error() {
+        _ if folder => format!("Папка «{name}» или файл в ней открыты в другой программе. Закройте её и повторите"),
         Some(32 | 33) => format!("«{name}» открыт в другой программе (плеер, редактор). Закройте её и повторите"),
         Some(3 | 206) => format!("Слишком длинное имя для этой папки («{name}»)"),
         _ if e.kind() == std::io::ErrorKind::PermissionDenied => format!("Нет прав менять «{name}» в этой папке"),
         _ => format!("Не удалось переименовать «{name}»: {e}"),
     };
-    RenameError { text, busy: matches!(e.raw_os_error(), Some(32 | 33)) }
+    RenameError { text, busy: folder || matches!(e.raw_os_error(), Some(32 | 33)) }
+}
+
+/// Новое содержимое – целиком или никак, время файла прежнее: по нему решается, действуют ли правки.
+fn swap(p: &Path, bytes: &[u8], modified: std::time::SystemTime) -> std::io::Result<()> {
+    let tmp = with_suffix(p, ".tmp");
+    let write = || {
+        std::fs::write(&tmp, bytes)?;
+        std::fs::OpenOptions::new().write(true).open(&tmp)?.set_modified(modified)?;
+        std::fs::rename(&tmp, p)
+    };
+    write().inspect_err(|_| { std::fs::remove_file(&tmp).ok(); })
 }
 
 fn act(moves: &[(PathBuf, PathBuf)], edits: &[(PathBuf, String)]) -> Result<(), RenameError> {
@@ -156,19 +170,14 @@ fn act(moves: &[(PathBuf, PathBuf)], edits: &[(PathBuf, String)]) -> Result<(), 
             done += 1;
         }
         for (p, text) in edits {
-            let swap = || -> std::io::Result<Vec<u8>> {
-                let (old, modified, tmp) = (std::fs::read(p)?, p.metadata()?.modified()?, with_suffix(p, ".tmp"));
-                std::fs::write(&tmp, results::newlines(text))?;
-                std::fs::OpenOptions::new().write(true).open(&tmp)?.set_modified(modified)?; // по нему решается, действуют ли правки
-                std::fs::rename(&tmp, p).inspect_err(|_| { std::fs::remove_file(&tmp).ok(); })?;
-                Ok(old)
-            };
-            written.push((p, swap().map_err(|e| why(&e, p))?));
+            let (old, modified) = (|| Ok((std::fs::read(p)?, p.metadata()?.modified()?)))().map_err(|e| why(&e, p))?;
+            swap(p, results::newlines(text).as_bytes(), modified).map_err(|e| why(&e, p))?;
+            written.push((p, old, modified));
         }
         Ok(())
     };
     let Err(e) = go() else { return Ok(()) };
-    let mut stuck: Vec<String> = written.iter().filter(|(p, old)| std::fs::write(p, old).is_err()).map(|(p, _)| results::name(p)).collect();
+    let mut stuck: Vec<String> = written.iter().filter(|(p, old, modified)| swap(p, old, *modified).is_err()).map(|(p, ..)| results::name(p)).collect();
     stuck.extend(moves[..done].iter().rev().filter(|(src, dst)| std::fs::rename(dst, src).is_err()).map(|(_, dst)| results::name(dst)));
     let end = if stuck.is_empty() { "ничего не переименовано.".into() } else { format!("вернуть как было не удалось: {}", stuck.join(", ")) };
     Err(RenameError { text: format!("{} – {end}", e.text), busy: e.busy })

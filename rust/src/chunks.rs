@@ -127,6 +127,11 @@ mod tests {
         assert_eq!(got, [(0.7, 14.3), (15.7, 30.3)]);
         assert_eq!(group(&[(0.1, 60.0)], 60.0).len(), 3); // длиннее 25 с – поровну
         assert!(group(&[], 5.0).is_empty());
+        let near = |got: Vec<Span>, want: &[Span]| assert!(got.len() == want.len() && got.iter().zip(want).all(|(a, b)| (a.0 - b.0).abs() < 1e-6 && (a.1 - b.1).abs() < 1e-6), "{got:?}");
+        // в короткой паузе граница – посередине, вокруг длинной – поля
+        near(group(&[(1.0, 5.0), (6.0, 20.0), (20.2, 30.0), (50.0, 51.0)], 60.0), &[(0.7, 20.1), (20.1, 30.3), (49.7, 51.3)]);
+        // пауза 3 с в начале не годится: кусок вышел бы короче 10 с
+        near(group(&[(0.0, 2.0), (5.0, 12.0), (12.5, 24.0), (24.3, 30.0)], 30.0)[..1].to_vec(), &[(0.0, 12.25)]);
     }
 
     #[test]
@@ -134,5 +139,7 @@ mod tests {
         let w = |start, end, t: &str| Word { start, end, text: format!(" {t}") };
         let got = to_segments(vec![w(0.0, 0.5, "Да."), w(0.6, 1.0, "Нет"), w(3.0, 3.5, "а"), w(3.6, 4.0, "что?")]);
         assert_eq!(got.iter().map(|s| s.text.as_str()).collect::<Vec<_>>(), ["Да.", "Нет", "а что?"]);
+        let long = to_segments((0..30).map(|i| w(i as f64, i as f64 + 0.5, "а")).collect());
+        assert!(long.len() == 2 && long.iter().all(|s| s.end - s.start <= 20.0));
     }
 }

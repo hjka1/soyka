@@ -28,8 +28,10 @@ transcribe-cpp = { version = "=0.6.0", default-features = false, features = ["dy
 ureq = "2.12"
 
 [target.'cfg(windows)'.dependencies]
+native-tls = "0.2"
+ureq = { version = "2.12", features = ["native-tls"] }
 wasapi = "0.28"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 
 [profile.dev.package."*"]
 opt-level = 2

@@ -137,6 +137,29 @@ fn match_profiles(refs: &[(usize, Vec<f32>)], voices: &Voices, min_sim: f64) -> 
 
 // ---------------------------------------------------------------- разметка
 
+/// Что ролям нужно от моделей; в тестах – поддельное.
+pub(crate) trait Ear {
+    /// Отрезки речи с номерами говорящих; clusters – сколько их (-1 – определить).
+    fn diarize(&mut self, samples: &[f32], ask: &Ask, clusters: i64, report: &mut dyn Report, stop: &Arc<Stop>) -> Result<Vec<Seg>>;
+    /// Отпечаток голоса по отрезкам; None – речи мало.
+    fn print(&mut self, samples: &[f32], spans: Vec<(f64, f64)>, ask: &Ask) -> Result<Option<Vec<f32>>>;
+}
+
+/// Настоящие модели; голосовая загружается, только если понадобится, одна на всё.
+struct Models(Option<SpeakerEmbeddingExtractor>);
+
+impl Ear for Models {
+    fn diarize(&mut self, samples: &[f32], ask: &Ask, clusters: i64, report: &mut dyn Report, stop: &Arc<Stop>) -> Result<Vec<Seg>> {
+        diarize(samples, ask, clusters, report, stop)
+    }
+    fn print(&mut self, samples: &[f32], spans: Vec<(f64, f64)>, ask: &Ask) -> Result<Option<Vec<f32>>> {
+        if self.0.is_none() {
+            self.0 = Some(extractor(ask.models, ask.threads)?);
+        }
+        span_embedding(self.0.as_ref().unwrap(), samples, spans)
+    }
+}
+
 /// clusters – столько голосов в samples (-1 – определить).
 fn diarize(samples: &[f32], ask: &Ask, clusters: i64, report: &mut dyn Report, stop: &Arc<Stop>) -> Result<Vec<Seg>> {
     report.stage(STAGE_DIAR);
@@ -274,7 +297,7 @@ fn segs_of(words: impl Iterator<Item = Word>, spk: usize) -> Vec<Seg> {
 
 /// Запись с двух источников -> (отрезки, номер пользователя, слова с говорящими). Микрофон – пользователь, остальные
 /// размечаются по голосу только в звуке компьютера: там чистые голоса собеседников.
-fn split_segments(words: &[(Word, Option<Src>)], mic: &[f32], sys: &[f32], ask: &Ask, report: &mut dyn Report,
+fn split_segments(words: &[(Word, Option<Src>)], mic: &[f32], sys: &[f32], ask: &Ask, ear: &mut dyn Ear, report: &mut dyn Report,
                   stop: &Arc<Stop>) -> Result<(Vec<Seg>, Option<usize>, Vec<Said>)> {
     let mut mine = mic_words(words, mic, sys);
     let of = |mine: &[bool], me: bool| words.iter().zip(mine).filter(|(_, m)| **m == me).map(|(w, _)| w.0.clone()).collect::<Vec<_>>();
@@ -286,7 +309,7 @@ fn split_segments(words: &[(Word, Option<Src>)], mic: &[f32], sys: &[f32], ask: 
         me_segs = segs_of(words.iter().map(|w| w.0.clone()), 0);
     } else if !rest.is_empty() {
         if others != 1 {
-            other = diarize(sys, ask, others, report, stop)?;
+            other = ear.diarize(sys, ask, others, report, stop)?;
             other.iter_mut().for_each(|s| s.spk += 1);
         }
         if other.is_empty() { // собеседник один, или разметка ничего не нашла
@@ -456,7 +479,11 @@ pub fn import(data: &Value) -> Option<(Vec<Turn>, Vec<String>)> {
     Some((turns, names))
 }
 
-pub fn run(samples: &[f32], words: &[(Word, Option<Src>)], mut ask: Ask, report: &mut dyn Report, stop: &Arc<Stop>) -> Result<Roles> {
+pub fn run(samples: &[f32], words: &[(Word, Option<Src>)], ask: Ask, report: &mut dyn Report, stop: &Arc<Stop>) -> Result<Roles> {
+    run_with(&mut Models(None), samples, words, ask, report, stop)
+}
+
+pub(crate) fn run_with(ear: &mut dyn Ear, samples: &[f32], words: &[(Word, Option<Src>)], mut ask: Ask, report: &mut dyn Report, stop: &Arc<Stop>) -> Result<Roles> {
     let t0 = std::time::Instant::now();
     if ask.split.is_some_and(|s| !has_speech(s.1)) { // динамики молчали (встреча в комнате): обычная разметка
         ask.split = None;
@@ -464,11 +491,11 @@ pub fn run(samples: &[f32], words: &[(Word, Option<Src>)], mut ask: Ask, report:
     let plain: Vec<Word> = words.iter().map(|w| w.0.clone()).collect();
     let (mut segs, me_id, said) = match ask.split {
         Some((mic, sys, _)) => {
-            let (segs, me, said) = split_segments(words, mic, sys, &ask, report, stop)?;
+            let (segs, me, said) = split_segments(words, mic, sys, &ask, ear, report, stop)?;
             (segs, me, Some(said))
         }
         None if ask.clusters == 1 => (vec![], None, None),
-        None => (diarize(samples, &ask, ask.clusters, report, stop)?, None, None),
+        None => (ear.diarize(samples, &ask, ask.clusters, report, stop)?, None, None),
     };
     if segs.is_empty() { // один человек, или разметке не за что зацепиться: вся речь – его
         segs = segs_of(plain.iter().cloned(), 0);
@@ -484,12 +511,8 @@ pub fn run(samples: &[f32], words: &[(Word, Option<Src>)], mut ask: Ask, report:
         profiles.clear();
     }
     let hints: Vec<&Hint> = ask.hints.iter().filter(|h| !same_name(&h.2, me)).collect();
-    let mut ext = None; // модель голосов – только если понадобится, одна на всё
     let mut voices_of = |sound: &[f32], keys: &[usize]| -> Result<Vec<(usize, Vec<f32>)>> {
-        if ext.is_none() {
-            ext = Some(extractor(ask.models, ask.threads)?);
-        }
-        let one = |&k: &usize| Ok(span_embedding(ext.as_ref().unwrap(), sound, spans_of(&segs, k))?.map(|e| (k, e)));
+        let mut one = |&k: &usize| Ok(ear.print(sound, spans_of(&segs, k), &ask)?.map(|e| (k, e)));
         keys.iter().filter_map(|k| one(k).transpose()).collect()
     };
     let (mut named, mut learn) = (BTreeMap::new(), vec![]);

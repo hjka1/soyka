@@ -13,6 +13,7 @@ pub mod estimate;
 pub mod journal;
 pub mod live;
 pub mod models;
+pub mod net;
 pub mod people;
 pub mod pipeline;
 pub mod places;
@@ -24,6 +25,7 @@ pub mod rename;
 pub mod results;
 pub mod session;
 pub mod speakers;
+pub mod tools;
 pub mod transcript;
 pub mod voices;
 pub mod whisper;
@@ -78,12 +80,6 @@ pub fn first_max(values: impl Iterator<Item = f64>) -> usize {
 }
 
 #[cfg(test)]
-pub mod testing {
-    /// Пустая папка теста внутри target\ (не во временной папке пользователя).
-    pub fn folder(name: &str) -> std::path::PathBuf {
-        let d = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("tests").join(name);
-        std::fs::remove_dir_all(&d).ok();
-        std::fs::create_dir_all(&d).unwrap();
-        d
-    }
-}
+pub mod testing;
+#[cfg(test)]
+mod tests;

@@ -2,7 +2,7 @@
 //! Модели текста: GigaAM v4, GigaAM Multilingual-v2 и Whisper; ещё модели разметки голосов.
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -11,7 +11,8 @@ use sha2::{Digest, Sha256};
 use transcribe_cpp as tc;
 
 use crate::queue::{Emit, Worker};
-use crate::{asr, cpu, places};
+use crate::tools::Tools;
+use crate::{asr, cpu, net, places};
 
 pub const ROLES: &str = "roles";
 const RELEASES: &str = "https://github.com/k2-fsa/sherpa-onnx/releases/download/";
@@ -118,6 +119,12 @@ pub fn speed(key: &str) -> Option<f64> {
     })
 }
 
+/// Где лежат файлы модели.
+#[cfg(test)]
+pub fn paths(key: &str, models: &Path) -> Vec<PathBuf> {
+    files(key).iter().map(|f| models.join(f.path)).collect()
+}
+
 fn files(key: &str) -> &'static [File] {
     if key == ROLES { &ROLE_FILES } else { get(key).map_or(&[], |m| m.files) }
 }
@@ -148,7 +155,7 @@ pub fn missing(key: &str, speakers: bool, models: &Path) -> Vec<Value> {
 fn download(url: &str, dst: &Path, sha256: &str, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
     let part = places::with_suffix(dst, ".part");
     std::fs::create_dir_all(dst.parent().unwrap())?;
-    let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(30)).timeout_read(Duration::from_secs(30)).user_agent("sayso").build();
+    let agent = net::agent(url)?;
     let mut failed = 0;
     let go_on = |tick: &mut dyn FnMut(u64) -> bool| tick(part.metadata().map_or(0, |m| m.len()));
     loop {
@@ -187,7 +194,14 @@ fn piece(agent: &ureq::Agent, url: &str, part: &Path, tick: &mut dyn FnMut(u64) 
         request = request.set("Range", &format!("bytes={have}-"));
     }
     let r = match request.call() {
-        Err(ureq::Error::Status(416, _)) => return Ok(true), // докачивать нечего; целый ли – скажет sha256
+        Err(ureq::Error::Status(416, r)) => {
+            let size = r.header("Content-Range").and_then(|v| v.rsplit('/').next()?.parse::<u64>().ok());
+            if size.is_none_or(|s| s == have) { // скачан весь; целый ли – скажет sha256
+                return Ok(true);
+            }
+            have = 0; // не тот файл: заново
+            agent.get(url).call()?
+        }
         r => r?,
     };
     if have > 0 && r.status() != 206 {
@@ -284,12 +298,19 @@ struct State {
 pub struct Store {
     worker: Arc<Worker>,
     emit: Emit,
+    tools: Arc<dyn Tools>,
     state: Mutex<State>,
+    /// «Начать», «Скачать», «Удалить» и смена папки – по одному: иначе очередь запустилась бы с моделью, которую удаляют.
+    turn: Mutex<()>,
 }
 
 impl Store {
-    pub fn new(worker: Arc<Worker>, emit: Emit) -> Arc<Self> {
-        Arc::new(Self { worker, emit, state: Default::default() })
+    pub fn new(worker: Arc<Worker>, emit: Emit, tools: Arc<dyn Tools>) -> Arc<Self> {
+        Arc::new(Self { worker, emit, tools, state: Default::default(), turn: Default::default() })
+    }
+
+    fn turn(&self) -> MutexGuard<'_, ()> {
+        self.turn.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn downloads(&self) -> Value {
@@ -335,6 +356,11 @@ impl Store {
 
     /// Запустить очередь, если всё скачано; иначе – что мешает.
     pub fn start(self: &Arc<Self>) -> String {
+        let _one = self.turn();
+        self.start_now()
+    }
+
+    fn start_now(&self) -> String {
         if self.working() {
             return "Дождитесь, пока скачается модель".into();
         }
@@ -347,13 +373,14 @@ impl Store {
 
     /// «Скачать и начать»: чего не хватает – скачивается, потом очередь запускается сама.
     pub fn start_or_fetch(self: &Arc<Self>) -> String {
+        let _one = self.turn();
         let need = self.missing();
         if need.is_empty() && !self.working() {
-            return self.start();
+            return self.start_now();
         }
         self.state.lock().unwrap().auto = true;
         for x in need {
-            let msg = self.download(x["key"].as_str().unwrap());
+            let msg = self.download_now(x["key"].as_str().unwrap());
             if !msg.is_empty() {
                 self.state.lock().unwrap().auto = false;
                 return msg;
@@ -364,6 +391,11 @@ impl Store {
     }
 
     pub fn download(self: &Arc<Self>, key: &str) -> String {
+        let _one = self.turn();
+        self.download_now(key)
+    }
+
+    fn download_now(self: &Arc<Self>, key: &str) -> String {
         if files(key).is_empty() {
             return "Нет такой модели".into();
         }
@@ -381,7 +413,7 @@ impl Store {
             }
             if !std::mem::replace(&mut s.working, true) {
                 let me = self.clone();
-                std::thread::spawn(move || me.work(d));
+                places::spawn(move || me.work(d));
             }
         }
         self.changed();
@@ -422,7 +454,7 @@ impl Store {
             };
             self.changed();
             let had: u64 = files(&key).iter().filter_map(|f| d.join(f.path).metadata().ok()).map(|m| m.len()).sum();
-            let got = fetch(&key, &d, &mut |n| {
+            let got = self.tools.fetch(&key, &d, &mut |n| {
                 let pct = ((had + n) * 100 / (full_mb(&key) * 1_000_000)).min(99);
                 let mut s = self.state.lock().unwrap();
                 if s.jobs.first() != Some(&key) {
@@ -460,6 +492,7 @@ impl Store {
     }
 
     pub fn delete(&self, key: &str) -> Value {
+        let _one = self.turn();
         if self.working() {
             return json!({"error": "Идёт скачивание модели"});
         }
@@ -487,6 +520,7 @@ impl Store {
 
     /// Новая папка моделей – если очередь стоит и ничего не скачивается.
     pub fn set_folder(&self, path: &str) -> bool {
+        let _one = self.turn();
         !self.working() && self.worker.reset() && places::save_settings(json!({"models_dir": path})).is_ok()
     }
 }
@@ -511,6 +545,21 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_the_model_is_taken_from_the_archive() {
+        let d = crate::testing::folder("unpack");
+        let (archive, dst) = (d.join("а.tar.bz2"), d.join("diar").join("model.int8.onnx"));
+        let mut tar = tar::Builder::new(bzip2::write::BzEncoder::new(std::fs::File::create(&archive).unwrap(), bzip2::Compression::fast()));
+        for name in ["run.sh", "model.onnx", "model.int8.onnx"] {
+            let mut head = tar::Header::new_gnu();
+            head.set_size(name.len() as u64);
+            tar.append_data(&mut head, format!("{SEG}/{name}"), name.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap();
+        unpack(&archive, &dst).unwrap();
+        assert!(std::fs::read(&dst).unwrap() == b"model.int8.onnx" && !archive.exists() && std::fs::read_dir(dst.parent().unwrap()).unwrap().count() == 1);
+    }
+
     /// Сервер с докачкой, который обрывает первые cuts ответов на середине.
     fn server(data: Vec<u8>, mut cuts: usize) -> String {
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -518,6 +567,10 @@ mod tests {
         std::thread::spawn(move || for mut s in l.incoming().flatten() {
             let from = BufReader::new(&s).lines().map_while(Result::ok).take_while(|l| !l.is_empty())
                 .filter_map(|l| l.to_lowercase().strip_prefix("range: bytes=")?.trim_end_matches('-').parse::<usize>().ok()).last();
+            if from.is_some_and(|f| f >= data.len()) {
+                write!(s, "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", data.len()).unwrap();
+                continue;
+            }
             let body = &data[from.unwrap_or(0)..];
             let head = if from.is_some() { "206 Partial Content" } else { "200 OK" };
             write!(s, "HTTP/1.1 {head}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).unwrap();
@@ -536,6 +589,10 @@ mod tests {
         let mut most = 0;
         assert!(download(&server(data.clone(), 1), &dst, &sha, &mut |n| { most = n; true }).unwrap());
         assert_eq!((std::fs::read(&dst).unwrap() == data, most, part.exists()), (true, 700_000, false));
+        std::fs::rename(&dst, &part).unwrap(); // программа закрылась перед последним шагом: скачивать нечего
+        assert!(download(&server(data.clone(), 0), &dst, &sha, &mut |_| true).unwrap() && std::fs::read(&dst).unwrap() == data);
+        std::fs::write(&part, [&data[..], b"junk"].concat()).unwrap(); // длиннее настоящего: заново
+        assert!(download(&server(data.clone(), 0), &dst, &sha, &mut |_| true).unwrap() && std::fs::read(&dst).unwrap() == data);
         // отменили: скачанное остаётся и потом докачивается
         let other = d.join("д.gguf");
         assert!(!download(&server(data.clone(), 0), &other, &sha, &mut |n| n < 100_000).unwrap());

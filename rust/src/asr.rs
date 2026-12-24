@@ -15,12 +15,13 @@ pub struct Recognizer {
     pub lang: Option<String>, // None – модель определит сама
 }
 
-/// Дискретная видеокарта важнее встроенной, из равных – та, где больше памяти. Программные не в счёт.
 pub fn vulkan_card(devices: Vec<tc::Device>) -> Option<tc::Device> {
-    devices
-        .into_iter()
-        .filter(|d| d.kind == "vulkan" && matches!(d.device_type, tc::DeviceType::Gpu | tc::DeviceType::Igpu))
-        .max_by_key(|d| (d.device_type == tc::DeviceType::Gpu, d.memory_total))
+    devices.into_iter().filter_map(|d| Some((rank(&d.kind, d.device_type, d.memory_total)?, d))).max_by_key(|d| d.0).map(|d| d.1)
+}
+
+/// Дискретная видеокарта важнее встроенной, из равных – та, где больше памяти. Программные не в счёт.
+fn rank(kind: &str, device: tc::DeviceType, memory: u64) -> Option<(bool, u64)> {
+    (kind == "vulkan" && matches!(device, tc::DeviceType::Gpu | tc::DeviceType::Igpu)).then_some((device == tc::DeviceType::Gpu, memory))
 }
 
 /// Устройство по ключу: cpu или vulkan.
@@ -98,6 +99,14 @@ pub fn token_words<'a>(tokens: impl Iterator<Item = (&'a str, f64, f64)>) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_discrete_card_wins_even_with_less_memory() {
+        use tc::DeviceType::*;
+        assert!(rank("vulkan", Gpu, 6) > rank("vulkan", Igpu, 32) && rank("vulkan", Gpu, 8) > rank("vulkan", Gpu, 6));
+        assert!(rank("cpu", Cpu, 64).is_none() && rank("vulkan", Cpu, 64).is_none() && vulkan_card(vec![]).is_none());
+        assert!(device_of("npu").unwrap_err().to_string().contains("неизвестно"));
+    }
 
     #[test]
     fn words_open_on_a_space_and_end_on_a_letter() {

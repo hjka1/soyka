@@ -1,6 +1,7 @@
 //! Диктофон окна (dictaphone.py): запись, текст на ходу, панель участников и передача готовой записи в очередь. Пока идёт
 //! текст на ходу, очередь держится на паузе: её распознавание отняло бы процессор.
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -9,17 +10,19 @@ use serde_json::{json, Value};
 
 use crate::queue::{Emit, Queue, Worker};
 use crate::recorder::{self, Recorder};
-use crate::session::{self, Draft, Engine, Live, Setup};
+use crate::session::{self, Draft, Listen, Live, Setup};
+use crate::tools::Tools;
 use crate::voices::Voices;
-use crate::{asr, cpu, models, people, places, speakers};
+use crate::{asr, cpu, models, people, places};
 
 pub const HOLD: &str = "Очередь на паузе, пока идёт текст на ходу";
 
 #[derive(Default)]
 struct State {
     on: bool, // переключатель «Текст на ходу»
-    engine: Option<Arc<Mutex<Engine>>>,
+    engine: Option<Arc<dyn Listen>>,
     by_voice: bool, // модели разметки скачаны: подписи по голосу
+    roles: bool, // модели разметки были, когда загружали: второй раз ради них не загружать, даже если они не заработали
     loading: bool,
     error: String,
     recording: PathBuf,
@@ -32,10 +35,13 @@ pub struct Dictaphone {
     queue: Arc<Queue>,
     worker: Arc<Worker>,
     emit: Emit,
+    tools: Arc<dyn Tools>,
     start_queue: Box<dyn Fn() -> String + Send + Sync>, // «Начать» окна: скажет, если модель не скачана
     rec: Recorder,
     state: Mutex<State>,
     loaded: Condvar,
+    finishing: Mutex<()>, // запись заканчивают по одному: закрытие окна дождётся «Стоп», который уже сводит дорожки
+    leaving: AtomicBool,  // окно закрывается: очередь не запускать
     closing: Mutex<()>, // сеанс закрывается по одному: «Стоп» дождётся того, кто уже закрывает
 }
 
@@ -45,8 +51,9 @@ fn with(mut a: Value, k: &str, v: Value) -> Value {
 }
 
 impl Dictaphone {
-    pub fn new(queue: Arc<Queue>, worker: Arc<Worker>, emit: Emit, start_queue: Box<dyn Fn() -> String + Send + Sync>) -> Arc<Self> {
-        Arc::new(Self { queue, worker, emit, start_queue, rec: Default::default(), state: Default::default(), loaded: Default::default(), closing: Default::default() })
+    pub fn new(queue: Arc<Queue>, worker: Arc<Worker>, emit: Emit, tools: Arc<dyn Tools>, start_queue: Box<dyn Fn() -> String + Send + Sync>) -> Arc<Self> {
+        Arc::new(Self { queue, worker, emit, rec: Recorder::new(tools.clone()), tools, start_queue, state: Default::default(), loaded: Default::default(),
+                        finishing: Default::default(), leaving: Default::default(), closing: Default::default() })
     }
 
     fn state(&self) -> MutexGuard<'_, State> {
@@ -80,6 +87,9 @@ impl Dictaphone {
             Ok(p) => {
                 let mut s = self.state();
                 (s.recording, s.prior) = (p, Draft::default());
+                if let Some(v) = &s.voices { // панель открыли до записи
+                    v.refresh(people::load(&places::voices()), &places::me());
+                }
             }
             Err(e) => return json!({"error": format!("{e:#}")}),
         }
@@ -92,35 +102,61 @@ impl Dictaphone {
 
     /// Сохранить запись и сразу распознать: первой в очереди, со своей настройкой «Спикеры».
     pub fn stop(self: &Arc<Self>, speakers: bool) -> Value {
-        let saved = self.rec.stop();
-        self.live_stop();
-        let voices = self.state().voices.take(); // следующая запись – со своими участниками
-        let path = match saved {
-            Ok(p) => p,
+        let (path, id) = match self.finish(Some(speakers)) {
+            Ok(done) => done,
             Err(e) => return json!({"error": format!("{e:#}")}),
         };
+        let start = !id.is_empty() && !self.worker.busy() && !self.leaving.load(Ordering::Relaxed);
+        let message = if start { (self.start_queue)() } else { String::new() };
+        (self.emit)(json!({"type": "queue", "message": ""}));
+        json!({"path": path, "id": id, "message": message})
+    }
+
+    /// Окно закрывается: запись сводится и встаёт в очередь – распознается, когда программу откроют снова. «Стоп», нажатый
+    /// перед самым закрытием, доделывает своё.
+    pub fn close(self: &Arc<Self>) {
+        self.leaving.store(true, Ordering::Relaxed);
+        if self.rec.recording() {
+            if let Err(e) = self.finish(None) { // не свелось – дорожки остаются
+                crate::journal::write(&format!("ОШИБКА, запись при закрытии: {e:#}"));
+            }
+        }
+        let _wait = self.finishing.lock().unwrap_or_else(|e| e.into_inner());
+        self.live_stop();
+    }
+
+    /// Закончить запись: свести дорожки, дописать текст на ходу, поставить в очередь первой. -> (файл, id в очереди).
+    fn finish(self: &Arc<Self>, speakers: Option<bool>) -> Result<(PathBuf, String)> {
+        let _one = self.finishing.lock().unwrap_or_else(|e| e.into_inner());
+        let saved = self.rec.stop();
+        self.live_stop();
+        let (voices, draft) = {
+            let mut s = self.state();
+            (s.voices.take(), std::mem::take(&mut s.prior)) // следующая запись – со своими участниками
+        };
+        let (path, sec) = saved?;
         session::stamp(&path);
-        let added = self.queue.add(std::slice::from_ref(&path), true, Some(speakers)).items;
+        let added = self.queue.add(std::slice::from_ref(&path), true, speakers).items;
         let id = added.first().map_or(String::new(), |i| i.id.clone());
         if let Some((spoke, names)) = voices.and_then(|v| v.wanted()) {
             self.queue.edit(&id, |i| {
-                if spoke > 1 { // участников поправили руками: их число
+                if spoke > 1 && draft.whole(sec) { // участников поправили руками, и текст на ходу слышал всех: их число
                     i.clusters = spoke;
                 }
                 i.expected = names; // кого не окажется в расшифровке – окно покажет «не найден»
             });
         }
-        let message = if !id.is_empty() && !self.worker.busy() { (self.start_queue)() } else { String::new() };
-        (self.emit)(json!({"type": "queue", "message": ""}));
-        json!({"path": path, "id": id, "message": message})
+        Ok((path, id))
     }
 
-    /// Окно закрывается: записанное не теряется, черновой текст дописывается.
-    pub fn close(self: &Arc<Self>) {
-        if self.rec.recording() {
-            self.rec.stop().ok(); // не свелось – дорожки остаются
+    /// Забыть модели текста на ходу: их удаляют или меняют папку. false – ими сейчас пишется текст.
+    pub fn unload(&self) -> bool {
+        let mut s = self.state();
+        let free = s.live.is_none() && !s.loading;
+        if free {
+            (s.engine, s.by_voice, s.roles) = (None, false, false);
         }
-        self.live_stop();
+        free
     }
 
     // ---------------------------------------------------------------- текст на ходу
@@ -155,27 +191,26 @@ impl Dictaphone {
     /// Загрузить модель в фоне, один раз.
     fn load(self: &Arc<Self>, d: &Path) {
         let mut s = self.state();
-        if s.engine.is_some() || s.loading {
+        // модели разметки скачали уже после загрузки: загрузить снова, с подписями по голосу
+        let roles = models::downloaded(models::ROLES, d);
+        let stale = !s.roles && s.live.is_none() && roles;
+        if s.engine.is_some() && !stale || s.loading {
             return;
         }
-        (s.loading, s.error) = (true, String::new());
+        (s.loading, s.roles, s.error) = (true, roles, String::new());
         let (me, d) = (self.clone(), d.to_path_buf());
-        std::thread::spawn(move || {
+        places::spawn(move || {
             let threads = cpu::threads();
             if !me.worker.busy() {
                 cpu::pin(threads);
             }
-            // всегда на процессоре: на коротких фразах он быстрее встроенной видеокарты (замер – в live.py)
-            let load = || -> Result<Engine> {
-                let voices = if models::downloaded(models::ROLES, &d) { speakers::extractor(&d, 2).ok() } else { None };
-                Ok(Engine { asr: asr::Recognizer::load(&models::gigaam().file(&d), "cpu", threads as i32)?, voices, vad: d.join("vad").join("silero_vad.onnx") })
-            };
+            let load = || me.tools.listener(&d, threads);
             let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(load)).unwrap_or_else(|_| Err(anyhow::anyhow!("ошибка в программе")));
             let mut s = me.state();
             s.loading = false;
             let event = match got {
                 Ok(e) => {
-                    (s.by_voice, s.engine) = (e.voices.is_some(), Some(Arc::new(Mutex::new(e))));
+                    (s.by_voice, s.engine) = (e.by_voice(), Some(e));
                     json!({"type": "live_loaded"})
                 }
                 Err(e) => {
@@ -221,12 +256,12 @@ impl Dictaphone {
             if broken { // сеанс сломался или не успевает: отцепить, очередь продолжить
                 me.state().on = false;
                 let me = me.clone();
-                std::thread::spawn(move || me.live_stop());
+                places::spawn(move || me.live_stop());
             }
         });
         let name = places::me();
-        let live = Live::start(Setup {
-            engine, emit, recording: s.recording.clone(), me: if name.is_empty() { "Я".into() } else { name },
+        let live = engine.start(Setup {
+            emit, recording: s.recording.clone(), me: if name.is_empty() { "Я".into() } else { name },
             call: self.rec.state()["missing"].as_object().is_some_and(|m| m.is_empty()), // открылись оба источника
             prior: s.prior.clone(),
             voices: s.by_voice.then(|| self.voices(&mut s)),

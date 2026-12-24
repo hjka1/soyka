@@ -114,6 +114,17 @@ impl Voices {
         s.voices[i].id
     }
 
+    /// Запись началась: голоса и имя «Я» – какие сейчас, а не когда открыли панель. Кого добавили заранее – остаётся.
+    pub fn refresh(&self, profiles: Saved, me: &str) {
+        let mut s = self.state();
+        (s.profiles, s.me) = (profiles, me.into());
+        for i in 0..s.voices.len() {
+            let name = s.voices[i].name.clone();
+            let (profile, mine) = (s.profile(&name).filter(|_| !name.is_empty()), !me.is_empty() && same_name(&name, me));
+            (s.voices[i].profile, s.voices[i].me) = (profile, mine);
+        }
+    }
+
     /// Участник по имени, пока без речи.
     pub fn add(&self, name: &str) {
         let mut s = self.state();
@@ -270,6 +281,26 @@ mod tests {
     fn v(x: f32, y: f32) -> Vec<f32> {
         let n = (x * x + y * y).sqrt();
         vec![x / n, y / n]
+    }
+
+    #[test]
+    fn participants_are_merged_added_and_removed() {
+        let s = Voices::new(vec![], "", 0.6);
+        let (a, b, c) = (s.assign(v(1.0, 0.0)), s.assign(v(0.0, 1.0)), s.assign(v(-1.0, 0.0)));
+        assert_eq!(s.wanted(), None); // пользователь ничего не правил
+        s.rename(a, "Анна");
+        s.merge(b, a);
+        s.merge(c, b); // уже объединённый – к тому, в кого объединили
+        assert_eq!([a, b, c].map(|k| s.label(k)), ["Анна", "Анна", "Анна"]);
+        assert_eq!((s.assign(v(0.0, 1.0)), s.panel()["rows"][0]["phrases"].clone()), (a, json!(4)));
+        s.merge(a, a);
+        s.remove(a); // говорил – не убрать
+        s.add("Пётр");
+        s.add("пётр");
+        assert_eq!(s.panel()["rows"].as_array().unwrap().len(), 2);
+        let petr = s.panel()["rows"][1]["id"].as_u64().unwrap() as usize;
+        s.remove(petr);
+        assert_eq!(s.wanted(), Some((1, vec![])));
     }
 
     #[test]

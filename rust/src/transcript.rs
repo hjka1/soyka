@@ -55,6 +55,14 @@ pub fn current(res: &Res) -> Option<Value> {
     }
 }
 
+/// Сделаны ли сохранённые правки к нынешней автоматической версии: запись могли распознать заново.
+pub fn edits_fit(res: &Res) -> bool {
+    match (read(&res.path(AUTO)), read(&res.path(REVIEW))) {
+        (Some(auto), Some(r)) => r["auto"].as_str().is_none_or(|mark| mark == auto_mark(&auto)),
+        _ => true,
+    }
+}
+
 /// Правки из окна – в файл .review.json, с отметкой автоматической версии, к которой они сделаны.
 pub fn edits_body(body: &str, res: &Res) -> Result<String> {
     let mut data: Value = serde_json::from_str(body)?;

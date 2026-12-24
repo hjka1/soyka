@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, Condvar, Mutex, TryLockError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
@@ -12,11 +12,13 @@ use serde_json::{json, Value};
 use crate::dictaphone::{Dictaphone, HOLD};
 use crate::models::Store;
 use crate::player::Player;
+use crate::tools::{Real, Tools};
 use crate::queue::{Added, Emit, Item, Queue, Worker};
 use crate::results::{self, Res, AUTO, DRAFT, REVIEW, SPEAKERS, TEXT};
-use crate::{apply, cpu, estimate, journal, models, people, places, rename, transcript};
+use crate::{apply, asr, cpu, estimate, journal, models, people, places, rename, transcript};
 
 const CLOSE_WAIT: u64 = 20; // секунд ждать при закрытии, пока остановленная запись сохранит место
+const APPLY_WAIT: Duration = Duration::from_secs(30); // и пока применяются правки: сами они уже сохранены
 const PAGE_WAIT: Duration = Duration::from_secs(2); // пока страница дописывает правки; зависшую не ждать дольше
 const VOICES_BUSY: &str = "Имя меняется, когда очередь стоит и правки применены";
 const QUEUE_BUSY: &str = "Настройки меняются, когда очередь стоит";
@@ -34,10 +36,11 @@ pub struct Api {
     dictaphone: Arc<Dictaphone>,
     player: Player,
     emit: Emit,
+    tools: Arc<dyn Tools>,
     dialogs: Box<dyn Dialogs>,
     removed: Mutex<HashMap<String, (Item, usize)>>, // убранные из списка: чтобы вернуть
     reviews: Mutex<HashMap<String, Arc<Review>>>,   // открытые вкладки «Правки» по ключу
-    applying: Mutex<Vec<JoinHandle<()>>>,           // «Применить»: закрытие окна не должно оборвать запись голосов
+    applying: Mutex<Vec<(String, JoinHandle<()>)>>, // «Применить» (id записи): закрытие окна не должно оборвать запись голосов
     left: (Mutex<bool>, Condvar),                   // страница дописала правки: окно можно закрывать
 }
 
@@ -128,21 +131,25 @@ fn explore(p: &Path, select: bool) -> String {
 
 impl Api {
     pub fn new(emit: Emit, dialogs: Box<dyn Dialogs>) -> Result<Arc<Self>> {
+        Self::with(emit, dialogs, Arc::new(Real))
+    }
+
+    pub fn with(emit: Emit, dialogs: Box<dyn Dialogs>, tools: Arc<dyn Tools>) -> Result<Arc<Self>> {
         let new = !places::queue().exists();
-        let queue = Arc::new(Queue::load());
+        let queue = Arc::new(Queue::with(tools.clone()));
         if new { // новая очередь начинает с модели по умолчанию
             queue.change(|l| l.opts.choose(default_model()));
         }
         let names = queue.clone();
         let emit = journal::watch(emit, move |id| names.get(id).map_or(String::new(), |i| results::name(&i.path)));
         let worker = Worker::new(queue.clone(), emit.clone());
-        let models = Store::new(worker.clone(), emit.clone());
+        let models = Store::new(worker.clone(), emit.clone(), tools.clone());
         let (find, start) = (queue.clone(), models.clone());
         Ok(Arc::new(Self {
-            dictaphone: Dictaphone::new(queue.clone(), worker.clone(), emit.clone(), Box::new(move || start.start())),
+            dictaphone: Dictaphone::new(queue.clone(), worker.clone(), emit.clone(), tools.clone(), Box::new(move || start.start())),
             models,
             player: Player::new(Arc::new(move |id| Some(find.get(id)?.path)))?,
-            queue, worker, emit, dialogs, removed: Default::default(), reviews: Default::default(), applying: Default::default(), left: Default::default(),
+            queue, worker, emit, tools, dialogs, removed: Default::default(), reviews: Default::default(), applying: Default::default(), left: Default::default(),
         }))
     }
 
@@ -162,7 +169,14 @@ impl Api {
         let a = Args(args);
         let id = a.str(0);
         Ok(match name {
-            "info" => models::info(),
+            "info" => {
+                let info = models::info();
+                let here = |key: &str| info["models"][0]["devices"].as_array().is_some_and(|l| l.iter().any(|d| d["key"] == key));
+                if !self.worker.busy() && !here(&self.queue.opts().device) { // видеокарту вынули: выбрать её снова не из чего
+                    self.queue.change(|l| l.opts.device = "cpu".into());
+                }
+                info
+            }
             "snapshot" => self.snapshot(),
             "people" => people::rows(&places::me()),
             "me" => match places::settings() {
@@ -236,6 +250,9 @@ impl Api {
                 if self.reviews.lock().unwrap().values().any(|r| r.id == id) { // в правках – прежние имена файлов
                     return Ok(json!({"error": "Закройте правки этой записи, потом переименуйте", "busy": false}));
                 }
+                if self.applying.lock().unwrap().iter().any(|(rec, t)| rec == id && !t.is_finished()) {
+                    return Ok(json!({"error": "Правки этой записи ещё применяются: переименуйте чуть позже", "busy": true}));
+                }
                 self.worker.rename(id, a.str(1)).unwrap_or_else(|e: rename::RenameError| json!({"error": e.text, "busy": e.busy}))
             }
             "cancel_rename" => done(self.worker.cancel_rename(id)),
@@ -296,7 +313,12 @@ impl Api {
             "models" => self.models.rows(),
             "download_model" => json!(self.models.download(id)),
             "cancel_download" => done(self.models.cancel(id)),
-            "delete_model" => self.models.delete(id),
+            "delete_model" => {
+                if [asr::TAG, models::ROLES].contains(&id) && !self.dictaphone.unload() { // текст на ходу держит эти файлы
+                    return Ok(error("Модель занята текстом на ходу: удалите её, когда он закончится"));
+                }
+                self.models.delete(id)
+            }
 
             "rec_info" => self.dictaphone.info(),
             "rec_state" => self.dictaphone.now(),
@@ -345,8 +367,13 @@ impl Api {
             self.worker.stop_now();
             self.worker.wait(CLOSE_WAIT);
         }
-        for t in std::mem::take(&mut *self.applying.lock().unwrap()) {
-            t.join().ok();
+        let (applying, t) = (std::mem::take(&mut *self.applying.lock().unwrap()), Instant::now());
+        while applying.iter().any(|a| !a.1.is_finished()) {
+            if t.elapsed() > APPLY_WAIT {
+                journal::write("Закрыта, не дождавшись, пока применятся правки: «– спикеры.txt» и голоса могли остаться прежними");
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
         }
         self.player.close();
     }
@@ -355,7 +382,7 @@ impl Api {
         let (s, key) = (self.worker.snapshot(), self.queue.opts().tag());
         // настройки испорчены: где модели, неизвестно – не звать скачивать, а сказать почему
         let (need, trouble) = match places::models() {
-            Ok(d) => (models::missing(&key, s["needs_speakers"] == true, &d), String::new()),
+            Ok(d) => (models::missing(&key, s["needs_speakers"] == true, &d), self.queue.trouble().to_string()),
             Err(e) => (vec![], e.to_string()),
         };
         with(s, json!({"model_key": key, "missing": need, "downloads": self.models.downloads(), "settings_error": trouble}))
@@ -496,7 +523,7 @@ impl Api {
         if let Some(d) = self.dialogs.folder(&now) {
             if !models {
                 places::save_settings(json!({"recordings_dir": d}))?;
-            } else if !self.models.set_folder(&d.to_string_lossy()) { // очередь успели запустить, пока было открыто окно
+            } else if !self.dictaphone.unload() || !self.models.set_folder(&d.to_string_lossy()) { // очередь успели запустить, пока было открыто окно
                 return busy();
             }
         }
@@ -555,7 +582,9 @@ impl Api {
     }
 
     fn result_of(&self, r: &Review) -> Result<Res> {
-        let auto = self.result(&r.id, AUTO, &r.tag).context("записи или её расшифровки со спикерами больше нет в очереди")?;
+        // убрали из списка, пока правки ждали очереди: они всё равно применятся
+        let gone = || self.removed.lock().unwrap().get(&r.id).map(|(item, _)| Res::of(&item.path, &r.tag).path(AUTO)).filter(|p| p.exists());
+        let auto = self.result(&r.id, AUTO, &r.tag).or_else(gone).context("записи или её расшифровки со спикерами больше нет в очереди")?;
         Ok(results::parse(&auto).context("расшифровка лежит не у своего результата")?.0)
     }
 
@@ -607,7 +636,7 @@ impl Api {
         results::write(&res.path(REVIEW), &transcript::edits_body(body, &res)?)?;
         *r.sig.lock().unwrap() = current_sig(&res); // действуют уже эти правки: черновик дальше – к ним
         std::fs::remove_file(res.path(DRAFT)).ok();
-        self.apply(r, res.path(REVIEW), vec![]);
+        self.apply(r, vec![]);
         Ok(())
     }
 
@@ -624,15 +653,15 @@ impl Api {
         for (old, new) in answers.iter().filter(|a| !a.1.is_empty()) {
             transcript::rename_speaker(&js, old, new)?;
         }
-        self.apply(r, js, answers.iter().filter(|a| a.1.is_empty()).map(|a| a.0.clone()).collect());
+        self.apply(r, answers.iter().filter(|a| a.1.is_empty()).map(|a| a.0.clone()).collect());
         Ok(())
     }
 
-    fn apply(self: &Arc<Self>, r: Arc<Review>, js: PathBuf, same: Vec<String>) {
-        let me = self.clone();
+    fn apply(self: &Arc<Self>, r: Arc<Review>, same: Vec<String>) {
+        let (me, id) = (self.clone(), r.id.clone());
         let mut all = self.applying.lock().unwrap();
-        all.retain(|t| !t.is_finished());
-        all.push(std::thread::spawn(move || {
+        all.retain(|t| !t.1.is_finished());
+        all.push((id, places::spawn(move || {
             let say = |text: &str| me.status(&r, text, None, false);
             let _files = me.voices_free().unwrap_or_else(|| {
                 say("Сохранено. Правки применятся, когда закончится или остановится запись в работе");
@@ -641,7 +670,16 @@ impl Api {
             let threads = Some(me.queue.opts().threads).filter(|&n| n > 0).unwrap_or_else(cpu::threads);
             cpu::pin(threads);
             cpu::full_speed();
-            let run = || places::models().and_then(|d| apply::apply(&js, &d, threads, &same, &say));
+            // только теперь, дождавшись очереди: запись могли переименовать или распознать заново
+            let res = match me.result_of(&r) {
+                Ok(res) => res,
+                Err(e) => return me.refused(&r, &format!("Правки не применились: {e:#}")),
+            };
+            if !transcript::edits_fit(&res) {
+                return me.refused(&r, "Правки не применились: запись за это время распознана заново. Закройте правки и откройте снова");
+            }
+            let js = res.path(REVIEW);
+            let run = || places::models().and_then(|d| apply::apply(&js, &d, threads, &same, &*me.tools, &say));
             let got = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).unwrap_or_else(|_| Err(anyhow!("ошибка в программе")));
             match got {
                 Err(e) => {
@@ -649,17 +687,18 @@ impl Api {
                     me.status(&r, &format!("Правки сохранены, но не применились: {}", why(&e)), Some(false), true);
                     return;
                 }
-                Ok(unlike) if !unlike.is_empty() => { // голоса не записаны, пока человек не скажет, кто это
+                Ok(a) if !a.unlike.is_empty() => { // голоса не записаны, пока человек не скажет, кто это
                     me.status(&r, "Сохранено. Голоса не записаны: уточните, кто это", Some(false), false);
-                    (me.emit)(json!({"type": "review", "id": r.key(), "askNamesakes": unlike}));
+                    (me.emit)(json!({"type": "review", "id": r.key(), "askNamesakes": a.unlike}));
                 }
-                Ok(_) => {
-                    me.status(&r, &format!("Сохранено и применено {}", chrono::Local::now().format("%H:%M")), Some(true), false);
+                Ok(a) => {
+                    let trouble = if a.trouble.is_empty() { String::new() } else { format!(". {}", a.trouble) };
+                    me.status(&r, &format!("Сохранено и применено {}{trouble}", chrono::Local::now().format("%H:%M")), Some(true), false);
                     (me.emit)(json!({"type": "people"}));
                 }
             }
             (me.emit)(json!({"type": "applied"}));
-        }));
+        })));
     }
 
     /// Не применились: черновик (его убрали при сохранении) – из .review.json. Уже есть новый – не трогать.
@@ -674,6 +713,11 @@ impl Api {
             Ok(())
         };
         back().ok();
+    }
+
+    /// Правки к расшифровке, которой больше нет. r.sig – прежняя: к новой расшифровке они не подойдут и потом.
+    fn refused(&self, r: &Review, text: &str) {
+        (self.emit)(json!({"type": "review", "id": r.key(), "text": text, "done": false, "failed": true}));
     }
 
     /// done – действуют сохранённые правки: дальше черновик – к ним; failed – не применились, окно вернёт правкам черновик.

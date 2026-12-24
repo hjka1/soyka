@@ -14,14 +14,16 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
 use crate::session::SR_IN as SR;
-use crate::{audio, Src};
+use crate::tools::{Real, Tools};
+use crate::{places, Src};
 
 const SOURCES: [(Src, &str); 2] = [(Src::Mic, "mic"), (Src::Sys, "sys")];
 const HEARD: f32 = 0.01; // пик (−40 дБ): источник действительно звучал, а не только был включён
 const LAG: usize = SR; // звук компьютера, отставший от часов записи больше этого, дополняется тишиной
+const LONG: usize = 5 * SR; // такую тишину текст на ходу не слушает, а узнаёт, до какого места она была
 const BLOCK: usize = SR / 10;
 
-/// Копия записанного: (источник, звук, номер первого отсчёта). Для текста на ходу.
+/// Копия записанного: (источник, звук, номер первого отсчёта). Пустой звук – до этого отсчёта была тишина. Для текста на ходу.
 pub type Tap = Arc<dyn Fn(Src, &[f32], usize) + Send + Sync>;
 
 struct Track {
@@ -50,11 +52,30 @@ impl Track {
     fn put(&mut self, chunk: &[f32]) -> Result<()> {
         let behind = ((self.t0.elapsed().as_secs_f64() * SR as f64) as usize).saturating_sub(chunk.len() + self.written);
         if behind > 0 && (self.written == 0 || self.src == Src::Sys && behind > LAG) {
-            self.write(&vec![0.0; behind])?;
+            self.silence(behind)?;
         }
         self.level = if self.on { chunk.iter().fold(0.0, |m, v| v.abs().max(m)) } else { 0.0 };
         self.peak = self.peak.max(self.level);
-        if self.on { self.write(chunk) } else { self.write(&vec![0.0; chunk.len()]) }
+        if self.on { self.write(chunk) } else { self.silence(chunk.len()) }
+    }
+
+    /// Тишина – по кускам: отвалившийся в начале встречи микрофон или уснувший ноутбук – это часы тишины, в памяти им не место.
+    fn silence(&mut self, mut n: usize) -> Result<()> {
+        let tap = if n > LONG { self.tap.take() } else { None };
+        let src = self.src;
+        let mark = |at: usize| tap.iter().for_each(|t| t(src, &[], at));
+        mark(self.written);
+        let mut written = Ok(());
+        while n > 0 && written.is_ok() {
+            let part = n.min(SR);
+            written = self.write(&vec![0.0; part]);
+            n -= part;
+        }
+        mark(self.written);
+        if tap.is_some() {
+            self.tap = tap;
+        }
+        written
     }
 
     fn write(&mut self, a: &[f32]) -> Result<()> {
@@ -87,13 +108,13 @@ struct Input {
 }
 
 impl Input {
-    fn open(track: Shared) -> Result<Self> {
+    fn open(tools: Arc<dyn Tools>, track: Shared) -> Result<Self> {
         let stop = Arc::new(AtomicBool::new(false));
         let (tx, rx) = channel();
         let (s, src) = (stop.clone(), lock(&track).src);
-        let thread = std::thread::spawn(move || {
+        let thread = places::spawn(move || {
             let mut opened = false;
-            let r = capture(src, &s, &mut || { opened = true; tx.send(Ok(())).ok(); }, &mut |chunk| lock(&track).put(chunk));
+            let r = tools.capture(src, &s, &mut || { opened = true; tx.send(Ok(())).ok(); }, &mut |chunk| lock(&track).put(chunk));
             if let Err(e) = r {
                 if opened { // устройство пропало посреди записи: сменили динамики, вынули наушники
                     let mut t = lock(&track);
@@ -122,7 +143,7 @@ impl Input {
 
 /// Микрофон по умолчанию или то, что играет в динамиках по умолчанию (loopback). Windows сама приводит звук к 48 кГц моно.
 #[cfg(windows)]
-fn capture(src: Src, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
+pub fn capture(src: Src, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
     use wasapi::*;
     use windows_sys::Win32::System::Threading::{GetCurrentThread, SetThreadPriority, THREAD_PRIORITY_HIGHEST};
     // распознавание занимает быстрые ядра целиком: звук не должен ждать его и теряться
@@ -169,7 +190,7 @@ fn device(src: Src) -> Result<wasapi::Device> {
 }
 
 #[cfg(not(windows))]
-fn capture(_: Src, _: &AtomicBool, _: &mut dyn FnMut(), _: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
+pub fn capture(_: Src, _: &AtomicBool, _: &mut dyn FnMut(), _: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
     bail!("диктофон пишет только в Windows")
 }
 
@@ -209,18 +230,25 @@ struct State {
 }
 
 /// Одна запись за раз.
-pub struct Recorder(Mutex<State>);
+pub struct Recorder {
+    state: Mutex<State>,
+    tools: Arc<dyn Tools>,
+}
 
 impl Default for Recorder {
     fn default() -> Self {
-        Self(Mutex::new(State { on: [true; 2], take: None, tap: None }))
+        Self::new(Arc::new(Real))
     }
 }
 
 impl Recorder {
+    pub fn new(tools: Arc<dyn Tools>) -> Self {
+        Self { state: Mutex::new(State { on: [true; 2], take: None, tap: None }), tools }
+    }
+
     /// Куда отдавать копию звука; можно и посреди записи.
     pub fn set_tap(&self, tap: Option<Tap>) {
-        let mut s = lock(&self.0);
+        let mut s = lock(&self.state);
         for (t, _) in s.take.iter().flat_map(|t| &t.tracks) {
             lock(t).tap = tap.clone();
         }
@@ -228,12 +256,12 @@ impl Recorder {
     }
 
     pub fn recording(&self) -> bool {
-        lock(&self.0).take.is_some()
+        lock(&self.state).take.is_some()
     }
 
     /// -> путь будущего файла.
     pub fn start(&self, folder: &Path) -> Result<PathBuf> {
-        let mut s = lock(&self.0);
+        let mut s = lock(&self.state);
         if s.take.is_some() {
             bail!("Запись уже идёт");
         }
@@ -247,7 +275,7 @@ impl Recorder {
             let part = path.with_file_name(format!("{}.{name}.part.wav", crate::results::stem(&path)));
             let open = || -> Result<_> {
                 let t = Arc::new(Mutex::new(Track::new(src, part.clone(), take.t0, s.on[i], s.tap.clone())?));
-                Ok((t.clone(), Input::open(t)?))
+                Ok((t.clone(), Input::open(self.tools.clone(), t)?))
             };
             match open() {
                 Ok(t) => take.tracks.push(t),
@@ -267,7 +295,7 @@ impl Recorder {
     }
 
     pub fn set_source(&self, name: &str, on: bool) {
-        let mut s = lock(&self.0);
+        let mut s = lock(&self.state);
         if let Some(i) = SOURCES.iter().position(|x| x.1 == name) {
             s.on[i] = on;
             for (t, _) in s.take.iter().flat_map(|t| &t.tracks) {
@@ -280,7 +308,7 @@ impl Recorder {
     }
 
     pub fn state(&self) -> Value {
-        let s = lock(&self.0);
+        let s = lock(&self.state);
         let mut v = json!({"recording": s.take.is_some(), "sec": 0.0, "on": {"mic": s.on[0], "sys": s.on[1]}, "levels": {}, "missing": {}, "path": ""});
         if let Some(t) = &s.take {
             (v["sec"], v["path"]) = (json!(t.t0.elapsed().as_secs_f64()), json!(t.path));
@@ -297,9 +325,9 @@ impl Recorder {
         v
     }
 
-    /// Закрыть источники, выровнять дорожки по длине записи и свести в один файл.
-    pub fn stop(&self) -> Result<PathBuf> {
-        let mut s = lock(&self.0);
+    /// Закрыть источники, выровнять дорожки по длине записи и свести в один файл. -> (файл, секунд записи).
+    pub fn stop(&self) -> Result<(PathBuf, f64)> {
+        let mut s = lock(&self.state);
         let Take { path, t0, tracks, .. } = s.take.take().context("Запись не идёт")?;
         drop(s);
         let frames = (t0.elapsed().as_secs_f64() * SR as f64) as usize;
@@ -309,20 +337,19 @@ impl Recorder {
         for t in &tracks {
             let mut t = lock(t);
             let rest = frames.saturating_sub(t.written);
-            t.write(&vec![0.0; rest]).and_then(|_| Ok(t.file.flush()?)).ok(); // места нет – сводится то, что записалось
-            t.tap = None;
+            t.silence(rest).and_then(|_| Ok(t.file.flush()?)).ok(); // места нет – сводится то, что записалось
             parts.push(t.path.clone());
             peaks.push(t.peak);
         }
         // отдельные дорожки – только если звучали обе: иначе всех в переговорке подписало бы пользователем
         let both = parts.len() == 2 && peaks.iter().all(|&p| p > HEARD);
-        audio::mix(&parts, &path, both).map_err(|e| {
+        self.tools.mix(&parts, &path, both).map_err(|e| {
             let names: Vec<String> = parts.iter().map(|p| crate::results::name(p)).collect();
             anyhow!("{e:#}. Записанное – в {} в {}", names.join(", "), path.parent().unwrap().display())
         })?;
         drop(tracks); // файлы закрыты: можно удалить
         parts.iter().for_each(|p| { std::fs::remove_file(p).ok(); });
-        Ok(path)
+        Ok((path, frames as f64 / SR as f64))
     }
 }
 
@@ -348,6 +375,26 @@ mod tests {
         t.file.flush().unwrap();
         let wav: Vec<i16> = hound::WavReader::open(&p).unwrap().into_samples().map(|s| s.unwrap()).collect();
         assert_eq!((wav.len(), wav[0], wav[first - 1], wav[first]), (first + 4800, 0, 16384, 0));
-        assert_eq!(*got.lock().unwrap(), [(0, first - 4800), (first - 4800, 4800), (first, 4800)]);
+        let got = got.lock().unwrap();
+        assert_eq!(got[got.len() - 2..], [(first - 4800, 4800), (first, 4800)]);
+        assert!(got.iter().all(|g| g.1 <= SR)); // тишина – кусками, сколько бы её ни было
+        assert!(got.windows(2).all(|g| g[0].0 + g[0].1 == g[1].0)); // и без пропусков
+    }
+
+    /// Раньше: ноутбук уснул посреди встречи – сотни кусков тишины разом, и текст на ходу выключался: «не успевает».
+    #[test]
+    fn long_silence_is_only_marked_for_live_text() {
+        let p = crate::testing::folder("d-long").join("з.sys.wav");
+        let got: Arc<Mutex<Vec<(usize, usize)>>> = Default::default();
+        let g = got.clone();
+        let mut t = Track::new(Src::Sys, p, Instant::now() - Duration::from_secs(1), true, Some(Arc::new(move |_, x, at| lock(&g).push((at, x.len()))))).unwrap();
+        t.put(&[0.5; 4800]).unwrap();
+        lock(&got).clear();
+        let slept = t.written;
+        t.t0 -= Duration::from_secs(60);
+        t.put(&[0.5; 4800]).unwrap();
+        let woke = t.written - 4800;
+        assert!((59 * SR..61 * SR).contains(&(woke - slept)), "{}", woke - slept);
+        assert_eq!(lock(&got)[..], [(slept, 0), (woke, 0), (woke, 4800)]);
     }
 }

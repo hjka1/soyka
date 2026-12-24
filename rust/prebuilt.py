@@ -1,14 +1,15 @@
 """Готовые библиотеки для сборки на Rust -> rust\\target. Vulkan SDK для них не нужен.
 
-    venv\\Scripts\\python rust\\prebuilt.py
+    venv\\Scripts\\python rust\\prebuilt.py [transcribe | ggml]    # без слова – обе
 
 - target\\transcribe (TRANSCRIBE_DIR): transcribe.cpp из пакета Python – те же dll, что у программы на Python.
-  Нужны dumpbin и lib из Visual Studio Build Tools (ищутся сами).
+  Нужны dumpbin и lib из Visual Studio с C++ (ищутся сами).
 - target\\ggml: ggml для движка Whisper (whisper/), 21 МБ с GitHub, сборка из проекта vibe.
 """
 import hashlib
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -19,10 +20,20 @@ from pathlib import Path
 
 import transcribe_cpp_native
 
-VS = Path(r"C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Tools\MSVC")
+VSWHERE = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
 
 GGML = "https://github.com/thewh1teagle/vibe/releases/download/libraries-ggml-v0.22.0-r9/ggml-libs-windows-amd64-msvc.tar.gz"
 GGML_SHA256 = "c1408655a2f67ae9232eb156f9e19c9a7428c4de5c034f666210499e1caa449f"
+
+
+def vs_tools() -> Path:
+    """Папка с dumpbin и lib: из всех Visual Studio и Build Tools – самый новый C++."""
+    found = subprocess.run([VSWHERE, "-products", "*", "-find", r"VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe"],
+                           capture_output=True, text=True, check=True).stdout
+    found = [Path(x.strip()) for x in found.splitlines() if x.strip()]
+    if not found:
+        sys.exit("Нет Visual Studio Build Tools с C++")
+    return max(found, key=lambda p: [int(n) for n in p.parents[3].name.split(".")]).parent
 
 
 def ggml(dst: Path) -> None:
@@ -40,7 +51,7 @@ def ggml(dst: Path) -> None:
 
 def transcribe(dst: Path) -> None:
     src = Path(transcribe_cpp_native.descriptor()["artifact_dir"])
-    tools = sorted(VS.glob("*/bin/Hostx64/x64"))[-1]
+    tools = vs_tools()
     (dst / "bin").mkdir(parents=True, exist_ok=True)
     (dst / "lib").mkdir(exist_ok=True)
     for dll in src.glob("*.dll"):
@@ -61,5 +72,9 @@ def transcribe(dst: Path) -> None:
 
 if __name__ == "__main__":
     target = Path(__file__).resolve().parent / "target"
-    transcribe(target / "transcribe")
-    ggml(target / "ggml")
+    parts = {"transcribe": transcribe, "ggml": ggml}
+    chosen = sys.argv[1:] or list(parts)
+    if unknown := set(chosen) - set(parts):
+        sys.exit(f"Не знаю такой части: {', '.join(unknown)}")
+    for name in chosen:
+        parts[name](target / name)

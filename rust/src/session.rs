@@ -12,11 +12,11 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
-use sherpa_onnx::{SileroVadModelConfig, SpeakerEmbeddingExtractor, VadModelConfig, VoiceActivityDetector};
+use sherpa_onnx::{SileroVadModelConfig, VadModelConfig, VoiceActivityDetector};
 
 use crate::queue::Emit;
 use crate::voices::{Voices, ME};
-use crate::{asr, cpu, live, places, results, round, speakers, Src, Word, SR};
+use crate::{asr, cpu, live, models, places, results, round, speakers, Segment, Src, Word, SR};
 
 pub const SR_IN: usize = 48000; // диктофон
 const MAX_PHRASE: f32 = 12.0; // с: дольше фраза режется
@@ -34,9 +34,53 @@ const WINDOW: usize = 512;
 
 /// Загруженные модели: одни на все сеансы.
 pub struct Engine {
-    pub asr: asr::Recognizer,
-    pub voices: Option<SpeakerEmbeddingExtractor>, // модели разметки скачаны – подписи по голосу
-    pub vad: PathBuf,
+    pub(crate) recognize: Box<dyn FnMut(&[f32]) -> Result<Vec<Segment>> + Send>,
+    pub(crate) voice: Option<Voiceprint>, // модели разметки скачаны – подписи по голосу
+    pub(crate) detector: Box<dyn Fn() -> Result<Box<dyn Detector>> + Send>, // каждому источнику – свой
+}
+
+type Voiceprint = Box<dyn Fn(&[f32]) -> Result<Vec<f32>> + Send>;
+
+/// Детектор речи: где в звуке фразы.
+pub(crate) trait Detector {
+    fn hear(&mut self, window: &[f32]);
+    fn speaking(&self) -> bool;
+    /// Следующая закончившаяся фраза в отсчётах.
+    fn phrase(&mut self) -> Option<(usize, usize)>;
+    /// Звука больше не будет: начатая фраза закончилась.
+    fn end(&mut self);
+}
+
+impl Detector for VoiceActivityDetector {
+    fn hear(&mut self, window: &[f32]) {
+        self.accept_waveform(window);
+    }
+    fn speaking(&self) -> bool {
+        self.detected()
+    }
+    fn phrase(&mut self) -> Option<(usize, usize)> {
+        let s = (!self.is_empty()).then(|| self.front()).flatten()?;
+        let at = (s.start() as usize, s.start() as usize + s.n() as usize);
+        drop(s);
+        self.pop();
+        Some(at)
+    }
+    fn end(&mut self) {
+        self.flush();
+    }
+}
+
+fn detector(model: &Path) -> Result<Box<dyn Detector>> {
+    let cfg = VadModelConfig {
+        silero_vad: SileroVadModelConfig {
+            model: Some(model.to_string_lossy().into_owned()), threshold: 0.5, min_silence_duration: MIN_SILENCE as f32, min_speech_duration: 0.15,
+            max_speech_duration: MAX_PHRASE, window_size: WINDOW as i32, ..Default::default()
+        },
+        sample_rate: SR as i32,
+        num_threads: 1,
+        ..Default::default()
+    };
+    Ok(Box::new(VoiceActivityDetector::create(&cfg, MAX_PHRASE * 3.0).context("детектор речи не загрузился")?))
 }
 
 /// 48 -> 16 кГц кусками: фильтр (окно Хэмминга, срез 7,2 кГц) и каждый третий отсчёт; хвост переходит от куска к куску.
@@ -92,6 +136,13 @@ fn key(s: Src) -> &'static str {
 }
 
 impl Draft {
+    /// Каждый источник прослушан от начала до sec: текст на ходу слышал всех, кто говорил.
+    pub fn whole(&self, sec: f64) -> bool {
+        const EDGE: f64 = 3.0; // источник открывается не сразу
+        let all = |src| self.covered.iter().any(|c| c.0 == src && c.1 <= EDGE && c.2 + EDGE >= sec);
+        !self.covered.is_empty() && self.covered.iter().all(|c| all(c.0))
+    }
+
     fn json(&self, voices: Value) -> Value {
         let (mut covered, mut phrases) = (self.covered.clone(), self.phrases.iter().collect::<Vec<_>>());
         covered.sort_by(|a, b| a.1.total_cmp(&b.1));
@@ -145,8 +196,10 @@ fn is_echo(start: f64, end: f64, text: &str, others: &[(f64, f64, &str)]) -> boo
 /// Звук одного источника в 16 кГц: детектор речи, начатая фраза, хвост звука для распознавания.
 struct Source {
     src: Src,
-    t0: f64, // где в записи первый отсчёт источника
-    vad: VoiceActivityDetector,
+    from: f64, // с какого места записи источник прослушан
+    t0: f64, // где в записи первый отсчёт источника; после долгой тишины – где она кончилась
+    next: usize, // какой отсчёт диктофона ждём
+    vad: Box<dyn Detector>,
     resample: Resampler,
     audio: Vec<f32>,
     base: usize,                // номер отсчёта audio[0]
@@ -159,19 +212,10 @@ struct Source {
 }
 
 impl Source {
-    fn new(src: Src, model: &Path, t0: f64) -> Result<Self> {
-        let cfg = VadModelConfig {
-            silero_vad: SileroVadModelConfig {
-                model: Some(model.to_string_lossy().into_owned()), threshold: 0.5, min_silence_duration: MIN_SILENCE as f32, min_speech_duration: 0.15,
-                max_speech_duration: MAX_PHRASE, window_size: WINDOW as i32, ..Default::default()
-            },
-            sample_rate: SR as i32,
-            num_threads: 1,
-            ..Default::default()
-        };
-        let vad = VoiceActivityDetector::create(&cfg, MAX_PHRASE * 3.0).context("детектор речи не загрузился")?;
-        Ok(Self { src, t0, vad, resample: Resampler::new(), audio: vec![], base: 0, fed: 0, speech_from: None, closed_to: 0, kept_to: 0,
-                  next_partial: Instant::now(), partial: String::new() })
+    fn new(src: Src, vad: Box<dyn Detector>, pos: usize) -> Self {
+        let t0 = pos as f64 / SR_IN as f64;
+        Self { src, from: t0, t0, next: pos, vad, resample: Resampler::new(), audio: vec![], base: 0, fed: 0, speech_from: None, closed_to: 0, kept_to: 0,
+                  next_partial: Instant::now(), partial: String::new() }
     }
 
     fn t(&self, sample: usize) -> f64 {
@@ -188,10 +232,11 @@ impl Source {
         self.audio.extend(self.resample.run(block));
         let mut done = vec![];
         while self.fed + WINDOW <= self.base + self.audio.len() {
-            self.vad.accept_waveform(self.clip(self.fed, self.fed + WINDOW));
+            let at = self.fed - self.base;
+            self.vad.hear(&self.audio[at..at + WINDOW]);
             self.fed += WINDOW;
             done.extend(self.drain());
-            if !self.vad.detected() {
+            if !self.vad.speaking() {
                 self.speech_from = None;
             } else if self.speech_from.is_none() { // детектор замечает речь с опозданием: начало – раньше
                 self.speech_from = Some(self.closed_to.max(self.fed.saturating_sub(MIN_PARTIAL)));
@@ -208,23 +253,51 @@ impl Source {
     }
 
     fn drain(&mut self) -> Vec<(usize, usize)> {
-        let mut out = vec![];
-        while let Some(s) = (!self.vad.is_empty()).then(|| self.vad.front()).flatten() {
-            out.push((s.start() as usize, s.start() as usize + s.n() as usize));
-            drop(s);
-            self.vad.pop();
-        }
+        let out: Vec<_> = std::iter::from_fn(|| self.vad.phrase()).collect();
         if let Some(last) = out.last() {
             self.closed_to = last.1;
-            self.speech_from = self.vad.detected().then_some(self.closed_to);
+            self.speech_from = self.vad.speaking().then_some(self.closed_to);
         }
         out
     }
 }
 
+impl Engine {
+    /// Всегда на процессоре: на коротких фразах он быстрее встроенной видеокарты (замер – в live.py).
+    pub fn load(d: &Path, threads: usize) -> Result<Self> {
+        let ext = if models::downloaded(models::ROLES, d) {
+            speakers::extractor(d, 2).map_err(|e| crate::journal::write(&format!("ОШИБКА, текст на ходу без подписей по голосу: {e:#}"))).ok()
+        } else {
+            None
+        };
+        let mut asr = asr::Recognizer::load(&models::gigaam().file(d), "cpu", threads as i32)?;
+        let vad = d.join("vad").join("silero_vad.onnx");
+        Ok(Self {
+            recognize: Box::new(move |x| asr.recognize(x)),
+            voice: ext.map(|ext| Box::new(move |x: &[f32]| speakers::embed(&ext, x)) as Voiceprint),
+            detector: Box::new(move || detector(&vad)),
+        })
+    }
+}
+
+/// Загруженные модели текста на ходу; в тестах – поддельные.
+pub trait Listen: Send + Sync {
+    fn start(&self, setup: Setup) -> Live;
+    /// Умеют ли подписывать по голосу.
+    fn by_voice(&self) -> bool;
+}
+
+impl Listen for Arc<Mutex<Engine>> {
+    fn start(&self, setup: Setup) -> Live {
+        Live::start(self.clone(), setup)
+    }
+    fn by_voice(&self) -> bool {
+        self.lock().unwrap_or_else(|e| e.into_inner()).voice.is_some()
+    }
+}
+
 /// Что и как подписывать в сеансе.
 pub struct Setup {
-    pub engine: Arc<Mutex<Engine>>,
     pub emit: Emit,
     pub recording: PathBuf, // рядом пишутся .live.txt и .live.json
     pub me: String,
@@ -233,17 +306,25 @@ pub struct Setup {
     pub voices: Option<Arc<Voices>>, // подписи по голосу
 }
 
+/// (источник, звук, номер первого отсчёта); None – сеанс закрывают.
+pub(crate) type Piece = Option<(Src, Vec<f32>, usize)>;
+
 /// Звук -> сеанс; отдельно от него: диктофон держит только этот конец.
 #[derive(Clone)]
 pub struct Feed {
-    tx: Sender<Option<(Src, Vec<f32>, usize)>>,
+    tx: Sender<Piece>,
     waiting: Arc<AtomicUsize>,
     broken: Arc<AtomicBool>, // сломался или не успевает: звук не копится
     emit: Emit,
 }
 
 impl Feed {
-    /// Кусок звука 48 кГц; pos – номер его первого отсчёта от начала записи.
+    pub(crate) fn new(emit: Emit) -> (Self, Receiver<Piece>) {
+        let (tx, rx) = channel();
+        (Self { tx, waiting: Default::default(), broken: Default::default(), emit }, rx)
+    }
+
+    /// Кусок звука 48 кГц; pos – номер его первого отсчёта от начала записи. Перед pos пропуск – там была тишина.
     pub fn put(&self, src: Src, block: &[f32], pos: usize) {
         if self.broken.load(Ordering::Relaxed) {
             return;
@@ -264,20 +345,18 @@ impl Feed {
 
 pub struct Live {
     pub feed: Feed,
-    thread: JoinHandle<Draft>,
+    pub(crate) thread: JoinHandle<Draft>,
 }
 
 impl Live {
-    pub fn start(setup: Setup) -> Self {
+    pub fn start(engine: Arc<Mutex<Engine>>, setup: Setup) -> Self {
         if let Some(v) = setup.voices.as_ref().filter(|_| setup.call) {
             v.call_mode();
         }
-        let (tx, rx) = channel();
-        let feed = Feed { tx, waiting: Default::default(), broken: Default::default(), emit: setup.emit.clone() };
+        let (feed, rx) = Feed::new(setup.emit.clone());
         let (waiting, broken) = (feed.waiting.clone(), feed.broken.clone());
-        let thread = std::thread::spawn(move || {
+        let thread = places::spawn(move || {
             cpu::full_speed();
-            let engine = setup.engine.clone();
             let mut engine = engine.lock().unwrap_or_else(|e| e.into_inner());
             let mut w = Work { finals: setup.prior.phrases.clone(), covered: setup.prior.covered.clone(), setup, sources: vec![], held: vec![], last: HashMap::new(), shown: Value::Null };
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.run(&mut engine, &rx, &waiting)));
@@ -286,8 +365,8 @@ impl Live {
                 (w.setup.emit)(json!({"type": "live", "kind": "error", "text": format!("Текст на ходу остановился: {e:#}")}));
                 for s in &w.sources { // надёжно – только до последней закреплённой фразы
                     let end = w.held.iter().filter(|h| h.0.src == s.src).map(|h| h.0.start).fold(s.t(s.kept_to), f64::min);
-                    if end > s.t0 {
-                        w.covered.push((s.src, s.t0, end));
+                    if end > s.from {
+                        w.covered.push((s.src, s.from, end));
                     }
                 }
             }
@@ -315,7 +394,7 @@ struct Work {
 }
 
 impl Work {
-    fn run(&mut self, m: &mut Engine, rx: &Receiver<Option<(Src, Vec<f32>, usize)>>, waiting: &AtomicUsize) -> Result<()> {
+    fn run(&mut self, m: &mut Engine, rx: &Receiver<Piece>, waiting: &AtomicUsize) -> Result<()> {
         loop {
             match rx.recv_timeout(Duration::from_millis(100)) {
                 Ok(Some((src, block, pos))) => {
@@ -332,16 +411,22 @@ impl Work {
             self.release(false);
         }
         for i in 0..self.sources.len() {
-            self.sources[i].vad.flush();
-            for (lo, hi) in self.sources[i].drain() {
-                self.last_words(m, i, lo, hi)?;
-            }
-            if !std::mem::take(&mut self.sources[i].partial).is_empty() {
-                self.show(i, self.sources[i].fed, "");
-            }
+            self.end(m, i)?;
         }
         self.release(true);
-        self.covered.extend(self.sources.iter().filter(|s| s.fed > 0).map(|s| (s.src, s.t0, s.t(s.fed))));
+        self.covered.extend(self.sources.iter().map(|s| (s.src, s.from, s.t(s.fed))).filter(|c| c.2 > c.1));
+        Ok(())
+    }
+
+    /// Звука источника больше не будет или он прервался: дораспознать начатое.
+    fn end(&mut self, m: &mut Engine, i: usize) -> Result<()> {
+        self.sources[i].vad.end();
+        for (lo, hi) in self.sources[i].drain() {
+            self.last_words(m, i, lo, hi)?;
+        }
+        if !std::mem::take(&mut self.sources[i].partial).is_empty() {
+            self.show(i, self.sources[i].fed, "");
+        }
         Ok(())
     }
 
@@ -353,10 +438,16 @@ impl Work {
         let i = match self.at(src) {
             Some(i) => i,
             None => {
-                self.sources.push(Source::new(src, &m.vad, pos as f64 / SR_IN as f64)?);
+                self.sources.push(Source::new(src, (m.detector)()?, pos));
                 self.sources.len() - 1
             }
         };
+        if pos > self.sources[i].next { // долгая тишина: её не слушают, дальше – как с начала
+            self.end(m, i)?;
+            let from = self.sources[i].from;
+            self.sources[i] = Source { from, ..Source::new(src, (m.detector)()?, pos) };
+        }
+        self.sources[i].next = pos + block.len();
         for (lo, hi) in self.sources[i].push(block) {
             self.last_words(m, i, lo, hi)?;
         }
@@ -367,7 +458,7 @@ impl Work {
     fn text(&self, m: &mut Engine, i: usize, lo: usize, hi: usize) -> Result<(String, Vec<Word>)> {
         let s = &self.sources[i];
         let lo = lo.saturating_sub(PAD).max(s.base);
-        let got = m.asr.recognize(s.clip(lo, hi + PAD))?;
+        let got = (m.recognize)(s.clip(lo, hi + PAD))?;
         let at = s.t(lo);
         let text = got.iter().map(|g| g.text.as_str()).collect::<Vec<_>>().join(" ").trim().to_string();
         Ok((text, got.into_iter().flat_map(|g| g.words).map(|w| Word { start: at + w.start, end: at + w.end, text: w.text }).collect()))
@@ -408,8 +499,8 @@ impl Work {
         if !text.is_empty() {
             let p = Phrase { src: s.src, start: s.t(lo), end: s.t(hi), text, words, voice: None };
             let sound = s.clip(lo, hi);
-            let voice = match &m.voices {
-                Some(ext) if self.by_voice(s.src) && sound.len() >= MIN_VOICE => Some(speakers::embed(ext, sound)?),
+            let voice = match &m.voice {
+                Some(print) if self.by_voice(s.src) && sound.len() >= MIN_VOICE => Some(print(sound)?),
                 _ => None,
             };
             if s.src == Src::Mic && self.at(Src::Sys).is_some() {

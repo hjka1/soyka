@@ -3,12 +3,15 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
 
 use sayso_probe::api::{Api, Dialogs};
 use sayso_probe::{journal, places, results};
 use serde_json::Value;
 use tauri::webview::PageLoadEvent;
-use tauri::{Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+use tauri::{Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
+
+const OTHER_WAIT: Duration = Duration::from_secs(90); // закрываясь, программа доделывает своё – до минуты
 
 /// Страница писалась для pywebview: тот же window.pywebview.api и событие готовности. Перетащенные файлы уходят
 /// сообщением WebView2: путь файла странице не виден, а программе – да (dropped_files).
@@ -117,7 +120,54 @@ fn quit() {
     std::process::exit(0);
 }
 
+/// Показать окно уже открытой программы. false – показывать нечего: она ещё открывается или уже закрывается.
+#[cfg(windows)]
+fn show_other() -> bool {
+    use windows_sys::Win32::UI::WindowsAndMessaging::*;
+    let Some((pid, id)) = places::claimed_by() else { return false };
+    let (w, mut owner) = (id as windows_sys::Win32::Foundation::HWND, 0);
+    // SAFETY: номер окна мог устареть – Windows ответит, что такого нет или что оно чужое
+    unsafe {
+        GetWindowThreadProcessId(w, &mut owner);
+        if owner != pid || IsWindowVisible(w) == 0 {
+            return false;
+        }
+        if IsIconic(w) != 0 {
+            ShowWindow(w, SW_RESTORE);
+        }
+        SetForegroundWindow(w);
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn show_other() -> bool {
+    false
+}
+
+/// Программа – одна. Уже открыта – показать её окно; закрывается (дописывает место записи, сводит дорожки) – дождаться.
+/// None – эта копия не нужна.
+fn only_one() -> Option<Option<places::Claim>> {
+    let t = Instant::now();
+    loop {
+        match places::claim() {
+            Ok(Some(mine)) => return Some(Some(mine)),
+            Err(e) => { // метку не поставить – не повод не открыться
+                journal::write(&format!("ОШИБКА, метка запущенной программы: {e}"));
+                return Some(None);
+            }
+            Ok(None) if show_other() => return None,
+            Ok(None) if t.elapsed() > OTHER_WAIT => {
+                rfd::MessageDialog::new().set_title("Sayso").set_description("Sayso уже открыта и ещё заканчивает работу. Откройте её чуть позже").show();
+                return None;
+            }
+            Ok(None) => std::thread::sleep(Duration::from_millis(200)),
+        }
+    }
+}
+
 fn main() {
+    let Some(claim) = only_one() else { return };
     journal::write(&format!("sayso {} открыта", env!("CARGO_PKG_VERSION")));
     std::panic::set_hook(Box::new(|e| journal::write(&format!("ОШИБКА в программе: {e}"))));
     let (shown, closing): (Shown, Arc<AtomicBool>) = Default::default();
@@ -152,7 +202,13 @@ fn main() {
         let dark = look["theme"] == "dark" || look["theme"] == "auto" && matches!(w.theme(), Ok(Theme::Dark));
         w.set_background_color(Some(if dark { (16, 19, 22).into() } else { (255, 255, 255).into() }))?;
         #[cfg(windows)]
-        webview_setup(&w, api.clone())?;
+        {
+            webview_setup(&w, api.clone())?;
+            if let Some(mut mine) = claim {
+                mine.window(w.hwnd()?.0 as isize);
+                app.manage(mine); // метка – до конца программы
+            }
+        }
         shown.set(w.clone()).ok();
         let asked = AtomicBool::new(false);
         w.clone().on_window_event(move |e| {

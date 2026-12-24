@@ -1,7 +1,7 @@
 # sayso на Rust
 
 Перенос программы с Python: запись → текст (GigaAM v4 и Multilingual-v2 через transcribe.cpp, Whisper – своим движком) → спикеры → те же файлы, что пишет Python,
-очередь, правки, модели, плеер, диктофон с текстом на ходу. Пока это проба, в sayso для пользователей не входит.
+очередь, правки, модели, плеер, диктофон с текстом на ходу. Будущая основная версия; пока основная – на Python.
 
 ## Собрать
 
@@ -12,7 +12,6 @@ venv\Scripts\python rust\prebuilt.py    # один раз: transcribe.cpp из �
 cd rust
 whisper\build.bat                        # один раз и после правок в whisper\: sayso_whisper.dll рядом с программой
 $env:TRANSCRIBE_DIR = "C:\Agents\sayso\rust\target\transcribe"
-cargo test --release
 cargo build --release
 # пауза, «Стоп», продолжение на настоящей записи (2 минуты):
 $env:SAYSO_TEST_RECORDING = "<запись>"; cargo test --release --test stop -- --ignored --nocapture
@@ -20,6 +19,25 @@ $env:SAYSO_TEST_RECORDING = "<запись>"; cargo test --release --test stop -
 ```
 
 Первая сборка качает sherpa-onnx (120 МБ, статическая библиотека) с GitHub.
+
+## Тесты
+
+```powershell
+cargo test --profile quick --lib
+```
+
+За несколько секунд: очередь, распознавание, правки, диктофон с текстом на ходу, модели, переименование. Моделей, записей
+и сети им не нужно (без ffmpeg три проверки звука пропускаются). То же запускает GitHub при каждой отправке, где менялась
+эта папка (`.github/workflows/rust.yml`). Какой тест Python чему здесь соответствует – `TESTS.md`.
+
+Программа обращается к внешнему через несколько трейтов, тест подставляет вместо них подделку (`src/testing.rs`):
+
+- `tools.rs`: `Tools` (загрузка модели, звук, микрофон, скачивание, видеокарта) и `Engine` (распознавание куска);
+- `session.rs`: `Detector` и поля `Engine` – детектор речи, распознавание и голос для текста на ходу;
+- `speakers.rs`: `Ear` – разметка голосов.
+
+`testing::Window` – программа целиком без окна: тест вызывает то же, что страница. Папка данных у каждого теста своя
+(`places::use_home`), поэтому поток, которому она нужна, заводится через `places::spawn`, а не `std::thread::spawn`.
 
 ## Запустить
 
@@ -37,6 +55,9 @@ cargo run --profile quick -p sayso-window      # для разработки
 cargo build --release -p sayso-window          # target\release\sayso.exe, 10 минут
 .\sayso.bat                                    # открыть собранное с моделями из этой папки проекта
 ```
+
+Программа в одной папке данных работает одна (`sayso.lock`, `places::claim`): вторая копия показывает окно первой и выходит,
+а если первая ещё закрывается – дожидается её и открывается сама.
 
 ## Данные прежней sayso
 

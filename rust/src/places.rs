@@ -3,11 +3,37 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Map, Value};
 
 const PATHS: [&str; 2] = ["models_dir", "recordings_dir"];
 
+#[cfg(test)]
+thread_local! { static HOME: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) }; }
+
+/// Папка данных теста – для этого потока и тех, что он запустит через spawn: тесты идут рядом и не мешают друг другу.
+#[cfg(test)]
+pub fn use_home(d: Option<PathBuf>) {
+    HOME.with(|h| *h.borrow_mut() = d);
+}
+
+/// Данные пользователя тестам недоступны, даже если тест забыл назвать свою папку.
+#[cfg(test)]
+pub fn home() -> PathBuf {
+    HOME.with(|h| h.borrow().clone()).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("tests").join("ничья"))
+}
+
+/// Поток программы. Все потоки – через неё: в тестах с потоком идёт и папка данных.
+pub fn spawn<T: Send + 'static>(run: impl FnOnce() -> T + Send + 'static) -> std::thread::JoinHandle<T> {
+    #[cfg(test)]
+    let run = {
+        let home = home();
+        move || { use_home(Some(home)); run() }
+    };
+    std::thread::spawn(run)
+}
+
+#[cfg(not(test))]
 pub fn home() -> PathBuf {
     if let Some(p) = std::env::var_os("SAYSO_HOME") {
         return p.into();
@@ -16,44 +42,130 @@ pub fn home() -> PathBuf {
 }
 
 fn user() -> PathBuf {
+    if cfg!(test) {
+        return home().join("user");
+    }
     std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")).unwrap_or_else(|| ".".into()).into()
 }
 
+fn settings_file() -> PathBuf {
+    home().join("settings.json")
+}
+
+/// Ключ, у которого вместо строки что-то другое.
+fn wrong(data: &Map<String, Value>) -> Option<&'static str> {
+    PATHS.into_iter().chain(["default_model", "me"]).find(|k| data.get(*k).is_some_and(|v| !v.is_string()))
+}
+
 pub fn settings() -> Result<Map<String, Value>> {
-    let p = home().join("settings.json");
+    let p = settings_file();
     let read = || -> Result<Map<String, Value>> {
-        if !p.exists() {
-            return Ok(Map::new());
+        let data = match read_json(&p)? {
+            None => return Ok(Map::new()),
+            Some(Value::Object(data)) => data,
+            Some(_) => bail!("ожидается {{\"models_dir\": \"путь\"}}"),
+        };
+        match wrong(&data) {
+            Some(k) => bail!("{k} должен быть строкой-путём"),
+            None => Ok(data),
         }
-        let Value::Object(data) = serde_json::from_str(&std::fs::read_to_string(&p)?)? else { bail!("ожидается {{\"models_dir\": \"путь\"}}") };
-        for k in PATHS.iter().chain(&["default_model", "me"]) {
-            if data.get(*k).is_some_and(|v| !v.is_string()) {
-                bail!("{k} должен быть строкой-путём");
-            }
-        }
-        Ok(data)
     };
     read().map_err(|e| anyhow!("{} не читается ({e}): исправьте или удалите его, тогда будут настройки по умолчанию", p.display()))
 }
 
+/// Программа с этой папкой данных – одна: вторая писала бы ту же очередь и те же настройки поверх первой. Метку держит
+/// открытый файл, поэтому она пропадает вместе с программой, даже если та упала.
+pub struct Claim(std::fs::File);
+
+/// None – папка занята другой запущенной программой.
+pub fn claim() -> std::io::Result<Option<Claim>> {
+    std::fs::create_dir_all(home())?;
+    let mut o = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 1); // другим – только читать, чьё окно
+    match o.create(true).write(true).truncate(true).open(home().join("sayso.lock")) {
+        Err(e) if crate::results::is_busy(&e) => Ok(None),
+        r => Ok(Some(Claim(r?))),
+    }
+}
+
+impl Claim {
+    /// Записать своё окно: вторая копия покажет его.
+    pub fn window(&mut self, id: isize) {
+        std::io::Write::write_all(&mut self.0, format!("{} {id}", std::process::id()).as_bytes()).ok();
+    }
+}
+
+/// (процесс, окно) программы, которая держит папку данных.
+pub fn claimed_by() -> Option<(u32, isize)> {
+    let text = std::fs::read_to_string(home().join("sayso.lock")).ok()?;
+    let (pid, id) = text.split_once(' ')?;
+    Some((pid.parse().ok()?, id.parse().ok()?))
+}
+
 static SAVING: Mutex<()> = Mutex::new(());
 
+/// JSON из файла; None – файла нет. Метку BOM, которую дописывает Блокнот, пропускает.
+pub fn read_json(p: &Path) -> Result<Option<Value>> {
+    let bytes = match std::fs::read(p) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        r => r?,
+    };
+    Ok(Some(serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?))
+}
+
+/// Испорченный файл – копией рядом, прежде чем писать поверх: «queue (испорчен 2026-12-23 15-08-01).json». -> её имя.
+pub fn set_aside(p: &Path) -> std::io::Result<String> {
+    let when = chrono::Local::now().format("%Y-%m-%d %H-%M-%S");
+    let copy = p.with_file_name(format!("{} (испорчен {when}){}", crate::results::stem(p), crate::results::ext(p)));
+    std::fs::copy(p, &copy)?;
+    let name = crate::results::name(&copy);
+    crate::journal::write(&format!("ОШИБКА, {} не читается: копия – {name}", p.display()));
+    Ok(name)
+}
+
 /// Изменить настройки; null убирает ключ. Файл подменяется целиком: чтение посреди записи не примет его за испорченный.
+/// Испорченный файл начинается заново (что уцелело – остаётся), а прежний лежит копией рядом. Не прочитался вовсе (занят,
+/// диск) – ошибка: иначе вместо всех настроек остались бы только новые.
 pub fn save_settings(changes: Value) -> Result<()> {
-    let _one = SAVING.lock().unwrap();
-    let mut data = settings().unwrap_or_default();
+    let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
+    let p = settings_file();
+    let mut data = match read_json(&p) {
+        Ok(None) => Map::new(),
+        Ok(Some(Value::Object(data))) if wrong(&data).is_none() => data,
+        Err(e) if e.is::<std::io::Error>() => return Err(e.context("настройки не сохранились: прежние не прочитались")),
+        broken => {
+            set_aside(&p).context("настройки не сохранились: прежние испорчены, и копия их не записалась")?;
+            let mut data = if let Ok(Some(Value::Object(data))) = broken { data } else { Map::new() };
+            while let Some(k) = wrong(&data) {
+                data.shift_remove(k);
+            }
+            data
+        }
+    };
     for (k, v) in changes.as_object().into_iter().flatten() {
         if v.is_null() { data.shift_remove(k); } else { data.insert(k.clone(), v.clone()); }
     }
-    write_whole(&home().join("settings.json"), &pretty(&Value::Object(data)))
+    write_whole(&p, &pretty(&Value::Object(data)))
 }
 
 /// Записать файл через временный: прерванная запись не оставит половину.
 pub fn write_whole(path: &Path, text: &str) -> Result<()> {
+    Ok(write_bytes(path, crate::results::newlines(text).as_bytes())?)
+}
+
+/// То же для байтов. sync – чтобы и после отключения питания файл был прежним или новым, а не пустым.
+pub fn write_bytes(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     std::fs::create_dir_all(path.parent().unwrap())?;
     let tmp = with_suffix(path, ".tmp");
-    std::fs::write(&tmp, crate::results::newlines(text))?;
-    Ok(std::fs::rename(&tmp, path)?)
+    let write = || {
+        let mut f = std::fs::File::create(&tmp)?;
+        std::io::Write::write_all(&mut f, bytes)?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    };
+    write().inspect_err(|_| { std::fs::remove_file(&tmp).ok(); })
 }
 
 pub fn with_suffix(path: &Path, tail: &str) -> PathBuf {

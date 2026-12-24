@@ -6,17 +6,17 @@ use std::time::{Duration, Instant};
 
 use sayso_probe::session::{Draft, Engine, Live, Setup};
 use sayso_probe::voices::Voices;
-use sayso_probe::{asr, audio, cpu, models, people, places, results, speakers, Src};
+use sayso_probe::{audio, cpu, people, places, results, Src};
 
 fn engine() -> Arc<Mutex<Engine>> {
     let (d, threads) = (places::models().unwrap(), cpu::threads());
     cpu::pin(threads);
-    Arc::new(Mutex::new(Engine { asr: asr::Recognizer::load(&models::gigaam().file(&d), "cpu", threads as i32).unwrap(), voices: speakers::extractor(&d, 2).ok(), vad: d.join("vad/silero_vad.onnx") }))
+    Arc::new(Mutex::new(Engine::load(&d, threads).unwrap()))
 }
 
 fn run(engine: &Arc<Mutex<Engine>>, out: &Path, sources: &[(Src, Vec<f32>)]) -> Draft {
     let voices = Arc::new(Voices::new(people::load(&places::voices()), "", 0.6));
-    let live = Live::start(Setup { engine: engine.clone(), emit: Arc::new(|e| if e["kind"] == "error" { panic!("{e}") }), recording: out.into(), me: "Я".into(),
+    let live = Live::start(engine.clone(), Setup { emit: Arc::new(|e| if e["kind"] == "error" { panic!("{e}") }), recording: out.into(), me: "Я".into(),
                                    call: sources.len() > 1, prior: Draft::default(), voices: Some(voices) });
     let t = Instant::now();
     for at in (0..sources[0].1.len()).step_by(1600) {
