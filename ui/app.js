@@ -45,6 +45,7 @@ window.soyka = {
       case "stages": if (live[id]) live[id].stages = e.stages; renderRunning(); break;
       case "stage": if (live[id]) Object.assign(live[id], {index: e.index, frac: 0, what: ""}); renderRunning(); break;
       case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
+      case "wave": { const it = snap && itemOf(id); if (it) { it.wave = e.wave; drawBig(calmNow() ? 0 : performance.now()); } break; }   // звук прочитан: волна поднимается
       case "status": setStatus(e.text); break;
       case "loading": fatalOff(); setStatus("Загружаю модель в память…"); refresh(); break;
       case "loaded": setStatus(""); break;

@@ -123,6 +123,8 @@ pub trait Report {
     fn stage(&mut self, name: &str);
     fn update(&mut self, done: f64, total: f64, what: &str);
     fn note(&mut self, text: &str);
+    /// Рисунок громкости записи (audio::shape): звук прочитан.
+    fn wave(&mut self, _shape: String) {}
     /// Последнее слово прогона: «Готово» или «Остановлено: …».
     fn end(&mut self, text: &str);
     fn fail(&mut self, error: &str);
@@ -304,6 +306,7 @@ impl Runner {
             r => r?,
         };
         out.audio_sec = samples.len() as f64 / SR as f64;
+        report.wave(audio::shape(&samples));
         report.stage(STAGE_TEXT);
         let t = Instant::now();
         let text = self.text(&samples, job, &res, stop, report, &mut out, state, had)?;

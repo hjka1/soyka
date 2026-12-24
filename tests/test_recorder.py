@@ -233,3 +233,15 @@ def test_stop_kills_ffmpeg_instead_of_waiting_for_it():
     assert time.monotonic() - t < 5
     r = audio._cancellable([sys.executable, "-c", "import sys; sys.stderr.write('why'); sys.exit(3)"], lambda: False)
     assert (r.returncode, r.stderr) == (3, "why")
+
+
+def test_wave_shows_loudness_and_pauses(tmp_path):  # то же, что в rust/src/tests/files.rs
+    def shape(parts):  # (кусочков по 25 мс, сила)
+        x = np.concatenate([a * np.sin(np.arange(n * SR // 40) * 0.3) for n, a in parts] or [np.zeros(0)])
+        sf.write(tmp_path / "a.wav", x.astype(np.float32), SR, subtype="FLOAT")
+        return audio.shape(tmp_path / "a.wav")
+    w = shape([(80, 0.5), (80, 0), (80, 0.05), (80, 0.5)])
+    assert (len(w), w[:80], w[80:160], w[240:]) == (320, "z" * 80, "0" * 80, "z" * 80) and set(w[160:240]) <= set("ijk")
+    w = shape([(1, 0.5), (1, 0)] * 2000 + [(4000, 0.5)])  # длинная: столбик – часть времени, когда говорили
+    assert set(w[:200]) <= set("hi") and w[200:] == "z" * 200 and len(w) == 400
+    assert set(shape([(40, 0)])) == {"0"} and shape([]) == ""

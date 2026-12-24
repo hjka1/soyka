@@ -151,6 +151,28 @@ pub fn duration(src: &Path) -> Option<f64> {
     probe(src, &["-show_entries", "format=duration"], &|| false).ok()??.trim().parse().ok()
 }
 
+/// Рисунок громкости для полосы хода: до 400 столбиков на всю запись, высота каждого – знак 0–z. Столбик – средняя
+/// громкость своих кусочков по 25 мс, где пауза – ноль: у длинной записи он ниже там, где говорили тише или меньше.
+/// Тихо и громко – по этой записи, но не ближе 25 дБ друг к другу (ровный шум не станет речью) и не дальше 45.
+pub fn shape(samples: &[f32]) -> String {
+    const FRAME: usize = SR as usize / 40;
+    let db: Vec<f32> = samples.chunks(FRAME).map(|c| 10.0 * (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32 + 1e-10).log10()).collect();
+    if db.is_empty() {
+        return String::new();
+    }
+    let mut order = db.clone();
+    order.sort_by(f32::total_cmp);
+    let at = |part: f32| order[(part * (order.len() - 1) as f32) as usize];
+    let loud = at(0.95).max(-50.0); // тише – не речь, а тишина в микрофоне
+    let quiet = at(0.1).clamp(loud - 45.0, loud - 25.0);
+    let n = db.len().min(400);
+    (0..n).map(|i| {
+        let part = &db[i * db.len() / n..(i + 1) * db.len() / n];
+        let high = part.iter().map(|d| ((d - quiet) / (loud - quiet)).clamp(0.0, 1.0)).sum::<f32>() / part.len() as f32;
+        char::from_digit((high * 35.0).round() as u32, 36).unwrap()
+    }).collect()
+}
+
 /// Дорожки записи диктофона: номера общей, микрофона и звука компьютера; None – обычная запись. sayso-… – записи до
 /// переименования программы.
 pub fn tracks(src: &Path, cancel: &dyn Fn() -> bool) -> Result<Option<[usize; 3]>, Cancelled> {

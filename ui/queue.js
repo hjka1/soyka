@@ -67,7 +67,7 @@ const titleHtml = it => `<div class="title"><div class="s-name" data-name="${esc
 const timeHtml = it => it.duration ? `<span class="s-meta">${long(it.duration)}</span>` : "";
 const WAITS = ["queued", "paused", "error"];   // ещё распознавать: только у них порядок что-то значит. Запись в работе не двигают
 const gripHtml = it => WAITS.includes(it.state) ? `<button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>` : "";
-function bigHtml(it) {   // запись в работе: проценты и волна, которая заполняется слева направо (рисунок условный, не по звуку)
+function bigHtml(it) {   // запись в работе: проценты и волна, которая заполняется слева направо (громкость записи; пока звук не прочитан – ровная)
   return gripHtml(it) + `<div class="now-top"><div style="min-width:0">${titleHtml(it)}<div class="about">${stateHtml(it)}${timeHtml(it)}${crowd(it)}`
     + `<button class="s-btn ghost icon sm" data-do="play" aria-label="Слушать ${esc(it.name)}">${I("play")}</button>${menuBtn.replace("icon", "icon sm")}</div></div>`
     + `<div class="pct"><span data-done></span><small>%</small></div></div><canvas class="wave" aria-hidden="true"></canvas><div class="ends"><span data-at></span><span>${it.duration ? hm(it.duration) : ""}</span></div>` + notes(it);
@@ -186,7 +186,7 @@ function drawBig(t = 0) {   // большая карточка: t – время
   if (!c) return;
   const s = doneOf(it), put = (q, v) => { const x = e.querySelector(q); if (x && x.textContent !== v) x.textContent = v; };
   put("[data-done]", String(Math.min(99, Math.floor(s * 100)))); put("[data-at]", it.duration ? hm(s * it.duration) : "");
-  if (tabNow === "t-queue") glass.wave(c, s, it.id, t);
+  if (tabNow === "t-queue") glass.wave(c, s, it.id, t, it.wave);
 }
 function tick() { drawBig(); drawFootText(); drawTotal(); }   // ход записи в работе: события идут часто, поэтому меняются только числа
 function renderRunning() { const it = snap && itemOf(snap.running); if (it && !lift && !turning) drawRow(it); tick(); renderRecJob(); }

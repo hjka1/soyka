@@ -105,15 +105,34 @@ const glass = (() => {
   const line = (g, x, h, thick = 1) => { g.fillStyle = dark() ? "rgb(255 255 255/.75)" : "rgb(11 26 55/.6)"; g.beginPath(); g.roundRect(x - thick / 2, 2, thick, h - 4, thick / 2); g.fill(); };
   function knob(g, x, mid, h, r = 11) { const D = dark(); line(g, x, h); g.beginPath(); g.arc(x, mid, r, 0, 7); g.fillStyle = D ? "rgb(20 30 60/.82)" : "rgb(255 255 255/.9)"; g.fill(); g.strokeStyle = D ? "rgb(255 255 255/.65)" : "rgb(11 26 55/.4)"; g.lineWidth = 1; g.stroke(); g.beginPath(); g.arc(x, mid, r * .27, 0, 7); g.fillStyle = D ? "#fff" : "#d2305f"; g.fill(); }
 
+  // громкость записи под n листьев. Листьев всегда столько, сколько помещается, поэтому у длинной записи один лист – минуты:
+  // размах растягивается от самого тихого места к самому громкому, но почти ровная запись остаётся почти ровной
+  let shaped = [];
+  function shape(text, n) {
+    if (shaped[0] === text && shaped[1] === n) return shaped[2];
+    const v = Array.from(text, x => parseInt(x, 36) / 35), k = v.length / (n + 1), leaves = [];
+    for (let i = 0; i <= n; i++) {
+      if (k > 1) { let s = 0, a = Math.floor(i * k), b = Math.max(a + 1, Math.min(v.length, Math.floor((i + 1) * k))); for (let j = a; j < b; j++) s += v[j]; leaves.push(s / (b - a)); }
+      else { const x = Math.max(0, Math.min(v.length - 1, (i + .5) * k - .5)), j = Math.floor(x); leaves.push(mix(v[j], v[Math.min(v.length - 1, j + 1)], x - j)); }
+    }
+    const order = [...leaves].sort((a, b) => a - b), top = order[Math.floor(n * .95)], low = Math.min(order[Math.floor(n * .15)], top - .22);   // перерыв – редкость: дно шкалы не по нему
+    const foot = Math.max(0, Math.min(.25, low));   // тихо, но не молчат – чуть выше самого низа
+    shaped = [text, n, leaves.map(x => LOW + (1 - LOW) * Math.max(0, Math.min(1, foot + (1 - foot) * (x - low) / (top - low))) ** 1.4)];
+    return shaped[2];
+  }
+  const LOW = .1;
   // большая карточка: распознанное светится, остальное – призрак. Дрожат только листья у черты
+  let flat = "", riseAt = -1e9;   // у какой записи волны ещё не было и когда она появилась
   const still = document.createElement("canvas"); let stillKey = "", stillFor = null;
-  function wave(c, part, id, t) {
+  function wave(c, part, id, t, text) {
     const d = devicePixelRatio, w = c.clientWidth, h = c.clientHeight; if (!w) return;
-    const step = 9, mid = h / 2, head = Math.round(w * part * d) / d, n = Math.ceil(w / step), D = dark(), from = seed(id), close = i => Math.abs(i * step - head) < 80;
-    const amp = i => { const near = Math.max(0, 1 - Math.abs(i * step - head) / 70); return (h / 2 - 8) * Math.min(1, loud(i + from) * (.55 + .45 * Math.min(1, i / 6, (n - i) / 6)) + near * .16 * Math.sin(t / 260 + i)); };
+    const step = 9, mid = h / 2, head = Math.round(w * part * d) / d, n = Math.ceil(w / step), D = dark(), high = text ? shape(text, n) : null, close = i => Math.abs(i * step - head) < 80;
+    if (!high) flat = id; else if (flat === id) { flat = ""; riseAt = t ? performance.now() : -1e9; }
+    const up = 1 - (1 - Math.min(1, (performance.now() - riseAt) / 700)) ** 3;   // звук прочитан – листья вырастают
+    const amp = i => { const near = Math.max(0, 1 - Math.abs(i * step - head) / 70); return (h / 2 - 8) * Math.min(1, (high ? mix(LOW, high[i], up) : LOW) * (1 + near * .2 * Math.sin(t / 260 + i))); };
     const run = (g, a, b, fill, which, more) => { g.save(); g.beginPath(); g.rect(a, 0, b - a, h); g.clip(); g.fillStyle = fill; Object.assign(g, more); g.beginPath(); for (let i = 0; i <= n; i++) if (which(i)) leaf(g, i * step, mid, amp(i)); g.fill(); g.restore(); };
     const ghost = D ? "rgb(170 198 245/.2)" : "rgb(40 72 130/.2)", warmth = g => { const l = g.createLinearGradient(0, 0, Math.max(1, head), 0); l.addColorStop(0, D ? "rgb(150 84 170/.35)" : "rgb(170 110 190/.35)"); l.addColorStop(.35, D ? "#c85a9e" : "#c94f93"); l.addColorStop(.8, "#f0567c"); l.addColorStop(1, "#ff6a55"); return l; };
-    const key = [w, h, d, D, head, id].join(), whole = key !== stillKey || stillFor !== c;
+    const key = [w, h, d, D, head, id, text, up].join(), whole = key !== stillKey || stillFor !== c;
     if (key !== stillKey) { stillKey = key; const [g] = fit(still, w, h), hot = warmth(g), far = i => !close(i); run(g, head, w, ghost, far); run(g, 0, w, hot, i => i * step <= head, {filter: "blur(14px)", globalAlpha: D ? .55 : .3}); run(g, 0, head, hot, far); }
     let g, x = 0, W = w; if (whole) { [g] = fit(c); stillFor = c; } else { g = c.getContext("2d"); x = Math.max(0, Math.floor(head / 2) * 2 - 96); W = Math.min(192, w - x); g.clearRect(x, 0, W, h); }
     g.drawImage(still, x * d, 0, W * d, h * d, x, 0, W, h); run(g, head, w, ghost, close); run(g, 0, head, warmth(g), close); line(g, Math.max(1, Math.min(w - 1, head)), h, 2);   // черта, а не кружок: ход распознавания не перетащить

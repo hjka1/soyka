@@ -22,6 +22,7 @@ from test_pipeline import SEGS, Fake  # noqa: E402
 @pytest.fixture
 def env(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None, cancel=None: None)
+    monkeypatch.setattr(pipeline.audio, "shape", lambda wav: "0az")
     monkeypatch.setattr(estimate.places, "runs", lambda: tmp_path / "runs.jsonl")
     recs = tmp_path / "rec"
     recs.mkdir()
@@ -116,9 +117,12 @@ def test_stop_now_keeps_place_and_next_start_continues(env):
     assert reached.is_set()
     snap = w.snapshot()["items"]
     assert snap[0]["state"] == "paused" and snap[0]["pos"] == 10 and snap[1]["state"] == "queued"
+    assert snap[0]["wave"] == "0az" and {"type": "wave", "id": snap[0]["id"], "wave": "0az"} in events
+    assert jobqueue.Queue(recs.parent / "queue.json").items[0].wave == "0az"  # окно закрыли и открыли
     hooks.clear()
     w.start()
     w.wait(10)
+    assert not q.items[0].wave  # готовой волна не нужна
     assert states(w) == [("a.m4a", "done"), ("b.mp4", "done")]
 
 

@@ -10,6 +10,7 @@
   - A missing model is downloaded from the right column, next to the model itself; several downloads wait in line and each can be cancelled. "Скачать и начать" starts the queue when they finish. "Стоп" cancels the downloads too.
   - A finished recording has "Открыть"; when several models have recognised it, a list next to the button has every transcript with its date, and a transcript can be deleted there. The text is no longer opened in an outside editor from this screen.
   - Removing a recording asks nothing and can be undone with "Вернуть" or Ctrl+Z, at its old place and with its settings.
+  - The wave of the recording being recognised is its real loudness (`audio.shape`, up to 400 columns kept in `queue.json` until it is done). There are always as many leaves as fit, so in a long recording one leaf is minutes: its height is how loud and how much people spoke there, scaled between the quiet and the loud places of this recording. The place reached is a line instead of a knob, since it cannot be dragged.
   - Order is changed by the handle: with the mouse or the arrow keys. Only recordings still to be recognised have it, and only when there are at least two of them. Files dragged from Explorer show where they will go.
   - Corrections open in tabs next to "Диктофон", and a running recording shows its time on the recorder's tab.
   - Minutes recognised so far (`totals.py`), by day for the last eight weeks.

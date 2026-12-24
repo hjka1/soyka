@@ -40,7 +40,7 @@ UPDATE_EVERY = 0.25  # не чаще – события прогресса ок�
 NUM = (int, float)
 # типы полей в queue.json: файл правят руками и старые версии – чужое значение берётся по умолчанию
 ITEM_TYPES = {"path": str, "id": str, "clusters": int, "people": list, "expected": list, "duration": (*NUM, type(None)),
-              "restart": bool, "pending_name": str, "error": str, "rename_error": str, "speakers": (bool, type(None))}
+              "restart": bool, "pending_name": str, "error": str, "rename_error": str, "speakers": (bool, type(None)), "wave": str}
 OPTION_TYPES = {"asr": str, "device": str, "model": (str, type(None)), "lang": str, "speakers": bool,
                 "threads": int, "threshold": NUM, "voice_sim": NUM}
 
@@ -68,6 +68,7 @@ class Item:
     error: str = ""  # почему не получилось в прошлый раз
     rename_error: str = ""
     speakers: bool | None = None  # своя настройка «Спикеры» (запись диктофона); None – общая очереди
+    wave: str = ""  # рисунок громкости (audio.shape), пока запись не готова
 
     def job(self) -> Job:
         return Job(Path(self.path), self.clusters, [], list(self.people), self.restart, self.speakers)
@@ -311,10 +312,10 @@ class _Events:
     """Прогресс прогона для окна: тот же .progress.txt рядом с записью, что у командной строки,
     и события окну (не чаще UPDATE_EVERY для доли)."""
 
-    def __init__(self, item_id: str, recording: Path, stages: list[str], emit: Callable[[dict], None]):
+    def __init__(self, item_id: str, recording: Path, stages: list[str], emit: Callable[[dict], None], queue: Queue):
         from progress import Progress
 
-        self.id, self.emit, self.stages = item_id, emit, stages
+        self.id, self.emit, self.stages, self.queue = item_id, emit, stages, queue
         self.file = Progress(recording, stages, out=_Null(), tty=False)
         self._t = float("-inf")
         self.emit({"type": "stages", "id": item_id, "stages": stages})
@@ -335,6 +336,11 @@ class _Events:
     def note(self, msg: str) -> None:
         self.file.note(msg)
         self.emit({"type": "note", "id": self.id, "text": msg.strip()})
+
+    def wave(self, shape: str) -> None:
+        self.queue.get(self.id).wave = shape
+        self.queue.save()
+        self.emit({"type": "wave", "id": self.id, "wave": shape})
 
     def finish(self) -> None:
         self.file.finish()
@@ -686,7 +692,7 @@ class Worker:
             self.emit({"type": "idle"})
             return
         runner = self._runner
-        runner.progress = lambda rec, stages: _Events(self.running or "", rec, stages, self.emit)
+        runner.progress = lambda rec, stages: _Events(self.running or "", rec, stages, self.emit, self.queue)
         if runner.model is None and self._next(runner) is not None:  # модель и модели ролей, со скачиванием
             self.emit({"type": "loading"})
             try:
@@ -718,7 +724,7 @@ class Worker:
                     out = runner.run(item.job(), self._stop)
                 item.error = ""
                 if not out.stopped:  # «Заново» и «Стоп»: прежний полный результат цел, заново – и в следующий раз
-                    item.restart = False
+                    item.restart, item.wave = False, ""
                 event = {"type": "stopped" if out.stopped else "skipped" if out.skipped else "done", "id": item.id,
                          "text": out.stopped, "people": out.people}
             except (Exception, SystemExit) as e:

@@ -423,6 +423,8 @@ class Runner:
             except audio.Cancelled:  # прежнее место остановки, если было, цело
                 out.stopped = NOT_STARTED
                 return out, None
+            if hasattr(prog, "wave"):  # окну; командной строке рисунок не нужен
+                prog.wave(audio.shape(wav))
             prog.stage(STAGE_TEXT)
             t_text = time.time()  # без извлечения звука: время самого распознавания
             text, interrupted = self._text(model, wav, job, res, prog, stop, out, state, had)

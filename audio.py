@@ -118,6 +118,27 @@ def duration(path: Path) -> float | None:
         return None
 
 
+def shape(wav: Path) -> str:
+    """Рисунок громкости для полосы хода (rust/src/audio.rs, shape): до 400 столбиков на всю запись, высота – знак 0–z.
+    Столбик – средняя громкость своих кусочков по 25 мс, пауза – ноль; тихо и громко – по этой записи."""
+    import numpy as np
+    import soundfile as sf
+
+    db = []
+    with sf.SoundFile(str(wav)) as f:
+        frame = f.samplerate // 40
+        for part in f.blocks(frame * 2400, dtype="float32"):  # по минуте: часы звука целиком в память не нужны
+            x = np.pad(part, (0, -len(part) % frame)).reshape(-1, frame)
+            db.append(10 * np.log10((x ** 2).mean(1) + 1e-10))
+    if not db:
+        return ""
+    db = np.concatenate(db)
+    loud = max(float(np.percentile(db, 95)), -50.0)  # тише – не речь, а тишина в микрофоне
+    quiet = min(max(float(np.percentile(db, 10)), loud - 45), loud - 25)
+    high = np.clip((db - quiet) / (loud - quiet), 0, 1)
+    return "".join(np.base_repr(round(float(p.mean()) * 35), 36).lower() for p in np.array_split(high, min(400, len(high))))
+
+
 def tracks(path: Path) -> dict[str, int]:
     """Дорожки записи диктофона: {"mix": 0, "mic": 1, "sys": 2}; {} – обычная запись или не узнать."""
     try:

@@ -126,6 +126,7 @@ SEGS = [Segment(0, 5, "Раз.", [Word(0, 5, " Раз.")]), Segment(5, 6, "", []
 @pytest.fixture
 def setup(tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline.audio, "to_wav", lambda src, dst, track=None, cancel=None: None)
+    monkeypatch.setattr(pipeline.audio, "shape", lambda wav: "")
     rec = tmp_path / "встреча.m4a"
     rec.write_bytes(b"")
     progs = []

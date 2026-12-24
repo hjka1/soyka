@@ -326,6 +326,20 @@ fn tone(p: &Path, hz: f32) {
     w.finalize().unwrap();
 }
 
+#[test]
+fn the_wave_shows_loudness_and_pauses() {
+    let sound = |parts: &[(usize, f32)]| -> Vec<f32> { // (кусочков по 25 мс, сила)
+        parts.iter().flat_map(|&(n, a)| (0..n * 400).map(move |i| a * (i as f32 * 0.3).sin())).collect()
+    };
+    let w = audio::shape(&sound(&[(80, 0.5), (80, 0.0), (80, 0.05), (80, 0.5)]));
+    assert_eq!((w.len(), &w[..80], &w[80..160], &w[240..]), (320, &*"z".repeat(80), &*"0".repeat(80), &*"z".repeat(80)));
+    assert!(w[160..240].bytes().all(|b| (b'i'..=b'k').contains(&b)), "{w}"); // в 10 раз тише – посередине
+    let long: Vec<_> = (0..4000).flat_map(|i| if i < 2000 { [(1, 0.5), (1, 0.0)] } else { [(1, 0.5), (1, 0.5)] }).collect();
+    let w = audio::shape(&sound(&long)); // длинная: столбик – часть времени, когда говорили
+    assert_eq!((w.len(), &w[..200], &w[200..]), (400, &*"i".repeat(200), &*"z".repeat(200)));
+    assert!(audio::shape(&vec![0.0; 16000]).bytes().all(|b| b == b'0') && audio::shape(&[]).is_empty());
+}
+
 /// Сила тона hz в секунде звука.
 fn level(x: &[f32], hz: f32) -> f32 {
     let (mut a, mut b) = (0.0, 0.0);

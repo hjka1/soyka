@@ -31,6 +31,7 @@ pub struct Item {
     pub error: String,
     pub rename_error: String,
     pub speakers: Option<bool>, // своя настройка «Спикеры»; None – общая очереди
+    pub wave: String,           // рисунок громкости (audio::shape), пока запись не готова
 }
 
 impl Item {
@@ -39,13 +40,13 @@ impl Item {
         let time = results::seconds(std::time::SystemTime::now()) * 1e3;
         let id = format!("{:08x}", (time as u64 as u32).wrapping_mul(2654435761).wrapping_add(N.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         Self { path, id, clusters: -1, people: vec![], expected: vec![], duration: None, restart: false, pending_name: String::new(),
-               error: String::new(), rename_error: String::new(), speakers: None }
+               error: String::new(), rename_error: String::new(), speakers: None, wave: String::new() }
     }
 
     fn json(&self) -> Value {
         json!({"path": self.path.to_string_lossy(), "id": self.id, "clusters": self.clusters, "people": self.people, "expected": self.expected,
                "duration": self.duration, "restart": self.restart, "pending_name": self.pending_name, "error": self.error,
-               "rename_error": self.rename_error, "speakers": self.speakers})
+               "rename_error": self.rename_error, "speakers": self.speakers, "wave": self.wave})
     }
 
     /// Чужое значение в файле (правили руками, старая версия) – по умолчанию.
@@ -58,7 +59,7 @@ impl Item {
         }
         (i.clusters, i.people, i.expected) = (v["clusters"].as_i64().unwrap_or(-1), list("people"), list("expected"));
         (i.duration, i.restart, i.speakers) = (v["duration"].as_f64(), v["restart"] == true, v["speakers"].as_bool());
-        (i.pending_name, i.error, i.rename_error) = (text("pending_name"), text("error"), text("rename_error"));
+        (i.pending_name, i.error, i.rename_error, i.wave) = (text("pending_name"), text("error"), text("rename_error"), text("wave"));
         Some(i)
     }
 
@@ -371,6 +372,7 @@ pub struct Worker {
 /// Ход прогона: тот же .progress.txt, что у командной строки, и события окну (доля – не чаще 4 раз в секунду).
 struct Events<'a> {
     id: &'a str,
+    queue: &'a Queue,
     file: Progress,
     emit: &'a Emit,
     sent: Option<Instant>,
@@ -391,6 +393,10 @@ impl Report for Events<'_> {
     }
     fn note(&mut self, text: &str) {
         (self.emit)(json!({"type": "note", "id": self.id, "text": text}));
+    }
+    fn wave(&mut self, shape: String) {
+        self.queue.edit(self.id, |i| i.wave = shape.clone());
+        (self.emit)(json!({"type": "wave", "id": self.id, "wave": shape}));
     }
     fn end(&mut self, text: &str) {
         self.file.end(text);
@@ -699,6 +705,9 @@ impl Worker {
                 Ok(o) => {
                     self.queue.edit(&item.id, |i| {
                         i.error.clear();
+                        if o.stopped.is_empty() {
+                            i.wave.clear();
+                        }
                         i.restart &= !o.stopped.is_empty(); // «Заново» и «Стоп»: заново – и в следующий раз
                     });
                     json!({"type": if !o.stopped.is_empty() { "stopped" } else if o.skipped { "skipped" } else { "done" }, "id": item.id, "text": o.stopped, "people": o.people})
@@ -730,7 +739,7 @@ impl Worker {
         let (_files, job) = (self.files.lock().unwrap_or_else(|e| e.into_inner()), item.job(o));
         let stages = pipeline::stages(&job);
         (self.emit)(json!({"type": "stages", "id": item.id, "stages": stages}));
-        let mut events = Events { id: &item.id, file: Progress::new(&job.recording, stages), emit: &self.emit, sent: None };
+        let mut events = Events { id: &item.id, queue: &self.queue, file: Progress::new(&job.recording, stages), emit: &self.emit, sent: None };
         // сбой внутри одной записи не должен остановить очередь
         let r = guarded(|| runner.run(&job, stop, &mut events).map(Ok).or_else(|e| anyhow::Ok(Err(e))), "Ошибка в программе: запись не распозналась");
         r.unwrap_or_else(|e| {

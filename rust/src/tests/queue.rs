@@ -150,11 +150,14 @@ fn stop_keeps_the_place_and_the_next_start_goes_on() {
     d.run();
     let row = d.row(0);
     assert_eq!((d.state(0), row["pos"].as_f64(), row["total"].as_f64(), d.state(1)), ("paused".into(), Some(20.3), Some(60.0), "queued".into()));
+    assert_eq!((row["wave"].as_str().unwrap().len(), d.events.of(&["wave"]).len()), (400, 1)); // волна – и после перезапуска окна
+    assert_eq!(Queue::with(Arc::new(Tool(Fake::new()))).lock().items[0].wave.len(), 400);
     assert!(!text_complete(&d.res(0).path(TEXT)));
     d.fake.off("text");
     d.fake.took("");
     d.run();
     assert_eq!((d.state(0), d.state(1), d.text(0, TEXT)), ("done".into(), "done".into(), FULL.into()));
+    assert_eq!(d.row(0)["wave"], ""); // готовой она не нужна
     assert_eq!(d.fake.took("text"), ["1", "2", "0", "1", "2"]); // первая – с места остановки
 }
 
