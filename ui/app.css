@@ -1,133 +1,227 @@
-/* Окно sayso: шапка, экраны, боковая колонка. Вид элементов – sayso-ui.css (копия эталона, правится там);
-   прежний экран правок пока в old.css */
+/* Окно sayso: фон, шапка, экраны, боковая колонка. Вид элементов – sayso-ui.css (копия эталона, правится там),
+   стекло и волны рисует glass.js */
 html,body{height:100%}
-body{margin:0;display:flex;flex-direction:column;overflow:hidden}
-[hidden]{display:none!important}
+body{margin:0;overflow:hidden}
+[hidden]:not(.pane){display:none!important}
+.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
+.holding,.holding *{cursor:grabbing!important;user-select:none!important}
 
-/* ---------- окно: шапка, экран, боковая колонка. Колонка и кнопка в её углу одни на оба экрана */
-.win{flex:1;min-height:0;display:grid;grid-template:44px minmax(0,1fr)/minmax(0,1fr) 288px;grid-template-areas:"top top" "main side"}
-.top{grid-area:top;display:flex;align-items:center;gap:16px;padding:0 16px;border-bottom:1px solid var(--border)}
-.logo{font-size:var(--subheading);font-weight:600;letter-spacing:-.01em}
-.main{grid-area:main;min-width:0}
-.pane{display:flex;flex-direction:column;height:100%}
-.side{grid-area:side;display:flex;flex-direction:column;min-height:0;border-left:1px solid var(--border);background:var(--surface1)}
-.side-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:16px;padding:20px 16px;overflow:auto}
-.side-in h2{margin:0;font-size:var(--subheading);line-height:22px;font-weight:600}
-.side-foot{flex:none;display:flex;align-items:center;height:56px;padding:0 8px;border-top:1px solid var(--border)}
-.side-foot #openSet{justify-content:flex-start;padding:0 8px;color:var(--text2)}
-.side-foot .s-btn:hover,.side-foot .s-btn[aria-expanded="true"]{color:var(--text1)}
-.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:2px 12px}
+/* ---------- окно. Фон и боковая панель – готовые картинки на каждую тему: смена темы их только показывает */
+.win{position:relative;height:100%;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;padding-right:20px}
+.bg,.bent{position:absolute;inset:0;width:100%;height:100%}
+.bent{z-index:-1;border-radius:inherit}
+.grain{position:absolute;inset:0;background-size:180px}
+[data-theme="dark"] [data-tone="light"]:is(.bg,.bent),[data-theme="light"] [data-tone="dark"]:is(.bg,.bent){visibility:hidden}
+[data-solid] .bent{display:none}
+/* под этими панелями ничего не движется: размывать вживую незачем */
+:is(.now,.deck,.side).glass{backdrop-filter:none}
+.side.glass{background:none}
+
+.top{position:absolute;inset:0 340px auto 0;z-index:4;display:grid;grid-template-columns:1fr minmax(0,auto) 1fr;align-items:center;gap:16px;height:84px;padding-left:28px;pointer-events:none}
+.top>*{pointer-events:auto}
+.logo{font-size:19px;font-weight:600;letter-spacing:-.02em}
+.top .add{justify-self:end;border:0}
+:root:not([data-screen="t-queue"]) .add{visibility:hidden}
+.main{position:relative;min-width:0;min-height:0;overflow:visible}
+.pane{position:absolute;inset:0;min-height:0}
+/* спрятанный экран браузер помнит разложенным: показать его – не значит собрать заново. warm – разложить заранее, glass.js */
+.pane[hidden]{visibility:hidden;content-visibility:hidden}
+.pane.warm{visibility:visible;content-visibility:visible;opacity:.004;pointer-events:none}
+
+.side{z-index:5;display:flex;flex-direction:column;min-height:0;margin:20px 0;border-radius:var(--radius-container)}
+.side-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:20px;padding:24px 20px;overflow:auto}
+.side-in>*{flex-shrink:0}
+.side-in h2{margin:0;padding-left:4px;font-size:var(--subheading);line-height:24px;font-weight:500;letter-spacing:-.01em}
+.side hr{width:calc(100% - 8px);height:1px;margin:0 4px;border:0;background:var(--border)}
+.side-foot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:4px;padding:10px;border-top:1px solid var(--border)}
+.side-foot .s-btn{padding:0 12px}
+.side-foot .total{font-size:var(--body-sm)}
+#totalNow:empty::before{content:"0 ч 00 мин";visibility:hidden}   /* место под число, пока программа его не прислала */
+.total .s-ic{color:var(--text3);transition:color var(--t-move)}
+.total.busy .s-ic{color:var(--live)}
+.total.beat .i-audio-lines path{animation:s-lines .7s ease-in-out}
+[data-motion="less"] .total.beat .i-audio-lines path{animation:none}
+.opt{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 12px;padding:4px 4px 0}
 .opt b{font-weight:500}
-.opt .s-help{grid-column:1/-1}
-.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.side-note{color:var(--warning)}
+.side-note:empty{display:none}
+/* чего не хватает: строка под своим полем. Отступ сверху – внутри строки, поэтому она раскрывается без скачка */
+.under{display:flex;flex-direction:column;min-width:0}
+.opt .under{grid-column:1/-1}
+.need{padding-top:8px}
+.need .s-btn[data-get]{width:100%}
+.need .mb{font-weight:400;color:var(--text2)}
+.need .load,.need .s-state{height:var(--control-sm)}
+.need .load .s-btn{margin-right:-6px}
+.load{display:flex;align-items:center;gap:8px;font-size:var(--body-sm);color:var(--text2)}
+.load.wait>span,.load .s-bar{flex:1}
+.load .s-roll{width:40px;justify-content:flex-end}
+.s-select[data-single]>.s-ic{display:none}
 
-/* ---------- записи */
-.head{flex:none;display:flex;align-items:center;gap:12px;height:64px;padding:0 24px}
-.list{flex:1;min-height:0;padding:0 14px 16px 24px;overflow:auto;scrollbar-gutter:stable} /* место под полосу прокрутки есть всегда: строки не сдвигаются */
-/* состояние в две строки: под ним модель, чью расшифровку откроет кнопка */
-.main .s-row-main{grid-template-columns:16px 28px minmax(0,1fr) 168px 28px 112px}
-.main .s-row-end .s-btn:only-child{margin-left:auto}
-.by{display:flex;align-items:center;gap:6px;height:18px;font-size:var(--caption);color:var(--text3);white-space:nowrap}
-.by>span{overflow:hidden;text-overflow:ellipsis}
-/* стопка: под стрелкой видны края других расшифровок (одной или нескольких); открыли – листы разъехались в список */
-.fan{--h:0;position:relative;isolation:isolate;width:28px;height:28px;padding:0;border:0;background:none;color:var(--text2);cursor:pointer}
-.fan:hover{--h:1;color:var(--text1)}
-.fan i{position:absolute;left:0;right:0;top:0;height:22px;border:1px solid var(--border-visible);border-radius:var(--radius-element);background:var(--popover);transition:transform var(--t-pop) var(--spring-pop),opacity var(--t-fast),background-color var(--t-fast)}
-.fan i:nth-child(1){transform:translateY(6px) scaleX(.66);opacity:.55}
-.fan i:nth-child(2){transform:translateY(3px) scaleX(.83);opacity:.8}
-.fan i:nth-child(3){display:grid;place-items:center}
-.fan[data-n="1"] i:nth-child(1){display:none}
-.fan:hover i:nth-child(1){transform:translateY(9px) scaleX(.7)}
-.fan:hover i:nth-child(2){transform:translateY(4.5px) scaleX(.85)}
-.fan:hover i:nth-child(3){background:color-mix(in srgb,var(--popover),var(--text1) 6%)}
-.fan[aria-expanded="true"] i:nth-child(-n+2){transform:translateY(0) scaleX(.9);opacity:0}
-.fan[aria-expanded="true"] i:nth-child(3){transform:translateY(3px)}
-.fan .s-ic{width:14px;height:14px;transition:transform var(--t-pop) var(--spring-pop)}
+/* ---------- шапка: вкладка на каждые открытые правки; идёт запись – точка и время, видно с любой вкладки */
+.top .s-tabs{min-width:0}
+.rec-t{display:none}
+#tabs .on-air:not([aria-selected="true"]) .rec-t{display:flex;align-items:center;gap:7px}
+.rec-t::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--live)}
+.etab{position:relative;z-index:1;display:flex;align-items:center;flex:0 1 auto;min-width:76px;max-width:210px}
+.etab [role=tab]{flex:1;min-width:0;padding-right:38px}
+.etab [role=tab] span{overflow:hidden;text-overflow:ellipsis}
+.etab .s-tab-x{position:absolute;right:8px;display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:12px;color:var(--text3)}
+.etab .s-tab-x .s-ic{width:13px;height:13px}
+.etab .s-tab-x:hover{background:var(--surface2);color:var(--text1)}
+.etab [aria-selected="true"]+.s-tab-x{color:var(--accent-ink)}
+.etab [aria-selected="true"]+.s-tab-x:hover{background:color-mix(in srgb,var(--accent-ink) 16%,transparent);color:var(--accent-ink)}
+/* правок открыто много: «Записи» и «Диктофон» – значками, крестик – только у показанной. Ставит tight(), app.js */
+.tight>[role=tab]{padding:0 13px}
+.tight>[role=tab]>span:not(.rec-t){display:none}
+.tight .etab{min-width:52px}
+.tight .etab [role=tab]:not([aria-selected="true"]){padding:0 12px}
+.tight .etab [role=tab]:not([aria-selected="true"])+.s-tab-x{display:none}
+
+/* ---------- записи: список уходит под шапку и под плашки внизу */
+.veil{position:absolute;inset:0 -340px auto 0;height:104px;z-index:2;pointer-events:none;backdrop-filter:blur(3px);background:linear-gradient(color-mix(in srgb,var(--background) 78%,transparent),transparent);mask:linear-gradient(#000 30%,transparent)}
+[data-solid] .veil{backdrop-filter:none;background:var(--background)}
+.list{position:absolute;inset:0 -16px 0 0;padding:92px 6px 112px 28px;overflow:auto;scroll-padding:96px 0 104px;scrollbar-gutter:stable}   /* место под полосу прокрутки есть всегда: строки не сдвигаются */
+.list::-webkit-scrollbar-track{margin:92px 0 20px}
+#queue{position:relative}
+/* запись в работе – большая карточка: проценты и волна, которая заполняется */
+.s-row.now{margin-bottom:12px;padding:26px 28px 20px;border:0;border-radius:var(--radius-container);background:var(--pane);content-visibility:visible;overflow:hidden}
+.now-top{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:24px}
+.now .title{min-height:42px}
+.now .s-name{font-size:var(--title);line-height:42px;font-weight:var(--thin);letter-spacing:var(--track)}
+.now .about{height:32px;margin-top:6px;gap:8px 12px}
+.now .about .s-btn{margin-left:-8px}
+.now .title .s-input{height:42px;margin:0 0 0 -15px;font-size:20px}
+.pct{font-size:var(--giant);line-height:76px;font-weight:var(--thin);letter-spacing:-.06em;white-space:nowrap;mask:linear-gradient(#000 48%,rgb(0 0 0/.22))}
+.pct small{margin-left:6px;font-size:26px;letter-spacing:0;color:var(--text2)}
+.wave{display:block;width:100%;height:112px;margin:10px 0 2px}
+.ends{display:flex;justify-content:space-between;color:var(--text3);font-size:var(--caption);line-height:18px}
+.now .say-row{padding:10px 0 0}
+/* обычная строка */
+.grip{position:absolute;z-index:1;left:4px;top:13px;display:grid;place-items:center;width:20px;height:44px;padding:0;border:0;border-radius:10px;background:none;color:var(--text3);opacity:.45;cursor:grab;touch-action:none;transition:opacity var(--t-fast)}
+.s-row:hover .grip,.grip:focus-visible{opacity:1}
+.s-row.lift{z-index:5;scale:1.015;background:var(--opaque);box-shadow:var(--shade),inset 0 0 0 1px var(--rim)}
+.s-row{transition:background-color var(--t-fast),box-shadow .2s,scale .2s var(--ease-out)}
+.by{overflow:hidden;margin-top:1px;font-size:var(--caption);line-height:17px;color:var(--text3);text-overflow:ellipsis;white-space:nowrap}
+.fan.s-btn{width:30px;border-radius:15px}
 .fan[aria-expanded="true"] .s-ic{transform:rotate(180deg)}
-.vers li{transition:opacity 100ms var(--ease-out),transform 100ms var(--ease-out)}
+/* имя и карандаш; поле имени встаёт на место строки, высота карточки не меняется */
+.title{display:flex;align-items:center;gap:4px;min-height:22px}
+.title .s-name{flex:0 1 auto}
+.pen{flex:none;display:grid;place-items:center;width:24px;height:24px;margin:-1px 0;padding:0;border:0;border-radius:12px;background:none;color:var(--text3);opacity:0;cursor:pointer;transition:opacity var(--t-fast)}
+.s-row:hover .pen,.pen:focus-visible{opacity:1}
+.pen:hover{--h:1;background:var(--surface2);color:var(--text1)}
+.pen .s-ic{width:13px;height:13px}
+.title .s-input{height:28px;margin:-4px 0 -2px -11px;padding:0 10px;border-radius:11px;font-weight:500}
+.title .s-input span{color:var(--text3)}
+/* люди и длительность под именем, в одну строку */
+.about{display:flex;align-items:center;gap:6px;height:24px;margin-top:2px;min-width:0;overflow:hidden;color:var(--text2);font-size:var(--body-sm)}
+.about:empty{display:none}
+.about .s-meta{flex:none;margin-right:6px}
+.about>.s-state,.about>.s-btn{flex:none}
+.about .s-person{flex:0 0 auto;min-width:0;height:24px;gap:7px;padding:0 10px;border:0;background:var(--soft);font-size:var(--caption)}
+.about .s-person i{width:6px;height:6px}
+.about .s-person button{width:16px;height:16px;margin-right:-5px}
+.about .s-person button .s-ic{width:12px;height:12px}
+.about .num .s-ic{flex:none;width:13px;height:13px}
+button.num{cursor:pointer;transition:background-color var(--t-fast)}
+button.num:hover,button.num[aria-expanded="true"]{background:var(--surface3)}
+/* расшифровки других моделей */
+.vers{margin:0;padding:0;border-top:1px solid var(--border);list-style:none}
+.vers li{display:grid;grid-template-columns:minmax(0,1fr) 140px 170px;align-items:center;gap:14px;min-height:46px;border-bottom:1px solid var(--border);transition:opacity 100ms var(--ease-out),transform 100ms var(--ease-out)}
+.vers li:last-child{border-bottom:0}
+.vers b{display:flex;align-items:center;gap:8px;font-weight:500}
 .s-row:not(.open) .vers li{opacity:0;transform:translateY(-14px)}
 .s-row.open .vers li{transition:opacity var(--t-fast) calc(60ms + var(--i)*45ms) var(--ease-out),transform var(--t-pop) calc(60ms + var(--i)*45ms) var(--spring-pop)}
 [data-motion="less"] .vers li{transform:none!important;transition-delay:0s!important}
-/* имя и карандаш; поле имени встаёт на место строки, высота карточки не меняется */
-.title{display:flex;align-items:center;gap:4px;height:20px}
-.title .s-name{flex:0 1 auto}
-.pen{flex:none;display:grid;place-items:center;width:24px;height:24px;margin:-2px 0;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text3);cursor:pointer}
-.pen:hover{--h:1;background:var(--hover);color:var(--text1)}
-.pen .s-ic{width:14px;height:14px}
-.title .s-input{height:28px;margin:-4px 0 -4px -9px;padding:0 8px;border-radius:var(--radius-element);font-weight:500}
-.title .s-input span{color:var(--text3)}
-.vers{margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-control);background:var(--background);list-style:none}
-.vers li{display:grid;grid-template-columns:minmax(0,1fr) auto 112px;align-items:center;gap:12px;min-height:44px;padding:0 4px 0 12px;font-size:var(--body-sm)}
-.vers li+li{border-top:1px solid var(--border)}
-.vers b{display:flex;align-items:center;gap:8px;font-weight:500}
-.vers .s-btn.sm{border-radius:var(--radius-item)}
-.row-play.on{color:var(--accent)!important}
+/* под строкой: ошибка распознавания, имя, которое поменяется позже. Видно всегда, не раскрывается */
+.say-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:0 13px 12px 81px;font-size:var(--body-sm);line-height:18px;color:var(--text2)}
+.say-row span{min-width:0;overflow-wrap:anywhere}
+.say-row.err span{color:var(--error)}
+.say-row .s-btn{height:28px}
 
-/* ---------- перетаскивание файлов: подсвечивается весь экран «Записи» */
-.pane{position:relative}
-.dropzone{position:absolute;z-index:6;inset:8px;display:grid;place-content:center;justify-items:center;gap:4px;border:2px dashed var(--accent);border-radius:var(--radius-container);background:color-mix(in srgb,var(--accent-subtle) 90%,transparent);backdrop-filter:blur(6px);text-align:center;pointer-events:none;opacity:0;visibility:hidden;transform:scale(.98);transition:opacity var(--t-fast) var(--ease-out),transform var(--t-move) var(--spring),visibility var(--t-fast)}
-.dropzone.on{opacity:1;visibility:visible;transform:none}
-.dropzone b{font-size:var(--heading);line-height:26px;font-weight:600}
-.dropzone p{margin:0;color:var(--text2)}
-/* листы раскрываются веером: столько, сколько файлов, но не больше трёх */
-.deal{position:relative;width:64px;height:72px;margin-bottom:16px}
-.sheet-f{display:grid;place-items:center;width:52px;height:64px;border:1px solid var(--border-visible);border-radius:var(--radius-control);background:var(--popover);color:var(--accent);box-shadow:var(--shadow2)}
-.sheet-f .s-ic{width:24px;height:24px}
-.deal .sheet-f{position:absolute;left:6px;top:4px;transform-origin:50% 120%;transition:transform var(--t-pop) var(--spring-pop)}
-.dropzone.on[data-n="2"] .sheet-f:nth-child(1){transform:rotate(-9deg)}.dropzone.on[data-n="2"] .sheet-f:nth-child(2){transform:rotate(9deg)}
-.dropzone.on[data-n="3"] .sheet-f:nth-child(1){transform:rotate(-16deg)}.dropzone.on[data-n="3"] .sheet-f:nth-child(3){transform:rotate(16deg)}
-.fly{position:fixed;z-index:70;left:0;top:0;pointer-events:none}
-.list .s-empty{height:100%}
+/* пустой список и «отпустите, чтобы добавить»: тихая волна, которая поднимается навстречу файлам */
+.none{position:absolute;inset:92px 0 20px 28px;z-index:4;display:grid;align-content:center;justify-items:center;padding:24px 40px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--surface1);text-align:center;transition:opacity .18s,box-shadow .18s}
+.none canvas{width:100%;height:150px;margin-bottom:22px}
+.none h2{max-width:100%;margin:0;font-size:var(--title);line-height:42px;font-weight:var(--thin);letter-spacing:var(--track);text-wrap:balance}
+.none p{margin:8px 0 0;color:var(--text2)}
+.none .s-btn{margin-top:26px}
+.none.off{opacity:0;pointer-events:none}
+.none.over{box-shadow:inset 0 0 0 1.5px var(--live)}
+.none.over .s-btn{visibility:hidden}
+.none.lay{background:var(--opaque)}
+.pane>:is(.list,.foot,.player){transition:opacity var(--t-fast)}
+.over>:is(.list,.foot,.player){opacity:0}
 
-/* ---------- плеер: появляется над нижней полосой, когда запись слушают */
-.player{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:20px;height:72px;padding:0 24px;border-top:1px solid var(--border);background:var(--surface1)}
+/* ---------- плашки внизу: под ними едет список */
+:is(.foot,.player,.bulk).lens{background:color-mix(in srgb,var(--popover) 70%,transparent)}
+.foot{position:absolute;z-index:3;left:calc(50% + 14px);bottom:22px;translate:-50%;display:flex;align-items:center;gap:6px;height:58px;max-width:calc(100% - 40px);padding:0 10px;border-radius:29px}
+.foot .s-btn:not(.primary){border-color:transparent;background:none}
+.foot .s-btn:not(.primary):hover{background:var(--surface2)}
+.foot .s-meta{padding:0 14px 0 12px;color:var(--text1)}
+.foot .s-meta:empty{display:none}
+.hears .foot{bottom:112px}
+.hears .list{padding-bottom:206px;scroll-padding-bottom:200px}
+.player{position:absolute;z-index:3;left:40px;right:12px;bottom:20px;display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:14px;height:78px;padding:0 20px 0 15px;border-radius:39px}
 .player>div{display:flex;align-items:center;gap:4px}
-.player .mid{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px}
-.player .mid b{grid-column:1/-1;overflow:hidden;font-size:var(--body-sm);line-height:18px;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
-.player .time{min-width:48px;color:var(--text3);font-size:var(--caption);font-variant-numeric:tabular-nums}
-.player .time:last-child{text-align:right}
-.player .vol{width:72px;margin-right:8px}
-.player .rate{width:52px;padding:0;font-variant-numeric:tabular-nums}
-.player .skip{width:40px;padding:0;font-variant-numeric:tabular-nums}
-.rate-top{display:flex;align-items:center;gap:8px;padding:4px 8px 8px}
-.rate-top output{width:40px;text-align:right;font-size:var(--body-sm);font-weight:500;font-variant-numeric:tabular-nums}
-.foot{position:relative;z-index:1;background:var(--background);flex:none;display:flex;align-items:center;gap:8px;height:56px;padding:0 24px;border-top:1px solid var(--border)}
-.foot .s-meta{margin-left:auto}
-/* люди в карточке записи: те же плашки, что в диктофоне, ниже ростом – строка остаётся 60 px */
-.about{display:flex;align-items:center;gap:6px;height:22px;margin-top:2px;min-width:0;overflow:hidden}
-.about:empty{display:none}
-.about .s-meta{flex:none;margin-right:4px}
-.about .s-person{flex:0 0 auto;min-width:0;height:22px;padding:0 8px;font-size:var(--caption)}
-.about .s-person[hidden]{display:none}
-.about .rest{color:var(--text2)}
+.player .s-play{margin-right:4px}
+.player .mid{display:grid;gap:0;min-width:0}
+.player .mid .s-name{font-size:var(--body-sm);line-height:18px;font-weight:500}
+.player .s-btn{padding:0 10px}
+.player .s-btn.icon{padding:0}
+.player .vol{width:76px;margin:0 6px 0 2px}
+.player .rate{min-width:50px}
+.time{margin:0 6px 0 2px;font-size:var(--body-sm);color:var(--text2);white-space:nowrap}
+.time b{font-weight:500;color:var(--text1)}
+.strip{position:relative;height:38px;border-radius:12px}
+.strip canvas{position:absolute;inset:0;width:100%;height:100%}
+.strip input{appearance:none;position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:pointer}
+.strip input::-webkit-slider-runnable-track{height:100%}
+.strip input::-webkit-slider-thumb{appearance:none;width:1px;height:100%}
+.strip:has(:focus-visible){outline:2px solid var(--text1);outline-offset:2px}
+.player.loading .strip{opacity:.4}
+.player.laned .strip{height:54px}   /* в правках вместо имени – лента повыше: цвет – кто говорит */
+.player.laned :is(.mid .s-name,#plClose){display:none}
+.rate-top{display:flex;align-items:center;gap:8px;padding:6px 10px 8px}
+.rate-top output{width:40px;text-align:right;font-size:var(--body-sm);font-weight:500}
 
 /* ---------- диктофон: одна раскладка. Высота полосы записи и рамки текста ни от чего не зависит */
-.dict{gap:16px;padding:24px}
-.deck{flex:none;display:grid;grid-template-columns:72px minmax(0,1fr) 296px;align-items:center;gap:20px;height:112px;padding:0 20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--surface1)}
-.deck-say{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.dict{display:flex;flex-direction:column;gap:12px;padding:92px 0 20px 28px}
+.deck{flex:none;padding:24px 28px 20px;border-radius:var(--radius-container)}
+.deck-top{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:24px}
+.deck .s-clock{margin-left:-6px;line-height:76px}
+.deck-say{margin-top:10px;font-weight:500;color:var(--text2)}
+.deck.on .deck-say{color:var(--live)}
 .s-rec[aria-busy="true"]{cursor:progress}
-.s-rec[aria-disabled="true"]{opacity:.4;cursor:default;background:var(--danger);transform:none}
-.srcs{display:flex;flex-direction:column;gap:8px}
-.src{display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:12px;height:32px;font-size:var(--body-sm);font-weight:500}
-.src>span:nth-child(2){transition:color var(--t-fast)}
-.src .s-btn[aria-pressed="true"]{color:var(--text1)}
-.src .s-btn[aria-pressed="false"]{background:transparent;color:var(--text3);box-shadow:none}
-.src:has([aria-pressed="false"])>span:nth-child(2){color:var(--text3)}
-.src .s-level{width:98px;transition:opacity var(--t-fast)}
-.src:has([aria-pressed="false"]) .s-level{opacity:.4}
-.paper{position:relative;flex:1;min-height:0;display:grid;border:1px solid var(--border);border-radius:var(--radius-container);overflow:hidden}
-.paper>*{grid-area:1/1;min-height:0;transition:opacity var(--t-move) var(--ease-out),visibility var(--t-move)}
+.s-rec[aria-disabled="true"]{opacity:.4;cursor:default;scale:none}
+.srcs{display:grid;gap:10px;width:248px}
+.src{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;gap:0 12px;font-size:var(--body-sm);line-height:18px}
+.src .s-btn{grid-row:span 2}
+.src>span:nth-child(2){align-self:end}
+.src .s-level{align-self:start;margin-top:5px}
+.src .s-btn[aria-pressed="true"]{color:var(--c)}
+.src .s-btn[aria-pressed="false"]{color:var(--text3)}
+.src:has([aria-pressed="false"])>span{color:var(--text3)}
+/* волна уезжает влево от бегунка: вверх – звук компьютера, вниз – микрофон */
+.tape{position:relative;height:120px;margin-top:14px}
+.tape>*{position:absolute;top:0;height:100%}
+.past{left:0;right:calc(20% - 26px);overflow:hidden}
+.past canvas{position:absolute;left:0;top:0;height:100%;will-change:transform}
+.tape .tip{left:calc(80% - 24px);width:48px}
+.dots{left:calc(80% + 14px);right:0;background:radial-gradient(circle,color-mix(in srgb,var(--text2) 34%,transparent) 1.2px,transparent 1.9px) 0 50%/9px 9px repeat-x}
+.tape.still .dots{left:0;mask:linear-gradient(90deg,#000 calc(80% - 14px),transparent 0 calc(80% + 14px),#000 0)}
+.paper{position:relative;flex:1;min-height:0;display:grid;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--surface1);overflow:hidden}
+.paper>*{grid-area:1/1;min-height:0;transition:opacity .2s var(--ease-out),visibility .2s}
 .paper>.off{opacity:0;visibility:hidden}
-.paper .s-empty{min-height:0;border:0}
-.paper .s-empty p{width:400px;max-width:100%;min-height:40px;margin:0}
-.words{padding:12px 8px;overflow:auto}
-.say{display:grid;grid-template-columns:56px 128px minmax(0,1fr);gap:12px;padding:8px 12px}
-.say time{color:var(--text3);font-size:var(--body-sm);line-height:24px;font-variant-numeric:tabular-nums}
-.say .s-who{cursor:default;align-self:start}
+.paper .s-empty{padding:20px;border:0;background:none}
+.words{padding:16px 16px;overflow:auto}
+.say{display:grid;grid-template-columns:52px 116px minmax(0,1fr);gap:0 12px;padding:6px 12px}
+.say time{color:var(--text3);font-size:var(--body-sm);line-height:29px}
+.say .s-who{height:29px;cursor:default;align-self:start}
+.say .s-say{font-size:18px;line-height:29px;transition:color var(--t-fast)}
 .say.draft .s-say{color:var(--text3)}
-.say .s-say{transition:color var(--t-fast)}
 /* участники записи в боковой колонке: двойной щелчок – переименовать, перетащить на другого – объединить */
-.side hr{width:100%;height:1px;margin:0;border:0;background:var(--border)}
 .pp{display:contents}
 #ppList .s-person{cursor:grab;user-select:none;transition:border-color var(--t-fast),background-color var(--t-fast)}
 #ppList .s-person.fixed{cursor:default}
@@ -135,262 +229,204 @@ body{margin:0;display:flex;flex-direction:column;overflow:hidden}
 #ppList .s-person.over{border-color:var(--accent);background:var(--accent-subtle)}
 #ppList .s-person input{width:132px;min-width:0;padding:0;border:0;background:none;color:inherit;font:inherit;outline:none}
 
-/* ---------- шапка: вкладка на каждые открытые правки; идёт запись – красная точка и время, видно с любой вкладки */
-.top .s-tabs{min-width:0;flex:1}
-.rec-dot,.rec-t{display:none}
-#tabs .on-air .i-mic{display:none}
-#tabs .on-air .rec-dot{display:grid;place-items:center;width:16px;height:16px}
-.rec-dot::before{content:"";width:10px;height:10px;border-radius:50%;background:var(--danger);animation:on-air 1.6s ease-in-out infinite}
-@keyframes on-air{50%{opacity:.35}}
-[data-motion="less"] .rec-dot::before{animation:none}
-#tabs .on-air .rec-t{display:inline-flex;color:var(--text2);font-variant-numeric:tabular-nums}
-.etab{display:flex;align-items:center;flex:0 1 auto;min-width:72px;max-width:248px}
-.etab:first-of-type{margin-left:12px}
-.etab [role=tab]{flex:1;min-width:0;padding-right:2px}
-.etab [role=tab] span{overflow:hidden;text-overflow:ellipsis}
-.etab .s-tab-x{flex:none;display:grid;place-items:center;width:24px;height:24px;padding:0;border-radius:var(--radius-item);color:var(--text3)}
-.etab .s-tab-x:hover{background:var(--hover);color:var(--text1)}
-.etab .s-tab-x .s-ic{width:14px;height:14px}
-/* ---------- правки: вкладка на каждую открытую расшифровку, участники в боковой колонке, плеер внизу */
+/* ---------- правки: участники в боковой колонке, плеер плашкой внизу */
+.rev{display:flex;flex-direction:column;padding:88px 0 0 28px}
+.rhead{flex:none;display:flex;align-items:center;gap:6px;padding:0 0 12px 4px}
+.rname{flex:1;min-width:0}
+.rhead .pair{display:flex;gap:6px}
+.rhead .s-btn.primary{min-width:112px;margin-left:6px}
 .rv-eds{flex:1;min-height:0;display:flex;flex-direction:column}
 .rv-ed{position:relative;flex:1;min-height:0;display:flex;flex-direction:column}
-.rv-ed[hidden]{display:none}
-.rhead{gap:8px}
-.rname{flex:1;min-width:0}
-.rhead .pair{display:flex;margin-right:4px}
-.rhead .s-btn.primary{width:104px;margin-left:4px}
-.rv-note{flex:none;align-items:center;margin:0 24px 12px;padding:8px 8px 8px 12px}
-.rv-note p{flex:1;margin:0;font-size:var(--body-sm)}.rv-note>.s-ic{margin-top:0}
-.turns{position:relative;flex:1;min-height:0;padding:0 2px 24px 12px;overflow:auto;scrollbar-gutter:stable}
-.rv-ed.many .turns{padding-bottom:80px}
-.turns .s-turn{content-visibility:auto;contain-intrinsic-block-size:auto 40px;position:relative;grid-template-columns:56px 160px minmax(0,1fr) auto;scroll-margin:16px 0 80px}
-.turns .s-time{min-height:24px}
-.turns .on .s-time{color:var(--accent);font-weight:500}
-.turns .on:not(.sel){background:var(--hover)}
-.turns .s-who{min-width:0;margin:0 -6px;padding:0 6px;border-radius:var(--radius-item)}
-.turns .s-who:hover,.turns .s-who[aria-expanded="true"]{background:var(--hover)}
-/* текст правится на месте: рамка снаружи, слова не сдвигаются */
-.turns .s-say{position:relative;isolation:isolate;margin:0 -6px;padding:0 6px;border-radius:var(--radius-element);outline:none;cursor:text;white-space:pre-wrap;text-wrap:wrap}
-.turns .s-say:focus{background:var(--background);box-shadow:0 0 0 1px var(--accent)}
-.unsure{text-decoration:underline dotted color-mix(in srgb,var(--warning) 80%,transparent);text-underline-offset:4px}
-.turns .s-ops .s-btn{color:var(--text3);opacity:.6}
-.turns .s-turn:is(:hover,:focus-within,.sel) .s-ops .s-btn{opacity:1}
-.turns .s-ops .s-btn:hover{color:var(--text1)}
-.turns .flag [data-op=flag]{color:var(--warning);opacity:1}
+.rv-note{flex:none;align-items:center;margin-bottom:12px;padding:8px 8px 8px 16px}
+.rv-note p{flex:1;margin:0;font-size:var(--body-sm)}
+.rv-note>.s-ic{margin-top:0}
+#rvPlayerSlot{display:contents}
+.turns{position:relative;flex:1;min-height:0;padding:12px 12px 128px;border:1px solid var(--border);border-bottom:0;border-radius:var(--radius-container) var(--radius-container) 0 0;background:var(--surface1);overflow:auto;scroll-padding:16px 0 120px}
+.turns::-webkit-scrollbar-track{margin:24px 0 104px}
+.many .turns{padding-bottom:196px;scroll-padding-bottom:180px}
+/* за краем окна не рисуются пачки по 10 реплик: следить за каждой из 1500 браузеру дороже, чем рисовать */
+.bunch{content-visibility:auto;contain-intrinsic-size:auto 560px}
+.turns .on:not(.sel,.aim){background:var(--row-hover)}
+.turns .on .s-time{color:var(--live)}
+.turns .s-who{justify-self:start}
+.turns .s-who:hover,.turns .s-who[aria-expanded="true"]{background:var(--surface2)}
+.turns .s-say{max-width:72ch;outline:none!important;cursor:text;white-space:pre-wrap;text-wrap:wrap}
+.turns .s-say:focus{border-radius:8px;box-shadow:0 0 0 6px var(--surface2),0 0 0 7px var(--border)}
+.unsure{text-decoration:underline dotted var(--warning);text-underline-offset:5px}
+.turns .s-ops{position:absolute;right:10px;top:7px;padding:0 2px;border-radius:16px;background:var(--popover);opacity:0;transition:opacity .12s}
+.turns .s-turn:is(:hover,:focus-within) .s-ops{opacity:1}
+.turns .flag .s-time::after{content:"";position:absolute;right:-5px;top:10px;width:7px;height:7px;border-radius:50%;background:var(--warning)}
+.turns .flag [data-op=flag]{color:var(--warning)}
 .turns .flag [data-op=flag] .s-ic{fill:currentColor}
-.turns .first [data-op=up]{visibility:hidden}
+.turns .first [data-op=up]{display:none}
 /* зажат Ctrl или Shift: вся строка – одна кнопка «выделить», её части не нажимаются; реплика, где стоит курсор, остаётся текстом */
 .picking .s-turn:not(:has(.s-say:focus)){cursor:pointer;user-select:none}
 .picking .s-turn:not(:has(.s-say:focus))>*{pointer-events:none}
-.picking .s-turn:not(:has(.s-say:focus)):hover{box-shadow:inset 0 0 0 1px var(--accent)}
-.picking .s-turn:not(:has(.s-say:focus)) .s-ops{opacity:.3}
+.picking .s-turn:not(:has(.s-say:focus)):hover{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.picking .s-turn:not(:has(.s-say:focus)) .s-ops{opacity:0}
 /* цель перетаскивания участника */
-.s-turn.aim,.voice.aim{background:var(--accent-subtle);box-shadow:inset 0 0 0 1px var(--accent)}
-.holding,.holding *{cursor:grabbing!important;user-select:none!important}
-.held{position:fixed;z-index:70;left:0;top:0;pointer-events:none;box-shadow:var(--shadow2)}
+.s-turn.aim{background:var(--row-hover);box-shadow:inset 0 0 0 1.5px var(--text1)}
+.held{position:fixed;z-index:70;left:0;top:0;height:40px;gap:9px;padding:0 16px;border:0;border-radius:20px;background:var(--popover);backdrop-filter:blur(20px);box-shadow:var(--shade),inset 0 0 0 1px var(--rim);font-size:var(--body);pointer-events:none}
+[data-solid] .held{background:var(--opaque);backdrop-filter:none}
 /* выделенные реплики: полоса над плеером, текст под ней не двигается */
-.bulk{position:absolute;z-index:5;left:24px;right:24px;bottom:16px;display:flex;justify-content:center;pointer-events:none}
-.bulk>div{display:flex;align-items:center;gap:4px;min-width:0;max-width:100%;padding:4px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);box-shadow:var(--shadow2);pointer-events:auto}
-.bulk b{padding:0 8px;font-weight:500;white-space:nowrap}
-.bulk .s-btn{flex:none;gap:8px;border-radius:var(--radius-element)}
-.bulk .s-btn>span{max-width:112px;overflow:hidden;text-overflow:ellipsis}
-.bulk .off{margin-left:4px;color:var(--text2)}
-.dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
+.bulk{position:absolute;z-index:3;left:50%;bottom:108px;translate:-50%;display:flex;align-items:center;gap:6px;height:52px;max-width:calc(100% - 24px);padding:0 8px 0 20px;border-radius:26px;white-space:nowrap}
+.bulk b{flex:none;margin-right:8px;font-weight:500}
+.bulk .s-btn{flex:none}
+.bulk .s-btn>span{max-width:150px;overflow:hidden;text-overflow:ellipsis}
 /* участники: номер – клавиша, которой реплика отдаётся человеку */
-.voices{position:relative;display:flex;flex-direction:column;gap:2px;margin:0 -8px}
-.voice{position:relative;display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:10px;min-height:48px;padding:4px 4px 4px 8px;border-radius:var(--radius-control);cursor:grab;transition:background-color var(--t-fast)}
-.voice:hover{background:var(--hover)}
-.voice .num{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--v);color:var(--background);font-size:var(--caption);font-weight:600;font-variant-numeric:tabular-nums}
+.voices{position:relative;display:grid;gap:8px}
+.voice{position:relative;display:grid;grid-template-columns:32px minmax(0,1fr) auto;align-items:center;gap:12px;min-height:58px;padding:9px 7px 9px 11px;border:1px solid var(--border);border-radius:20px;background:var(--surface2);cursor:grab;touch-action:none;user-select:none;transition:background-color var(--t-fast),opacity var(--t-fast)}
+.voice:hover{background:var(--row-hover)}
+.voice.aim{background:var(--row-hover);box-shadow:inset 0 0 0 1.5px var(--v)}
+.voice.from{opacity:.45}
+.voice .num{display:grid;place-items:center;width:32px;height:32px;border-radius:50%;background:color-mix(in srgb,var(--v) 18%,transparent);color:var(--v);font-size:var(--body-sm);font-weight:600}
 .voice .nm{overflow:hidden;font-weight:500;text-overflow:ellipsis;white-space:nowrap}
-.voice .s-meta{display:block;font-size:var(--caption);line-height:16px;font-variant-numeric:tabular-nums}
+.voice .s-meta{display:block;font-size:var(--caption);line-height:17px}
 .voice .acts{display:flex}
-.voice .acts .s-btn{width:24px;height:24px;border-radius:var(--radius-item);color:var(--text3)}
-.voice .acts .s-btn:hover{color:var(--text1)}
+.voice .acts .s-btn{width:32px;height:32px;border-radius:16px;color:var(--text2)}
 .voice .acts .s-ic{width:14px;height:14px}
-.voice.edit{grid-template-columns:20px minmax(0,1fr);cursor:default}
-.voice .s-input{height:32px;padding:0 8px}
-.known{position:absolute;z-index:8;left:38px;right:4px;top:44px;padding:4px;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--popover);box-shadow:var(--shadow2)}
+.voice.edit{grid-template-columns:32px minmax(0,1fr);cursor:default}
+.voice .s-input{height:38px;padding:0 12px;border-radius:14px;user-select:text}
+.known{position:absolute;z-index:8;left:50px;right:4px;top:52px;padding:5px;border-radius:18px;background:var(--opaque);box-shadow:var(--shade),inset 0 0 0 1px var(--border)}
 .known .s-opt{cursor:pointer}
-/* плеер в правках: вместо имени – лента, кто когда говорит */
-.lane{position:relative;display:none;grid-area:1/2;height:6px;margin:4px 0;border-radius:3px;background:var(--surface3);overflow:hidden;cursor:pointer}
-.lane i{position:absolute;top:0;bottom:0;background:var(--v)}
-.player.laned .lane{display:block}
-.player.laned .mid>:is(.time,input){grid-row:2}
-.player.laned .mid b,.player.laned #plClose{display:none}
 /* найти и заменить: окно не закрывает текст и не мешает его править, тянется за заголовок */
-.find{position:fixed;z-index:40;top:116px;right:312px;width:384px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);box-shadow:var(--shadow3)}
-.find header{display:flex;align-items:center;justify-content:space-between;padding:8px 8px 4px 16px;font-weight:600;cursor:move;user-select:none}
-.find .in{display:flex;flex-direction:column;gap:10px;padding:4px 16px 16px}
+.find.glass{position:fixed;z-index:40;top:140px;right:352px;width:396px;border-radius:24px;background:var(--popover)}
+.find header{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 6px 22px;font-size:15px;font-weight:500;cursor:move;user-select:none}
+.find .in{display:flex;flex-direction:column;gap:12px;padding:4px 20px 20px}
 .find .s-seg{align-self:flex-start}
-.find .f{display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:8px}
+.find .f{display:grid;grid-template-columns:92px minmax(0,1fr);align-items:center;gap:8px}
 .find .opts{display:flex;gap:16px;font-size:var(--body-sm)}
-.find .msg{min-height:18px;color:var(--text3);font-size:var(--body-sm);line-height:18px}
+.find .msg{min-height:18px;color:var(--text2);font-size:var(--body-sm);line-height:18px}
 .find footer{display:flex;justify-content:flex-end;gap:8px}
-.find footer .s-btn:last-child{margin-left:0}
+.find footer .s-btn{padding:0 14px}
 .find:not(.rep) .rp{display:none}
-::highlight(s-find){background-color:color-mix(in srgb,var(--warning) 28%,transparent)}
+::highlight(s-find){background-color:color-mix(in srgb,var(--warning) 32%,transparent)}
 ::highlight(s-find-cur){background-color:var(--warning);color:var(--background)}
-/* справка под «?» */
-.help{width:440px;max-width:calc(100vw - 32px);margin:0;padding:16px 20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);color:var(--text2);box-shadow:var(--shadow3);font-size:var(--body-sm);line-height:20px;inset:auto;opacity:0;transform:scale(.95);transform-origin:top right;transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),display var(--t-fast) allow-discrete,overlay var(--t-fast) allow-discrete}
-.help:popover-open{opacity:1;transform:none}
-@starting-style{.help:popover-open{opacity:0;transform:scale(.95)}}
-.help p{margin:0;text-wrap:pretty}.help p+p{margin-top:8px}
-.help .s-kbd{background:var(--surface3)}
+
+/* ---------- справка под «?» и сколько распознано за всё время */
+.help,.sum{margin:0;border:0;inset:auto;border-radius:24px;background:var(--popover);color:var(--text1);backdrop-filter:blur(30px) saturate(1.6);box-shadow:var(--shade),inset 0 0 0 1px var(--border);opacity:0;scale:.92;transition:opacity .16s var(--ease-out),scale var(--t-pop) var(--spring-pop),display .16s allow-discrete,overlay .16s allow-discrete}
+:is(.help,.sum):popover-open{opacity:1;scale:1}
+@starting-style{:is(.help,.sum):popover-open{opacity:0;scale:.92}}
+[data-solid] :is(.help,.sum){background:var(--opaque);backdrop-filter:none}
+[data-motion="less"] :is(.help,.sum){scale:none}
+.help{width:460px;max-width:calc(100vw - 32px);padding:18px 22px;color:var(--text2);font-size:var(--body-sm);line-height:21px;transform-origin:calc(100% - 20px) 0}
+.help p{margin:0;text-wrap:pretty}
+.help p+p{margin-top:9px}
 .help b{color:var(--text1);font-weight:600}
-/* «Кто это?» */
+.sum{width:340px;padding:22px 24px 18px;overflow:visible;transform-origin:78% 100%}
+.big{font-size:var(--display);line-height:50px;font-weight:var(--thin);letter-spacing:-.045em;white-space:nowrap}
+.big small{margin:0 9px 0 4px;font-size:18px;letter-spacing:0;color:var(--text2)}
+.say2{margin-top:2px;color:var(--text2);font-size:var(--body-sm);line-height:20px}
+/* дни звуковой волной: листок – день, высота – сколько распознано */
+.tide{display:flex;align-items:center;height:92px;margin:14px 0 6px;border-radius:8px;outline-offset:6px;cursor:crosshair}
+.tide i{flex:1;display:grid;place-items:center;height:100%}
+.tide i::before{content:"";width:5px;height:max(4px,var(--h));border-radius:50%;background:linear-gradient(#ff6a55,#f0567c 45%,#b0569f);transition:opacity .12s}
+.tide.hot i::before{opacity:.35}
+.tide.hot i.hot::before{opacity:1}
+
+/* ---------- небольшие окна: имя, «Кто это?», «Применить правки?» */
+.hello .s-input{height:48px;margin-top:20px;font-size:16px}
+.hello #helloErr{min-height:18px;margin-top:6px;padding-left:16px}
+.hello footer{margin-top:16px}
 .same{display:flex;flex-direction:column;gap:12px;margin-top:12px}
 .same p{margin:0}
-.same-ask .err{min-height:16px;margin-top:12px}   /* строка под ошибку – заранее: «Готово» не уезжает из-под мыши */
-.same .s-seg{align-self:flex-start}
-.same .s-input[hidden]{display:none}
-@media (max-width:1180px){.turns .s-turn{grid-template-columns:48px 112px minmax(0,1fr) auto;gap:8px}.find{right:300px}}
-/* ---------- порядок записей: ручка слева, строка едет за мышью, остальные расступаются */
-#queue{position:relative}
-.grip{display:grid;place-items:center;width:20px;height:28px;margin:0 -2px;padding:0;border:0;border-radius:var(--radius-item);background:none;color:var(--text4);cursor:grab;touch-action:none;transition:color var(--t-fast)}
-.grip:hover,.s-row.lift .grip{color:var(--text1)}
-.s-row.lift{position:relative;z-index:3;background:var(--popover);box-shadow:var(--shadow3);border-radius:var(--radius-component);border-bottom-color:transparent}
-/* число участников: такая же плашка, но нажимается */
-.about .num{color:var(--text2)}
-.about .num .s-ic{flex:none;width:12px;height:12px}
-button.num{cursor:pointer;font-family:inherit}
-button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:var(--text1)}
-.about button.num,.about .s-person button{width:auto;margin:0;border:1px solid var(--border);border-radius:var(--radius-pill)}
-
-/* ---------- сколько распознано за всё время: рядом с «Настройками», видно на всех экранах */
-.side-foot{gap:4px}
-.side-foot #openSet{flex:1;width:auto;min-width:0}
-.side-foot .total{flex:none;width:auto;gap:8px;font-size:var(--body-sm);font-weight:500;font-variant-numeric:tabular-nums}
-#totalNow:empty::before{content:"0 ч 00 мин";visibility:hidden}   /* место под число, пока Python его не прислал */
-.total .s-ic{color:var(--text3);transition:color var(--t-move)}
-.total.busy .s-ic{color:var(--accent)}
-.total.beat .i-audio-lines path{animation:s-lines .7s ease-in-out}
-[data-motion="less"] .total.beat .i-audio-lines path{animation:none}
-.sum{width:320px;margin:0;padding:20px;border:1px solid var(--border);border-radius:var(--radius-container);background:var(--popover);color:var(--text1);box-shadow:var(--shadow3);inset:auto;overflow:visible;opacity:0;transform:translateY(8px) scale(.92);transform-origin:calc(100% - 64px) 100%;transition:opacity var(--t-fast) var(--ease-out),transform var(--t-pop) var(--spring-pop),display var(--t-fast) allow-discrete,overlay var(--t-fast) allow-discrete}
-.sum:popover-open{opacity:1;transform:none}
-@starting-style{.sum:popover-open{opacity:0;transform:translateY(8px) scale(.92)}}
-.sum .s-clock{display:flex;align-items:baseline;height:48px}
-.sum .s-clock .u{color:var(--text2);font-size:var(--heading);line-height:1.2;letter-spacing:0} /* «ч» и «мин» мельче цифр */
-.sum .say2{height:20px;color:var(--text3);font-size:var(--body-sm);line-height:20px}
-/* дни звуковой волной: столбик – день, высота – сколько распознано */
-.tide{display:flex;align-items:center;height:88px;margin:16px -2px 0;border-radius:var(--radius-element);outline-offset:4px;cursor:crosshair}
-.tide i{flex:1;display:grid;place-items:center;height:100%}
-.tide i::before{content:"";width:3px;height:max(3px,var(--h));border-radius:2px;background:var(--text4);transition:background-color var(--t-fast),height var(--t-move) var(--spring)}
-.tide i:last-child::before{background:var(--accent)}
-.tide.hot i::before{opacity:.45}
-.tide.hot i.hot::before{background:var(--accent);opacity:1}
-.ends{display:flex;justify-content:space-between;margin-top:4px;color:var(--text3);font-size:var(--caption);line-height:16px}
-/* чего не хватает: строка под своим полем. Отступ сверху – внутри строки, поэтому она раскрывается без скачка */
-.under{display:flex;flex-direction:column;min-width:0}
-.opt .under{grid-column:1/-1}
-.need{padding-top:8px}
-.need .s-btn[data-get]{width:100%}
-.need .mb{font-weight:400;color:var(--text3);font-variant-numeric:tabular-nums}
-.need .load,.need .s-state{height:var(--control-sm)}
-.need .load .s-btn{margin-right:-6px}
-.load.wait{color:var(--text3);font-weight:400}
-.load.wait>span{flex:1}
-/* имя при первом запуске */
-.hello .s-input{margin-top:16px}
-.hello #helloErr{height:16px;margin-top:6px}
-.hello footer{margin-top:12px}
-.foot[hidden]{display:none}
-.load{display:flex;align-items:center;gap:8px;font-size:var(--body-sm);font-weight:500;color:var(--accent)}
-.load .s-bar{flex:1}
-.load .s-roll{width:40px;justify-content:flex-end}
-
-
-.s-select[data-single]>.s-ic{display:none}
-.holding,.holding *{cursor:grabbing!important;user-select:none!important}
+.same-ask .err{min-height:18px;margin-top:12px}   /* строка под ошибку – заранее: «Готово» не уезжает из-под мыши */
+.same-ask footer{margin-top:12px}
+.same .s-seg{align-self:stretch}
+.same .s-seg button{flex:1}
 .three{flex-wrap:wrap}
-.s-dialog:has(>.three){width:440px}
-/* под строкой: ошибка распознавания, имя, которое поменяется позже. Видно всегда, не раскрывается */
-.say-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;padding:0 16px 10px 84px;font-size:var(--body-sm);line-height:18px;color:var(--text2)}
-.say-row span{min-width:0;overflow-wrap:anywhere}
-.say-row.err span{color:var(--error)}
-.say-row .s-btn{height:24px}
-.about .s-person button{width:16px;height:16px;margin-right:-5px;border:0;border-radius:50%}
-.about .s-person button .s-ic{width:12px;height:12px}
-.player.loading .mid input{opacity:.4}
-.side-note{color:var(--warning)}
-.side-note:empty{display:none}
-/* ---------- окно настроек: устройство по шаблону Astryx settings-dialog (Meta, MIT), вид sayso-ui */
-dialog.set{width:min(1040px,100vw - 64px);max-width:none;height:min(720px,100vh - 48px);max-height:none;padding:0;overflow:hidden;transform:scale(.8);grid-template-columns:240px minmax(0,1fr)}   /* колонки – и пока окно гаснет: иначе содержимое прыгает под разделы */
-dialog.set[open]{display:grid;transform:none;transition-duration:var(--t-fast),var(--t-move),var(--t-fast);transition-timing-function:var(--ease-out),var(--spring),var(--ease-out)}
-@starting-style{dialog.set[open]{transform:scale(.8)}}
-.nav{display:flex;flex-direction:column;min-height:0;padding:16px 12px;border-right:1px solid var(--border)}
-.nav h1{margin:0 8px 12px;font-size:var(--subheading);line-height:24px;font-weight:600}
+
+/* ---------- настройки */
+dialog.set{width:min(980px,100vw - 64px);max-width:none;height:min(680px,100vh - 80px);max-height:none;padding:0;border-radius:var(--radius-dialog);overflow:hidden;backdrop-filter:blur(44px) saturate(1.6);grid-template-columns:244px minmax(0,1fr)}   /* колонки – и пока окно гаснет: иначе содержимое прыгает под разделы */
+dialog.set[open]{display:grid}
+.nav{display:flex;flex-direction:column;min-height:0;padding:28px 14px 14px;border-right:1px solid var(--border)}
+.nav h1{margin:0;padding:0 14px 18px;font-size:var(--heading);line-height:34px;font-weight:var(--thin);letter-spacing:var(--track)}
 .nav-in{position:relative;flex:1;min-height:0;overflow:auto}
-.nav-lab{margin:16px 8px 4px;font-size:var(--caption);line-height:16px;font-weight:500;color:var(--text3)}
-.nav-lab:first-of-type{margin-top:0}
-.nav button{position:relative;z-index:1;display:flex;align-items:center;gap:8px;width:100%;min-height:var(--control);padding:0 8px;border:0;border-radius:var(--radius-element);background:none;color:var(--text2);font-weight:500;text-align:left;cursor:pointer;transition:color var(--t-fast)}
-.nav button:hover,.nav button[aria-selected="true"]{color:var(--text1)}
+.nav-lab{padding:14px 14px 6px;font-size:var(--caption);line-height:18px;color:var(--text3)}
+.nav .s-mark{top:0;width:100%;height:42px;border-radius:16px}
+.nav .s-mark+.nav-lab{padding-top:0}
+.nav button{position:relative;z-index:1;display:flex;align-items:center;gap:11px;width:100%;height:42px;padding:0 14px;border:0;border-radius:16px;background:none;color:var(--text2);font-weight:500;text-align:left;cursor:pointer;transition:color var(--t-fast)}
+.nav button:hover{color:var(--text1)}
+.nav button[aria-selected="true"]{color:var(--accent-ink)}
 .nav button:focus-visible{outline-offset:-2px}
-.nav-mark{position:absolute;left:0;right:0;top:0;height:var(--control);border-radius:var(--radius-element);background:var(--surface2);transition:transform var(--t-mark) var(--spring)}
-[data-theme="dark"] .nav-mark{background:var(--surface3)}
 .sheet{position:relative;min-width:0;min-height:0}
-.sheet>.s-btn{position:absolute;z-index:2;top:16px;right:16px}
+.sheet>.s-btn{position:absolute;z-index:2;top:20px;right:18px}
 .part{display:flex;flex-direction:column;height:100%;min-height:0}
-.part>header{flex:none;padding:20px 64px 16px 24px;border-bottom:1px solid transparent;transition:border-color var(--t-fast)}
+.part>header{flex:none;padding:28px 72px 14px 32px;border-bottom:1px solid transparent;transition:border-color var(--t-fast)}
 .part.rolled>header{border-color:var(--border)}
-.part h2{margin:0;font-size:var(--heading);line-height:26px;font-weight:600}
-.part header p{margin:2px 0 0;color:var(--text3);font-size:var(--body-sm);line-height:18px}
-.part-in{flex:1;min-height:0;display:flex;flex-direction:column;gap:24px;padding:4px 24px 24px;overflow:auto;scrollbar-gutter:stable}
-.card>h3{margin:0 0 8px;font-size:var(--body-sm);line-height:16px;font-weight:600;color:var(--text2)}
-.card>h3 span{margin-left:8px;font-weight:400;color:var(--text3)}
-.card>ul{margin:0;padding:0;border:1px solid var(--border);border-radius:var(--radius-component);background:var(--surface1);list-style:none}
-.card li{padding:12px 16px}
-.card li+li{border-top:1px solid var(--border)}
-.card li:first-child{border-radius:9px 9px 0 0}.card li:last-child{border-radius:0 0 9px 9px}.card li:only-child{border-radius:9px}
-.it{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;gap:0 12px;min-height:36px}
-.it.bare{grid-template-columns:minmax(0,1fr) auto}
-.it.solo{min-height:20px}.it.solo>.s-ic{align-self:center;margin:0} /* одно название без подписи */
-.it>.s-ic{align-self:start;margin-top:2px;color:var(--text3)}
+.part h2{margin:0;font-size:var(--heading);line-height:34px;font-weight:var(--thin);letter-spacing:var(--track)}
+.part header p{margin:0;color:var(--text2)}
+.part-in{flex:1;min-height:0;padding:0 32px 28px;overflow:auto;scrollbar-gutter:stable}
+.card>h3{display:flex;align-items:baseline;gap:10px;margin:22px 0 4px;font-size:15px;line-height:22px;font-weight:500}
+.part-in>.card:first-child>h3{margin-top:4px}
+.card>h3 span{font-size:var(--body-sm);font-weight:400;color:var(--text2)}
+.card>ul{margin:0;padding:0;list-style:none}
+.card li{padding:10px 0;border-bottom:1px solid var(--border)}
+.part-in>.card:last-child li:last-child{border-bottom:0}
+.it{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px 18px;min-height:42px}
+.it.solo{min-height:22px}
 .it b{display:block;font-weight:500}
-.it .s-help{max-width:440px;font-size:var(--body-sm);line-height:18px;text-wrap:pretty}
+.it .s-help{max-width:460px;text-wrap:pretty}
 .it .path{max-width:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ctl{display:flex;align-items:center;justify-content:flex-end;gap:8px}
-.ctl>.s-select{width:208px}
-.ctl>.s-range{width:152px}
-.ctl output{width:48px;text-align:right;font-weight:500;font-variant-numeric:tabular-nums}
+.ctl>.s-select{width:240px}
+.ctl>#threads,.ctl>[data-single]{width:160px}
+.ctl>.s-range{width:180px}
+.ctl output{width:34px;text-align:right}
 /* темы картинками */
-.looks{display:grid;grid-template-columns:repeat(3,minmax(0,152px));gap:8px;margin:12px 0 4px 28px;padding:0;border:0}
-.look{position:relative;display:flex;flex-direction:column;gap:6px;padding:6px 6px 8px;border:1px solid var(--border-visible);border-radius:var(--radius-control);background:var(--background);cursor:pointer;transition:border-color var(--t-fast),box-shadow var(--t-fast),transform var(--t-pop) var(--spring-pop)}
-.look:hover{border-color:var(--text4)}
-.look:active{transform:scale(.97);transition-duration:var(--t-fast),var(--t-fast),var(--t-press)}
-.look:has(:checked){border-color:var(--accent);box-shadow:0 0 0 1px var(--accent)}
-.look:has(:focus-visible){outline:2px solid var(--accent);outline-offset:3px}
+.looks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:8px 0;padding:0;border:0}
+.look{display:grid;justify-items:center;gap:9px;font-size:var(--body-sm);font-weight:500;color:var(--text2);cursor:pointer}
+.look:has(:checked){color:var(--text1)}
 .look input{position:absolute;opacity:0;pointer-events:none}
-.look>span:last-child{display:flex;align-items:center;justify-content:center;gap:6px;font-size:var(--body-sm);line-height:18px;font-weight:500}
-.look>span:last-child .s-ic{color:var(--text3)}
-.mini{display:flex;height:80px;border-radius:var(--radius-mark);overflow:hidden}
-.mini>i{flex:1;display:grid;grid-template:12px 1fr/1fr 30%;min-width:0;background:var(--background);box-shadow:inset 0 0 0 1px var(--border)}
-.mini u{display:block;text-decoration:none}
-.mini .a{grid-column:1/-1;border-bottom:1px solid var(--border)}
-.mini .b{display:flex;flex-direction:column;gap:4px;padding:8px}
-.mini .b u{height:4px;border-radius:2px;background:var(--surface3)}
-.mini .b u:first-child{width:70%}.mini .b u:nth-child(2){width:90%}
-.mini .b u:last-child{width:40%;background:var(--accent)}
-.mini .c{background:var(--surface1);border-left:1px solid var(--border)}
+.mini{display:flex;width:100%;height:104px;border-radius:18px;overflow:hidden;box-shadow:inset 0 0 0 1px var(--border);transition:box-shadow var(--t-fast)}
+.look:has(:checked) .mini{box-shadow:0 0 0 2px var(--accent)}
+.look:has(:focus-visible) .mini{outline:2px solid var(--text1);outline-offset:4px}
+.mini i{flex:1;display:grid;grid-template-columns:1fr 26%;gap:7px;padding:12px}
+.mini .dk{background:radial-gradient(circle at 95% 70%,#7da6e0,#17346c 45%,#060b18 90%)}
+.mini .lt{background:radial-gradient(circle at 95% 70%,#5f8bc8,#b5cbec 45%,#eef4fd 90%)}
+.mini u{border-radius:8px}
+.mini .dk u{background:rgb(190 214 255/.16)}
+.mini .lt u{background:rgb(255 255 255/.7)}
+.mini u:first-child{background-image:repeating-linear-gradient(90deg,#f0567c 0 2px,transparent 2px 5px);background-size:62% 16px;background-position:9px 50%;background-repeat:no-repeat}
 /* модели */
-.mod{display:grid;grid-template-columns:minmax(0,1fr) 148px 96px 104px;align-items:center;gap:0 12px;min-height:36px}
+#modList{display:contents}
+.mod{display:grid;grid-template-columns:minmax(0,1fr) 168px 92px 124px;align-items:center;gap:4px 18px;min-height:42px}
 .mod b{font-weight:500}
-.mod .s-help{font-size:var(--body-sm);line-height:18px}
 .mod [data-st]{display:flex;align-items:center;gap:4px}
 .mod .load{flex:1}
-.mod .size{text-align:right;color:var(--text3);font-size:var(--body-sm);font-variant-numeric:tabular-nums;white-space:nowrap}
-.mod .act .s-btn{width:100%}
-.load{display:flex;align-items:center;gap:8px;font-size:var(--body-sm);font-weight:500;color:var(--accent)}
-.load .s-bar{flex:1}
-.load .s-roll{width:40px;justify-content:flex-end}
+.mod .size{text-align:right;color:var(--text2);font-size:var(--body-sm);white-space:nowrap}
+.mod .act{display:flex;justify-content:flex-end}
 /* люди */
-.man{display:grid;grid-template-columns:8px minmax(0,1fr) 140px auto;align-items:center;gap:12px;min-height:32px}
-.man>i{width:8px;height:8px;border-radius:50%;background:var(--v)}
+.man{display:grid;grid-template-columns:14px minmax(0,1fr) auto auto;align-items:center;gap:18px;min-height:42px}
+.man>i{width:10px;height:10px;margin-left:4px;border-radius:50%;background:var(--v)}
+.man .who{display:flex;align-items:center;gap:8px;min-width:0;height:34px;font-weight:500}
 .man .who>span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .man .who .s-tag{flex:none}
-.man .who{display:flex;align-items:center;gap:8px;min-width:0;height:32px;font-weight:500}
-.man .who .s-input{width:280px;max-width:100%;font-weight:400}
-#voices .err{padding-left:20px}
+.man .who .s-input{width:280px;max-width:100%;height:34px;border-radius:14px;font-weight:400}
+#voices .err{padding-left:32px}
 #voices .err:not(:empty){margin-top:4px}
-#modList{display:contents}
 #set .s-help.warn{color:var(--warning)}
 #set .s-help.warn:empty{display:none}
+
+/* сообщения – по середине списка, а не всего окна */
+body>.s-toasts{left:calc(50% - 146px)}
+
+/* ---------- окно поменьше */
+@media (max-width:1180px){
+  .add span{display:none}.top .add{width:44px;padding:0}
+  .foot{gap:0;padding:0 6px}.foot .s-btn{padding:0 12px}.foot .s-meta{padding:0 10px 0 6px}
+  .main .s-row-main{grid-template-columns:40px minmax(0,1fr) 118px 164px;gap:12px}
+  .vers li{grid-template-columns:minmax(0,1fr) 118px 164px;gap:12px}
+  .now .s-name{font-size:28px}.pct,.deck .s-clock{font-size:68px;line-height:62px}
+  .srcs{width:200px}.deck-top{gap:18px}
+  .player :is(.vol,.skip){display:none}
+  .turns .s-turn{grid-template-columns:50px 100px minmax(0,1fr)}
+  .say{grid-template-columns:46px 96px minmax(0,1fr)}
+  .s-tabs [role=tab]{padding:0 14px}.etab{max-width:170px}.etab [role=tab]{padding-right:36px}
+}
+@media (max-height:740px){
+  .tape{height:72px;margin-top:8px}.deck{padding:18px 24px 14px}
+  .deck .s-rec{width:72px;height:72px}.deck .s-rec i{width:48px;height:48px}.deck .s-rec[aria-pressed="true"] i{scale:.54;border-radius:15px}
+  .none canvas{height:96px;margin-bottom:14px}
+  .words{padding:10px 12px}
+}

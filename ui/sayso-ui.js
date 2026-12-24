@@ -24,6 +24,31 @@ const saysoUI = (() => {
     return e.animate(frames, { fill: "backwards", ...o });
   };
 
+  // ---- пружины Motion (ui/motion.js): помнят скорость, поэтому передумать можно на полпути. Нет Motion или «меньше движения» – кривые CSS
+  const springy = () => !!window.Motion && !calm.matches, spring = (d = .34, b = 0) => ({ type: "spring", visualDuration: d, bounce: b });
+  // сдвиг элемента от его места в раскладке, по вертикали
+  const shifts = new WeakMap();
+  function shift(e) { let s = shifts.get(e); if (!s) { s = Motion.motionValue(0); s.on("change", v => { e.style.transform = v ? `translateY(${v}px)` : ""; }); shifts.set(e, s); } return s; }
+  const shiftOf = e => shifts.has(e) ? shifts.get(e).get() : 0;
+  function hold(e, y) { if (window.Motion) { shift(e).stop(); shift(e).jump(y); } e.style.transform = y ? `translateY(${y}px)` : ""; }   // под рукой: ровно за указателем
+  function settle(e, from, v) {   // элемент уже стоит на новом месте, а виден в from от него: доехать; v – скорость, с которой отпустили
+    if (springy()) { const s = shift(e), speed = v ?? s.getVelocity(); s.stop(); s.jump(from); Motion.animate(s, 0, { ...spring(.36, v ? .18 : 0), velocity: speed }); return; }
+    if (shifts.has(e)) shifts.get(e).stop(); e.style.transform = ""; e.getAnimations().filter(a => a.id === "settle").forEach(a => a.cancel());
+    if (from && !calm.matches) move(e, { transform: [`translateY(${from}px)`, "none"] }, { id: "settle", duration: 350, easing: ease("spring") });
+  }
+  // скорость указателя за последние 80 мс, точек в секунду
+  const track = () => { const h = []; return {
+    add(e) { h.push([performance.now(), e.clientX, e.clientY]); while (h.length > 2 && h.at(-1)[0] - h[0][0] > 80) h.shift(); },
+    get() { const a = h[0], b = h.at(-1); if (!a || b[0] - a[0] < 8 || performance.now() - b[0] > 60) return [0, 0]; const k = 1000 / (b[0] - a[0]); return [(b[1] - a[1]) * k, (b[2] - a[2]) * k]; } }; };
+  // плашка в руке: отпустили – летит с той же скоростью в цель и гаснет. at – где она сейчас, to – куда (прямоугольник), hit – попали ли
+  function toss(e, at, to, [vx, vy], hit) {
+    if (!springy()) { e.remove(); return; }
+    const x = Motion.motionValue(at[0]), y = Motion.motionValue(at[1]), k = Motion.motionValue(1), put = () => { e.style.transform = `translate(${x.get()}px,${y.get()}px) scale(${k.get()})`; }, o = spring(hit ? .26 : .34, hit ? 0 : .12);
+    e.style.transformOrigin = "20px 50%"; [x, y, k].forEach(m => m.on("change", put));
+    Motion.animate(x, to.left + to.width / 2 - 20, { ...o, velocity: vx }); Motion.animate(y, to.top + to.height / 2 - 20, { ...o, velocity: vy }); Motion.animate(k, hit ? .35 : .6, o);
+    e.animate({ opacity: [1, 1, 0] }, { duration: 300, fill: "forwards" }).finished.then(() => e.remove());
+  }
+
   // смена темы: новая открывается кругом от места нажатия, с клавиатуры – от середины кнопки
   // прежний круг останавливать до новой волны обязательно: иначе Chromium 158 зависает намертво
   let wave = null;
@@ -95,29 +120,29 @@ const saysoUI = (() => {
     });
   }
 
-  // строка уходит и возвращается на то же место; передумать можно на полпути
-  const now = e => { const h = e.hidden ? 0 : e.offsetHeight, o = e.hidden ? 0 : +getComputedStyle(e).opacity; e.getAnimations().forEach(a => a.cancel()); return [h, o]; };
+  // строка уходит и возвращается на то же место вместе с отступами; передумать можно на полпути
+  const SIZES = ["height", "marginBottom", "paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"], sizes = e => { const c = getComputedStyle(e); return SIZES.map(k => c[k]); };
+  const now = e => { const h = e.hidden ? SIZES.map(() => "0px") : sizes(e), o = e.hidden ? 0 : +getComputedStyle(e).opacity; e.getAnimations().forEach(a => a.cancel()); return [h, o]; };
+  const between = (a, b) => Object.fromEntries(SIZES.map((k, i) => [k, [a[i], b[i]]]));
   function leave(e) {
     const [h, o] = now(e); e.style.overflow = "clip";
-    const a = move(e, { height: [h + "px", "0px"], opacity: [o, 0], transform: ["none", "translateX(-24px)"] }, { duration: 250, easing: ease("ease-out"), fill: "forwards" });
+    const a = move(e, { ...between(h, SIZES.map(() => "0px")), opacity: [o, 0], transform: ["none", "translateX(-24px)"] }, { duration: 250, easing: ease("ease-out"), fill: "forwards" });
     return a.finished.then(() => { e.hidden = true; a.cancel(); e.style.overflow = ""; return true; }, () => false);
   }
   function back(e, i = 0) {
-    const [h, o] = now(e); e.hidden = false; e.style.overflow = "clip"; const full = e.offsetHeight;
-    return move(e, { height: [h + "px", full + "px"], opacity: [o, 1], transform: [h ? "none" : "translateX(-24px)", "none"] }, { duration: 350, delay: i * 40, easing: ease("spring") })
+    const [h, o] = now(e); e.hidden = false; e.style.overflow = "clip";
+    return move(e, { ...between(h, sizes(e)), opacity: [o, 1], transform: [parseFloat(h[0]) ? "none" : "translateX(-24px)", "none"] }, { duration: 350, delay: i * 40, easing: ease("spring") })
       .finished.then(() => { e.style.overflow = ""; }, () => {});
   }
-  // порядок поменялся: каждая строка доезжает до своего места
+  // порядок поменялся: каждая строка доезжает до своего места. Те, что за краем окна, просто встают
   function flip(box, change) {
-    const kids = [...box.children], was = new Map(kids.map(k => [k, k.getBoundingClientRect().top]));
+    const was = new Map([...box.children].map(k => [k, k.getBoundingClientRect().top])), seen = y => y > -200 && y < innerHeight + 100;
     change();
     for (const k of box.children) {
       if (!was.has(k)) continue;
       k.getAnimations().filter(a => a.id === "flip").forEach(a => a.cancel());
-      const d = was.get(k) - k.getBoundingClientRect().top; if (!d) continue;
-      k.classList.add("moving"); k.style.zIndex = d > 0 ? 1 : 0; // кто поднимается, тот сверху
-      move(k, { transform: [`translateY(${d}px)`, "none"] }, { id: "flip", duration: 350, easing: ease("spring") })
-        .finished.then(() => { k.classList.remove("moving"); k.style.zIndex = ""; }, () => {});
+      const y = k.getBoundingClientRect().top, d = was.get(k) - y; if (!d || !seen(y) && !seen(was.get(k))) continue;
+      move(k, { transform: [`translateY(${d}px)`, "none"] }, { id: "flip", duration: 350, easing: ease("spring") });   // не settle: у сообщений свой переход на transform, он сглаживал бы каждый кадр
     }
   }
 
@@ -146,7 +171,7 @@ const saysoUI = (() => {
     const h = box.offsetHeight; box.getAnimations({ subtree: true }).forEach(a => a.cancel());
     all.forEach(p => p.hidden = p !== next);
     if (h !== box.offsetHeight) move(box, { height: [h + "px", box.offsetHeight + "px"] }, { duration: 350, easing: ease("spring") });
-    move(next, { opacity: [0, 1], transform: [`translateX(${to > cur ? 32 : -32}px)`, "none"], filter: ["blur(4px)", "blur(0)"] }, { duration: 300, easing: ease("ease-out") });
+    move(next, { opacity: [0, 1], transform: [`translateX(${to > cur ? 24 : -24}px)`, "none"] }, { duration: 280, easing: ease("ease-out") });
   }
 
   // «готово»: галочка рисуется, вокруг разлетаются точки. Один раз на запись
@@ -172,7 +197,7 @@ const saysoUI = (() => {
     for (const [box, s] of levels) {
       if (!box.isConnected) { levels.delete(box); continue; }
       s.v += (s.to - s.v) * (1 - Math.exp(-dt / (s.to > s.v ? 90 : 280))); if (Math.abs(s.to - s.v) < .002) s.v = s.to; else busy = true;
-      box.firstElementChild.style.clipPath = `inset(0 ${(100 - s.v * 100).toFixed(2)}% 0 0)`;
+      box.firstElementChild.style.transform = `scaleX(${s.v.toFixed(3)})`;
     }
     levT = busy ? requestAnimationFrame(levTick) : 0;
   }
@@ -183,13 +208,10 @@ const saysoUI = (() => {
     if (!on) { g.style.opacity = 0; return; }
     if (g.style.opacity !== "1") still = true;
     if (still) g.style.transition = "none";
-    if (box.classList.contains("s-tabs")) { g.style.width = on.offsetWidth + "px"; g.style.transform = `translateX(${leftIn(box, on)}px)`; }
-    else { g.style.height = on.offsetHeight + "px"; g.style.transform = `translateY(${on.offsetTop}px)`; g.classList.toggle("danger", on.classList.contains("danger")); }
+    g.style.height = on.offsetHeight + "px"; g.style.transform = `translateY(${on.offsetTop}px)`; g.classList.toggle("danger", on.classList.contains("danger"));
     if (still) { g.offsetWidth; g.style.transition = ""; }
     g.style.opacity = 1;
   }
-  document.addEventListener("mouseover", e => { const b = e.target.closest(".s-tabs [role=tab]"); if (b) glide(b.closest(".s-tabs"), b); });
-  document.addEventListener("mouseout", e => { const t = e.target.closest(".s-tabs"); if (t && !t.contains(e.relatedTarget)) glide(t, null); });
 
   // ---- список и меню: стрелки, Home/End, первая буква, Enter, Esc; у нижнего края открывается вверх
   let open = null;
@@ -235,13 +257,24 @@ const saysoUI = (() => {
 
   // ---- вкладки и сегменты: метка едет к выбранному
   const leftIn = (g, e) => { let x = 0; for (; e && e !== g; e = e.offsetParent) x += e.offsetLeft; return x; };   // вкладка с крестиком лежит в обёртке
+  const marks = new WeakMap();
+  function mark(m, x, y, w, still) {   // плашка выбранного: x, y – куда, w – ширина (0 – не трогать)
+    const to = { x, y, w }; let s = marks.get(m);
+    if (springy()) {
+      const put = () => { m.style.translate = `${s.x.get()}px ${s.y.get()}px`; if (s.w.get()) m.style.width = s.w.get() + "px"; };
+      if (!s) { s = { x: Motion.motionValue(x), y: Motion.motionValue(y), w: Motion.motionValue(w) }; marks.set(m, s); for (const k of "xyw") s[k].on("change", put); still = true; }
+      m.style.transition = "none";
+      if (still) { for (const k of "xyw") { s[k].stop(); s[k].jump(to[k]); } put(); } else for (const k of "xyw") Motion.animate(s[k], to[k], spring(.32, .12));
+      return;
+    }
+    if (s) { for (const k of "xyw") s[k].stop(); marks.delete(m); }
+    m.style.transition = still || !m.style.translate ? "none" : "translate var(--t-mark) var(--spring),width var(--t-mark) var(--spring)";
+    m.style.translate = `${x}px ${y}px`; if (w) m.style.width = w + "px";
+  }
   function place(group, still) {
     const on = group.querySelector('[aria-selected="true"],[aria-pressed="true"]'), m = group.querySelector(".s-mark");
     if (!on || !m || !on.offsetWidth) return;
-    if (still) m.style.transition = "none";
-    if (group.classList.contains("s-tabs")) m.style.transform = `translateX(${leftIn(group, on) + 10}px) scaleX(${(on.offsetWidth - 20) / 100})`;
-    else { m.style.width = on.offsetWidth + "px"; m.style.transform = `translateX(${on.offsetLeft}px)`; }
-    if (still) { m.offsetWidth; m.style.transition = ""; }
+    const cell = on.closest(".s-cell") || on; mark(m, leftIn(group, cell), 0, cell.offsetWidth, still);
   }
   function choose(btn) {
     const g = btn.closest(".s-tabs,.s-seg"), a = g.classList.contains("s-tabs") ? "aria-selected" : "aria-pressed";
@@ -276,7 +309,7 @@ const saysoUI = (() => {
   // место над нижними полосами окна (data-dock), чтобы не закрывать их кнопки; в окне-вопросе – у его края
   function sit() {
     if (!stack) return; let top = innerHeight - 12;
-    if (!stack.closest("dialog")) document.querySelectorAll("[data-dock]").forEach(e => { if (!e.offsetHeight) return; let y = 0; for (let n = e; n; n = n.offsetParent) y += n.offsetTop; top = Math.min(top, y); });
+    if (!stack.closest("dialog")) document.querySelectorAll("[data-dock]").forEach(e => { if (!e.offsetHeight || !e.checkVisibility({ visibilityProperty: true })) return; let y = 0; for (let n = e; n; n = n.offsetParent) y += n.offsetTop; top = Math.min(top, y); });
     const still = !stack.children.length; if (still) stack.style.transition = "none";
     stack.style.bottom = innerHeight - top + 12 + "px"; if (still) { stack.offsetWidth; stack.style.transition = ""; }
   }
@@ -308,5 +341,5 @@ const saysoUI = (() => {
       d.showModal();
     });
   }
-  return { icon, move, ease, less, level, pop, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
+  return { icon, move, ease, less, springy, spring, shiftOf, hold, settle, track, toss, mark, level, pop, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
 })();

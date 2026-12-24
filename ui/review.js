@@ -13,6 +13,7 @@
 // Каждое действие – шаг отмены (Ctrl+Z / Ctrl+Y). Реплики не меняются на месте, а заменяются новыми
 // (у новой тот же id, если это та же реплика): шаг отмены – копия списка реплик (ссылки) и говорящих.
 // Строка на экране живёт, пока жива реплика с её id: меняются только её части, ушедшие уезжают, новые выезжают.
+// Строки лежат пачками по 10 (.bunch): за краем окна браузер не рисует пачку целиком – так быстрее, чем следить за каждой.
 window.SaysoReview = (() => {
   const UNDO = 200;   // шагов отмены
   const I = (...a) => saysoUI.icon(...a);
@@ -87,9 +88,11 @@ window.SaysoReview = (() => {
     let picked = new Set(), anchor = 0, heardId = 0, lastFlag = 0, nameEdit = -1, hold = null, quiet = false, saw = 0, spotAt = 0, alive = true;
     const rows = new Map(), cards = [];
     root.classList.add("rv-ed");
+    const onScreen = () => !root.hidden && !root.closest(".pane[hidden]");
     root.innerHTML = `<div class="s-note rv-note" hidden>${I("info")}<p></p><button class="s-btn ghost icon sm" data-tip="Закрыть" aria-label="Закрыть">${I("x")}</button></div>`
-      + `<div class="turns s-scroll"></div><div class="bulk" hidden></div>`;
+      + `<div class="turns s-scroll"></div><div class="bulk lens" data-lens="7 90 24" hidden></div>`;
     const note = root.querySelector(".rv-note"), box = root.querySelector(".turns"), bulk = root.querySelector(".bulk");
+    glass.watch(bulk);
     side.classList.add("voices");
     note.querySelector("button").onclick = () => { note.hidden = true; };
 
@@ -196,17 +199,25 @@ window.SaysoReview = (() => {
     const op = (k, icon, tip, name) => `<button class="s-btn ghost icon sm" data-op="${k}" data-tip="${tip}" aria-label="${name}">${I(icon)}</button>`;
     const OPS = `<div class="s-ops">${op("up", "arrow-up-to-line", "Слить с предыдущей репликой (говорящий остаётся от предыдущей)", "Слить с предыдущей")}`
       + `${op("flag", "flag", "Пометить: нужно проверить", "Пометить")}${op("cut", "trash-2", "Удалить реплику (шум, не речь)", "Удалить реплику")}</div>`;
-    function rowOf(t) {
-      const e = document.createElement("div");
-      e.className = "s-turn"; e.dataset.id = t.id;
-      e.innerHTML = `<button class="s-time" aria-label="Слушать реплику"></button><button class="s-who" aria-haspopup="listbox"><i></i><span data-full></span></button>`
-        + `<p class="s-say" spellcheck="false" role="textbox" aria-label="Текст реплики"></p>${OPS}`;
-      const p = e.querySelector(".s-say");
-      try { p.contentEditable = "plaintext-only"; } catch (x) { p.contentEditable = "true"; }
-      return e;
+    const model = document.createElement("div");   // образец строки: копировать его быстрее, чем каждый раз разбирать разметку
+    model.className = "s-turn";
+    model.innerHTML = `<button class="s-time" aria-label="Слушать реплику"></button><button class="s-who" aria-haspopup="listbox"><i></i><span data-full></span></button>`
+      + `<p class="s-say" spellcheck="false" role="textbox" aria-label="Текст реплики"></p>${OPS}`;
+    try { model.children[2].contentEditable = "plaintext-only"; } catch (x) { model.children[2].contentEditable = "true"; }
+    function rowOf(t) { const e = model.cloneNode(true); e.dataset.id = t.id; return e; }
+    const PACK = 10;
+    function putRow(e, prev) {   // новая строка – после prev (или первой); пачка полна и строка последняя в ней – новая пачка
+      let b = prev ? prev.parentNode : box.firstElementChild;
+      if (!b || prev && !prev.nextElementSibling && b.children.length >= PACK) { const n = document.createElement("div"); n.className = "bunch"; b ? b.after(n) : box.append(n); n.append(e); }
+      else prev ? prev.after(e) : b.prepend(e);
     }
+    function dropRow(e) { const b = e.parentNode; e.remove(); if (b && !b.children.length) b.remove(); }
+    // слова – отдельными <span> только у звучащей реплики (её подсвечивают по словам) и у неуверенных
+    const sayHtml = (t, full) => t.words.map(x => { const w = h(x.w.trim()); return x.sure === false ? `<span class="unsure">${w}</span>` : full ? `<span>${w}</span>` : w; }).join(" ");
     function fillRow(e, t, first) {
       const k = t.spk, s = data.speakers[k] || {name: "?"};
+      if (e._t === t && e._name === s.name && e._first === first) return;
+      e._name = s.name; e._first = first;
       e.classList.toggle("flag", !!t.note); e.classList.toggle("first", first);
       e.querySelector("[data-op=flag]").setAttribute("aria-pressed", String(!!t.note));
       const w = e.querySelector(".s-who");
@@ -217,20 +228,20 @@ window.SaysoReview = (() => {
       }
       if (e._t === t) return;
       e._t = t; e.querySelector(".s-time").textContent = clockOf(t.start);
-      const p = e.querySelector(".s-say"), html = t.words.map(x => `<span${x.sure === false ? ' class="unsure"' : ""}>${h(x.w.trim())}</span>`).join(" ");
-      if (p._html !== html || norm(p.textContent) !== shown(t)) { p.innerHTML = html; p._html = html; }
+      const p = e.querySelector(".s-say"), html = sayHtml(t);
+      if (p._html !== html || norm(p.textContent) !== shown(t)) { p.innerHTML = html; p._html = html; p._full = false; }
     }
     function sync(still) {
       const live = new Set(data.turns.map(t => t.id)); let prev = null;
       for (const [id, e] of rows) if (!live.has(id)) {
         rows.delete(id); picked.delete(id); e.inert = true; delete e.dataset.id;
-        still || calm() ? e.remove() : saysoUI.leave(e).then(() => e.remove());
+        still || calm() ? dropRow(e) : saysoUI.leave(e).then(() => dropRow(e));
       }
       data.turns.forEach((t, i) => {
         let e = rows.get(t.id); const fresh = !e;
         if (fresh) rows.set(t.id, e = rowOf(t));
         fillRow(e, t, !i);
-        if (fresh) { prev ? prev.after(e) : box.prepend(e); if (!still) { e.hidden = true; saysoUI.back(e); } }
+        if (fresh) { putRow(e, prev); if (!still) { e.hidden = true; saysoUI.back(e); } }
         prev = e;
       });
       drawVoices(still); marks(); findSoon(); host.changed();
@@ -243,9 +254,9 @@ window.SaysoReview = (() => {
       if (!n) { bulk.hidden = true; bulk._key = ""; return; }
       if (bulk._key !== key) {
         bulk._key = key;
-        bulk.innerHTML = `<div><b>Выделено: <span></span></b>${data.speakers.slice(0, 9).map((s, k) => `<button class="s-btn sm" data-to="${k}" style="--v:var(--v${k % 8})"><i class="dot"></i><span>${h(s.name)}</span><kbd class="s-kbd">${k + 1}</kbd></button>`).join("")}`
-          + `<button class="s-btn icon sm" data-to="more" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">Снять</button></div>`;
-        const bar = bulk.firstElementChild, more = bar.querySelector("[data-to=more]"), l = [...bar.querySelectorAll("[style]")], over = () => bar.scrollWidth > bar.clientWidth;
+        bulk.innerHTML = `<b>Выделено: <span></span></b>${data.speakers.slice(0, 9).map((s, k) => `<button class="s-btn ghost sm" data-to="${k}" style="--v:var(--v${k % 8})"><i class="dot"></i><span>${h(s.name)}</span><kbd class="s-kbd">${k + 1}</kbd></button>`).join("")}`
+          + `<button class="s-btn ghost icon sm" data-to="more" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">Снять</button>`;
+        const more = bulk.querySelector("[data-to=more]"), l = [...bulk.querySelectorAll("[style]")], over = () => bulk.scrollWidth > bulk.clientWidth;
         more.style.display = "none";   // кто не поместился – под «…»
         if (data.speakers.length > 9 || over()) { more.style.display = ""; while (l.length && over()) l.pop().remove(); }
       }
@@ -285,7 +296,7 @@ window.SaysoReview = (() => {
     }, true);
     box.addEventListener("pointermove", e => pickMode(e.ctrlKey || e.metaKey || e.shiftKey));
     box.addEventListener("pointerleave", () => pickMode(false));
-    const onKeyMode = e => { if ((e.key === "Control" || e.key === "Shift") && root.offsetParent && !document.activeElement.matches(".s-say,input") && box.matches(":hover")) pickMode(true); };   // при наборе заглавных строки не мигают
+    const onKeyMode = e => { if ((e.key === "Control" || e.key === "Shift") && onScreen() && !document.activeElement.matches(".s-say,input") && box.matches(":hover")) pickMode(true); };   // при наборе заглавных строки не мигают
     const onKeyUp = e => { if (e.key === "Control" || e.key === "Shift") pickMode(e.ctrlKey || e.shiftKey); };
     const onBlur = () => { pickMode(false); holdEnd(true); };
     addEventListener("keydown", onKeyMode); addEventListener("keyup", onKeyUp); addEventListener("blur", onBlur);
@@ -349,7 +360,7 @@ window.SaysoReview = (() => {
       if (!p.matches(".s-say")) return;
       const id = +p.closest(".s-turn").dataset.id, i = at(id), s = getSelection();
       if (i < 0) return;
-      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.innerHTML = p._html; quiet = true; p.blur(); quiet = false; host.changed(); }
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.innerHTML = p._html; p._full = false; quiet = true; p.blur(); quiet = false; host.changed(); }
       else if (e.key === "Enter") {   // разрезать перед словом у курсора (курсор внутри слова – после него)
         e.preventDefault();
         if (e.isComposing) return;
@@ -448,16 +459,17 @@ window.SaysoReview = (() => {
       if (!c || e.button || e.target.closest("button") || c.dataset.k === undefined) return;
       e.preventDefault();
       if (document.activeElement) document.activeElement.blur();   // недописанный текст – сохранить до правки
-      hold = {k: +c.dataset.k, x: e.clientX, y: e.clientY};
+      hold = {k: +c.dataset.k, card: c, x: e.clientX, y: e.clientY, v: saysoUI.track()}; hold.v.add(e);
     }, own);
     const onMove = e => {
       if (!hold) return;
       if (!(e.buttons & 1) || !data.speakers[hold.k]) return holdEnd(true);
+      hold.v.add(e);
       if (!hold.el) {
         if (Math.abs(e.clientX - hold.x) + Math.abs(e.clientY - hold.y) < 5) return;   // ещё щелчок, не перетаскивание
         hold.el = document.createElement("div"); hold.el.className = "s-person held s-app";
         hold.el.style.setProperty("--v", `var(--v${hold.k % 8})`); hold.el.innerHTML = "<i></i><span></span>";
-        document.body.append(hold.el); document.body.classList.add("holding");
+        document.body.append(hold.el); document.body.classList.add("holding"); hold.card.classList.add("from");
       }
       const u = document.elementFromPoint(e.clientX, e.clientY), card = u && u.closest(".voice[data-k]"), row = u && u.closest(".s-turn[data-id]");
       const to = card && side.contains(card) ? (+card.dataset.k === hold.k ? null : card) : row && box.contains(row) ? row : null;
@@ -465,18 +477,20 @@ window.SaysoReview = (() => {
       const name = data.speakers[hold.k].name;
       hold.el.lastChild.textContent = !to ? name : to === card ? `Все реплики «${name}» → «${data.speakers[+to.dataset.k].name}»`
         : picked.has(+to.dataset.id) && picked.size > 1 ? `Выделенные (${picked.size}) → «${name}»` : `Реплика → «${name}»`;
-      hold.el.style.transform = `translate(${Math.min(e.clientX + 14, innerWidth - hold.el.offsetWidth - 8)}px,${e.clientY + 10}px)`;
+      hold.at = [Math.min(e.clientX + 14, innerWidth - hold.el.offsetWidth - 8), e.clientY + 10]; hold.el.style.transform = `translate(${hold.at[0]}px,${hold.at[1]}px)`;
       const r = box.getBoundingClientRect();
-      if (to === row && row) { if (e.clientY < r.top + 40) box.scrollTop -= 12; else if (e.clientY > r.bottom - 40) box.scrollTop += 12; }
+      if (to === row && row) { if (e.clientY < r.top + 40) box.scrollTop -= 12; else if (e.clientY > r.bottom - 110) box.scrollTop += 12; }
     };
     function holdEnd(cancel) {
       const d = hold; hold = null;
       if (!d || !d.el) return;
-      d.el.remove(); document.body.classList.remove("holding");
+      document.body.classList.remove("holding"); d.card.classList.remove("from");
       if (d.to) d.to.classList.remove("aim");
-      if (cancel === true || !d.to || !d.to.isConnected || !data.speakers[d.k]) return;
-      if (d.to.dataset.k !== undefined) mergeTo(d.k, +d.to.dataset.k);
-      else { const id = +d.to.dataset.id; give(picked.has(id) ? [...picked] : [id], d.k); }
+      const to = cancel !== true && d.to && d.to.isConnected && data.speakers[d.k] ? d.to : null, id = to && to.dataset.k === undefined ? +to.dataset.id : 0, dst = to && !id ? +to.dataset.k : -1;
+      // отпустили: плашка летит с той же скоростью в цель, мимо цели – обратно в свою карточку
+      const spot = to ? to.querySelector(id ? ".s-who i" : ".num") : d.card.querySelector(".num"), r = spot && spot.getBoundingClientRect(), fly = saysoUI.springy() && r && r.width;
+      if (fly) saysoUI.toss(d.el, d.at, r, d.v.get(), !!to); else d.el.remove();
+      if (to) id ? give(picked.has(id) ? [...picked] : [id], d.k) : mergeTo(d.k, dst);   // правка – сразу, летит только плашка: Ctrl+S и закрытие окна её уже видят
     }
     const onUp = () => holdEnd(), onCancel = () => holdEnd(true);
     addEventListener("pointermove", onMove); addEventListener("pointerup", onUp); addEventListener("pointercancel", onCancel);
@@ -489,8 +503,9 @@ window.SaysoReview = (() => {
       host.play(Math.max(0, t.start - 0.1), t.end + 0.15);
     }
     ["wheel", "pointerdown"].forEach(n => box.addEventListener(n, () => { saw = performance.now(); }, {passive: true}));
+    let said = null;   // звучащее слово
     host.onTime(t => {
-      if (t == null || !root.offsetParent) return;
+      if (t == null || !onScreen()) return;
       const inside = tr => tr && t >= tr.start && t <= tr.end + 0.3;
       let tr = data.turns[at(heardId)];
       if (!inside(tr)) {   // реплики перекрываются: подсвечена та, что выбрали
@@ -500,8 +515,9 @@ window.SaysoReview = (() => {
       const e = tr && rows.get(tr.id), p = e && e.querySelector(".s-say");
       if (!p || document.activeElement === p || !host.playing()) return;
       let k = tr.words.findIndex(w => t <= w.e); if (k < 0) k = tr.words.length - 1;
+      if (!p._full) { p.innerHTML = sayHtml(tr, true); p._full = true; findSoon(); }
       const w = p.querySelectorAll("span")[k];
-      if (w) saysoUI.hear(w);
+      if (w && (w !== said || !p.querySelector(".s-now"))) saysoUI.hear(said = w);   // место слова меряется, только когда слово сменилось
     });
     function reach(e, block = "center") {   // к реплике: рядом – плавно, далеко – сразу
       if (!e) return;
@@ -512,7 +528,7 @@ window.SaysoReview = (() => {
     function settle(e, put) {
       const mine = saw; let same = 0, n = 0, was = NaN;
       const go = () => {
-        if (!e.isConnected || saw !== mine || !root.offsetParent) return;
+        if (!e.isConnected || saw !== mine || !onScreen()) return;
         put();
         const y = e.getBoundingClientRect().top;
         same = Math.abs(y - was) < 1 ? same + 1 : 0; was = y;
@@ -521,9 +537,13 @@ window.SaysoReview = (() => {
       go();
     }
     // место в тексте: первая видимая строка и её сдвиг – вкладку спрятали и показали, текст там же
-    function spot() { const y = box.getBoundingClientRect().top, t = box.scrollTop && data.turns.find(t => rows.has(t.id) && rows.get(t.id).getBoundingClientRect().bottom > y); return t ? [t.id, rows.get(t.id).getBoundingClientRect().top - y] : 0; }
+    function topRow() {   // сначала пачка, потом строка в ней: 1500 строк подряд не измерять
+      const y = box.getBoundingClientRect().top, first = l => [...l].find(e => e.getBoundingClientRect().bottom > y), b = first(box.children);
+      const e = b && first([...b.children].filter(e => e.dataset.id)); return e ? [+e.dataset.id, e.getBoundingClientRect().top - y] : null;
+    }
+    const spot = () => box.scrollTop ? topRow() || 0 : 0;
     function toSpot(s) { const e = s && rows.get(s[0]); if (e) settle(e, () => { box.scrollTop += e.getBoundingClientRect().top - box.getBoundingClientRect().top - s[1]; }); }
-    const topIndex = () => { const y = box.getBoundingClientRect().top; const i = data.turns.findIndex(t => rows.has(t.id) && rows.get(t.id).getBoundingClientRect().bottom > y); return Math.max(0, i); };
+    const topIndex = () => { const s = topRow(); return s ? Math.max(0, at(s[0])) : 0; };
 
     // ---------- к следующей помеченной реплике: после прошлой помеченной, иначе после выделенной или первой видимой
     function nextFlag() {
@@ -685,7 +705,7 @@ window.SaysoReview = (() => {
 
     // ---------- клавиши: цифра – говорящий у выделенных (или звучащей), Esc – снять выделение, Ctrl+Z/Y, Ctrl+F/H
     function onKey(e) {
-      if (!root.offsetParent || document.querySelector("dialog[open]")) return;   // вкладка не видна или открыт вопрос – не её клавиши
+      if (!onScreen() || document.querySelector("dialog[open]")) return;   // вкладка не видна или открыт вопрос – не её клавиши
       if (hold) { if (e.key === "Escape") { e.preventDefault(); holdEnd(true); } return; }
       if (e.target.closest && e.target.closest(".s-pop")) return;   // в меню свои клавиши
       const t = e.target, typing = t.isContentEditable || t.matches("input:not([type=checkbox]):not([type=range]),textarea,select"), ctrl = e.ctrlKey || e.metaKey;
@@ -736,7 +756,7 @@ window.SaysoReview = (() => {
       },
       applied() { before = applied; applied = sent; dirty = sig() !== applied; host.changed(); },   // применилось то, что отдали
       failed() { applied = before; dirty = sig() !== applied; host.changed(); },                   // не применилось
-      reset() { host.saveDraft(null); host.draft = null; load(); rows.forEach(e => e.remove()); rows.clear(); cards.forEach(e => e.remove()); cards.length = 0; box.scrollTop = 0; sync(true); host.status(""); },
+      reset() { host.saveDraft(null); host.draft = null; load(); box.innerHTML = ""; rows.clear(); cards.forEach(e => e.remove()); cards.length = 0; box.scrollTop = 0; sync(true); host.status(""); },
       keepDraft() { host.saveDraft({...bare(), edits, when: new Date().toLocaleString("ru")}); },   // черновик – как сейчас
       // тёзки: «другой человек» получает новое имя (в файле правок оно уже есть)
       rename(answers) {
@@ -750,10 +770,9 @@ window.SaysoReview = (() => {
       addVoice(name) { name = norm(name); if (name) change(() => { newSpeaker(name); return true; }); },
       find: tab => findOpen(tab),   // "find" | "rep"
       nextFlag,
-      lane(dur) {   // лента в плеере: кто когда говорит; промежуток меньше секунды – без разрыва
-        if (!dur) return "";
-        const T = data.turns;
-        return T.map((t, i) => { const b = T[i + 1] && T[i + 1].start - t.end < 1 ? T[i + 1].start : t.end; return `<i style="left:${t.start / dur * 100}%;width:${Math.max(0, b - t.start) / dur * 100}%;--v:var(--v${t.spk % 8})"></i>`; }).join("");
+      lane() {   // лента в плеере: кто когда говорит, [с, по, номер цвета]; промежуток меньше секунды – без разрыва
+        const T = data.turns, l = T.map((t, i) => [t.start, T[i + 1] && T[i + 1].start - t.end < 1 ? T[i + 1].start : t.end, t.spk % 8]);
+        l.sig = l.map(x => x.join(":")).join(); return l;
       },
       show(on) {   // вкладку показали или спрятали: место в тексте – прежнее, подсветка звучащего слова – своя
         if (!on) { spotAt = spot(); saysoUI.hear(null); findClose(); holdEnd(true); return; }
@@ -764,7 +783,7 @@ window.SaysoReview = (() => {
         if (t) { heardId = t.id; marks(); saw = 0; reach(rows.get(t.id)); }
       },
       destroy() {
-        alive = false; off.abort(); holdEnd(true); findClose(); saysoUI.hear(null);
+        alive = false; off.abort(); glass.drop(bulk); holdEnd(true); findClose(); saysoUI.hear(null);
         document.removeEventListener("keydown", onKey);
         removeEventListener("resize", onResize); removeEventListener("keydown", onKeyMode); removeEventListener("keyup", onKeyUp); removeEventListener("blur", onBlur);
         removeEventListener("pointermove", onMove); removeEventListener("pointerup", onUp); removeEventListener("pointercancel", onCancel);

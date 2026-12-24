@@ -10,7 +10,7 @@
   путь без диска считается от папки данных.
 - Записи диктофона – в «Документы\\Записи sayso», папку тоже можно сменить: {"recordings_dir": ...}.
 - Имя пользователя («Я») – {"me": "Имя"}: им подписывается микрофон; "" – спросили, но пропустил.
-- Вид окна – {"theme": "auto"|"light"|"dark", "font": "inter"|"segoe", "calm": true – меньше движения}.
+- Вид окна – {"theme": "auto"|"light"|"dark", "font": "manrope"|"segoe", "calm": true – меньше движения, "glass": false – без стекла}.
 """
 from __future__ import annotations
 
@@ -88,11 +88,11 @@ def default_model() -> str:
     return settings().get("default_model") or ""
 
 
-LOOK = {"theme": ("auto", "light", "dark"), "font": ("inter", "segoe"), "calm": (False, True)}  # первое – по умолчанию
+LOOK = {"theme": ("auto", "light", "dark"), "font": ("manrope", "segoe"), "calm": (False, True), "glass": (True, False)}  # первое – по умолчанию
 
 
 def look() -> dict:
-    """Вид окна: тема, шрифт, меньше движения. Непонятное значение или испорченный файл – по умолчанию:
+    """Вид окна: тема, шрифт, меньше движения, стекло. Непонятное значение или испорченный файл – по умолчанию:
     из-за вида окно не должно не открыться."""
     try:
         s = settings()

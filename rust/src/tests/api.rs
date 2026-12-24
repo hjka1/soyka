@@ -143,13 +143,13 @@ fn a_chosen_model_drops_the_language_it_does_not_know() {
 fn look_is_saved_and_a_broken_value_falls_back() {
     let w = Window::new("a-look");
     assert_eq!(w.ask("settings", json!([]))["theme"], "auto");
-    let dark = json!({"theme": "dark", "font": "segoe", "calm": true});
+    let dark = json!({"theme": "dark", "font": "segoe", "calm": true, "glass": false});
     assert_eq!(w.ask("set_look", json!([dark])), dark);
-    for bad in [json!({"theme": "pink"}), json!({"calm": 1}), json!({"evil": 1})] {
+    for bad in [json!({"theme": "pink"}), json!({"calm": 1}), json!({"glass": 0}), json!({"evil": 1})] {
         assert!(w.ask("set_look", json!([bad]))["error"].as_str().unwrap().contains("Неизвестная"));
     }
     places::save_settings(json!({"theme": "pink", "calm": "да"})).unwrap(); // руками в settings.json
-    assert_eq!(places::look(), json!({"theme": "auto", "font": "segoe", "calm": false}));
+    assert_eq!(places::look(), json!({"theme": "auto", "font": "segoe", "calm": false, "glass": false}));
 }
 
 #[test]

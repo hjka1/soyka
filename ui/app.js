@@ -89,9 +89,11 @@ async function refresh() {
   if (my < gotSeq) return;
   gotSeq = my; snap = s;
   if (dls === dlSeq) setDownloads(s.downloads);
-  drawQueue(); drawFoot(); drawOptions(); syncPlayer(); renderRecJob();
+  const seen = drawQueue();
+  drawFoot(); drawOptions(); syncPlayer(); renderRecJob();
   drawMore();
   if (s.settings_error && s.settings_error !== shownSettingsError) toast(shownSettingsError = s.settings_error, true);
+  await seen;   // большая карточка могла перелетать: дальше – когда новая уже на экране
 }
 function setStatus(text) { statusText = text; if (snap) drawFootText(); }
 async function loadPeople() { setPeople(await api.people()); }
@@ -102,8 +104,7 @@ let tabNow = "t-queue";
 const PANES = ["t-queue", "t-rec", "t-review"], tabBtn = () => tabNow === "t-review" ? rv && rv.tab.firstChild : document.querySelector(`#tabs [data-tab="${tabNow}"]`);
 function showTab(id) {
   const was = tabNow;
-  tabNow = id;
-  if (tabBtn()) saysoUI.choose(tabBtn());
+  tabNow = id; document.documentElement.dataset.screen = id;
   document.querySelectorAll(".side-in").forEach(s => { const on = s.dataset.for === id; if (on && s.hidden) saysoUI.move(s, {opacity: [0, 1]}, {duration: 200}); s.hidden = !on; });
   if (was === "t-review" && id !== "t-review") leaveReview();
   // плеер один: в правках – под расшифровкой, иначе – под очередью
@@ -111,10 +112,14 @@ function showTab(id) {
   drawLane();
   saysoUI.slide($("main"), PANES.indexOf(id));
   if (id === "t-rec" && api && !rec.recording) loadRec();   // микрофон могли подключить
-  if (id === "t-queue") fitRows();
+  tight(); if (tabBtn()) saysoUI.choose(tabBtn());   // после экранов: ширина вкладок зависит от того, какая показана
+  if (id === "t-queue") { bigNow === bigId() ? fitRows() : drawQueue(); drawBig(); if (over || !$("none").hidden) drawHush(0); }
+  drawStrip();
 }
 document.querySelectorAll("#tabs [data-tab]").forEach(b => b.onclick = () => showTab(b.dataset.tab));
-const placeTabs = () => saysoUI.place($("tabs"), true);
+// правок открыто столько, что имена не читаются: остальные вкладки – значками
+function tight() { const t = $("tabs"); t.classList.remove("tight"); t.classList.toggle("tight", [...t.querySelectorAll(".etab")].some(e => { const n = e.querySelector("[data-full]"); return e.offsetWidth < 120 && n.scrollWidth > n.clientWidth; })); }
+const placeTabs = () => { tight(); saysoUI.place($("tabs"), true); };
 addEventListener("resize", placeTabs); document.fonts.ready.then(placeTabs);
 // ---------------------------------------------------------------- диктофон
 // одна раскладка: кнопка, время и источники сверху, текст на ходу (или готовая расшифровка) – в рамке под ними
@@ -141,16 +146,15 @@ function renderRecJob() {   // ход распознавания виден на
   const it = recJob && snap ? snap.items.find(x => x.id === recJob) : null;
   if (it && it.state === "done" && recFinal !== it.id) showRecFinal(it.id);
 }
-const hm = n => { n = Math.floor(n || 0); return `${n / 3600 | 0}:${String((n / 60 | 0) % 60).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`; };
-function onAir(on) {   // идёт запись: красная точка и время на вкладке; открытые правки справа от неё доезжают, а не прыгают
+const hm = n => { n = Math.floor(n || 0); const h = n / 3600 | 0, m = (n / 60 | 0) % 60, s = String(n % 60).padStart(2, "0"); return h ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`; };   // 5:07, 1:05:07
+function onAir(on) {   // идёт запись: точка и время на вкладке, если открыта другая
   const b = document.querySelector('#tabs [data-tab="t-rec"]');
   if (b.classList.contains("on-air") === on) return;
-  const tabs = [...document.querySelectorAll(".etab")], was = tabs.map(e => e.getBoundingClientRect().left);
-  b.classList.toggle("on-air", on); saysoUI.roll($("recT"), on ? hm(0) : "");
+  b.classList.toggle("on-air", on); put("recT", on ? hm(0) : "");
   on ? b.setAttribute("aria-label", "Диктофон, идёт запись") : b.removeAttribute("aria-label");
-  saysoUI.place($("tabs"));
-  tabs.forEach((e, i) => { const d = was[i] - e.getBoundingClientRect().left; if (d) saysoUI.move(e, {transform: [`translateX(${d}px)`, "none"]}, {duration: 350, easing: saysoUI.ease("spring")}); });
+  $("deck").classList.toggle("on", on); placeTabs();
 }
+const put = (id, text) => { const e = $(id), was = e.textContent.length; if (e.textContent !== text) e.textContent = text; return was !== text.length; };   // -> поменялась ли длина
 const meter = peak => peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60)) : 0;   // -60..0 дБ -> 0..1
 const recCan = s => !rec.available[s] && !rec.missing[s];
 const recNone = () => !["mic", "sys"].some(s => rec.on[s] && recCan(s));
@@ -164,8 +168,8 @@ function renderRec() {
     saysoUI.level($("m-" + s), rec.recording && on ? meter(rec.levels[s] || 0) : 0);
   });
   const none = recNone(), on = rec.recording, b = $("recBtn"), say = $("deckSay");
-  saysoUI.roll($("clock"), hm(on ? rec.sec : recLast));
-  onAir(on); if (on) saysoUI.roll($("recT"), hm(rec.sec));
+  put("clock", hm(on ? rec.sec : recLast));
+  onAir(on); if (on && put("recT", hm(rec.sec)) && tabNow !== "t-rec") placeTabs();
   b.setAttribute("aria-pressed", String(on));
   b.setAttribute("aria-label", recBusy ? (on ? "Сохраняется" : "Запускается") : on ? "Остановить" : "Запись");
   const text = none ? (on ? "Оба источника выключены, пишется тишина" : "Включите микрофон или звук компьютера")
@@ -199,7 +203,7 @@ $("recBtn").onclick = async () => {
       const r = await api.rec_start();
       if (r.error) return toast(r.error, true);
       rec = {...r, available: rec.available};
-      recSaved = false; recLast = 0; recJob = ""; recFinal = ""; clearLive(); loadPP();
+      recSaved = false; recLast = 0; recJob = ""; recFinal = ""; glass.rewind(); clearLive(); loadPP();
       if (r.live_error) liveOff(r.live_error + ". Запись идёт без текста на ходу");
       const lost = Object.values(rec.missing);
       if (lost.length) toast("Пишется без: " + lost.join("; "));
@@ -435,13 +439,13 @@ async function openReview(it, tag) {
     title: `${r.title} · ${modelTitle(tag)}`, name: r.title, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
   x.el.hidden = x.side.hidden = true;
   $("rvEditors").append(x.el); $("rvVoices").append(x.side);
-  x.tab.className = "etab";
-  x.tab.innerHTML = `<button role="tab" aria-selected="false">${I("pencil")}<span data-full>${esc((it.reviews || []).length > 1 ? x.title : r.title)}</span></button><button class="s-tab-x" data-tip="Закрыть правки" aria-label="Закрыть правки">${I("x")}</button>`;
+  x.tab.className = "etab s-cell";
+  x.tab.innerHTML = `<button role="tab" aria-selected="false"><span data-full>${esc((it.reviews || []).length > 1 ? x.title : r.title)}</span></button><button class="s-tab-x" data-tip="Закрыть правки" aria-label="Закрыть правки">${I("x")}</button>`;
   x.tab.firstChild.onclick = () => showReview(x.id);
   x.tab.lastChild.onclick = () => closeReview(x.id);
   x.tab.onauxclick = e => { if (e.button === 1) closeReview(x.id); };   // средней кнопкой, как в браузере
   $("tabs").append(x.tab);
-  saysoUI.move(x.tab, {opacity: [0, 1], transform: ["translateX(-12px)", "none"]}, {duration: 350, easing: saysoUI.ease("spring")});
+  saysoUI.move(x.tab, {opacity: [0, 1]}, {duration: 250, easing: "ease-out"});
   rvs.set(x.id, x);
   mountReview(x, r);
   showReview(x.id);
@@ -476,18 +480,13 @@ function drawRvBar() {   // кнопки над текстом: отмена, «
   $("rvSave").disabled = !!x.saving || !rvDirty(x);
   drawLane();
 }
-function drawLane() {   // в правках плеер этой записи показывает, кто когда говорит; щелчок по ленте – к месту
+let laneTalk = null;   // кто когда говорит – [с, по, номер цвета] по порядку; не в правках – ничего
+function drawLane() {   // лента плеера; в правках этой записи цвет листьев – кто говорит
   if (!$("player").dataset.ready) return;   // player.js ещё не загружен
-  const on = tabNow === "t-review" && !!rv && !!rv.ed && pl.id === rv.rec, dur = audioEl.duration || +$("plSeek").max || 0;
+  const on = tabNow === "t-review" && !!rv && !!rv.ed && pl.id === rv.rec;
   plBox.classList.toggle("laned", on);
-  const html = on ? rv.ed.lane(dur) : "";
-  if ($("lane")._html !== html) { $("lane").innerHTML = html; $("lane")._html = html; }
+  laneTalk = on ? rv.ed.lane() : null; drawStrip();
 }
-$("lane").onclick = e => {
-  if (!rv || !rv.ed || !isFinite(audioEl.duration)) return;
-  const r = e.currentTarget.getBoundingClientRect(), sec = (e.clientX - r.left) / r.width * audioEl.duration;
-  seekTo(sec); rv.ed.reach(sec);
-};
 function showReview(id) {
   const x = rvs.get(id), here = tabNow === "t-review";
   if (rv && rv !== x && here) rv.ed.show(false);
@@ -587,7 +586,7 @@ async function closeReview(id) {   // -> true, если закрыли
     const rest = [...rvs.values()], next = rest[k] || rest[k - 1];
     if (here) next ? showReview(next.id) : showTab("t-queue");
   }
-  saysoUI.place($("tabs"));
+  placeTabs();
   return true;
 }
 $("rvSave").onclick = () => saveReview();
@@ -606,7 +605,7 @@ $("rvMore").onclick = e => {
 $("help").addEventListener("beforetoggle", e => {   // справка – под «?», правым краем к ней
   if (e.newState !== "open") return;
   const r = $("rvHelp").getBoundingClientRect();
-  e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 440) + "px";
+  e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 460) + "px";
 });
 $("voiceAdd").onkeydown = e => { const v = e.target.value.trim(); if (e.key === "Enter" && v && rv) { rv.ed.addVoice(v); e.target.value = ""; } };
 document.addEventListener("keydown", e => {   // Ctrl+S во вкладке правок – «Применить»
@@ -615,6 +614,22 @@ document.addEventListener("keydown", e => {   // Ctrl+S во вкладке пр
   if (e.repeat || document.querySelector("dialog[open]")) return;   // открыт вопрос – не применять поверх
   saveReview();
 });
+
+// ---------------------------------------------------------------- ход: волны, лента плеера, звучащее слово
+// 24–40 раз в секунду и только то, что на экране; ничего не идёт – почти спит. Под настройками волну не видно, а размытие над ней стоило бы дорого
+let beatAt = 0;
+function beat(t) {
+  const dt = Math.min(1, (t - beatAt) / 1000), q = tabNow === "t-queue", it = snap && itemOf(snap.running), run = q && !!it && !snap.paused && !snap.stopping, hears = playing();
+  const covered = document.querySelector("dialog[open]"), busy = tabNow === "t-rec" || rec.recording || hears || over > 0 || run;
+  setTimeout(() => requestAnimationFrame(beat), !busy ? 160 : q && !rec.recording ? 42 : 24); beatAt = t;
+  if (rec.recording || tabNow === "t-rec") glass.deck(tabNow === "t-rec" && !covered ? $("tape") : null, dt, rec.recording, ["mic", "sys"].map(s => rec.recording && rec.on[s] ? meter(rec.levels[s] || 0) : 0));
+  if (hears && !covered) hearNow();
+  if (over && !calmNow()) drawHush(t);
+  if (!run || over || covered) return;
+  drawBig(calmNow() ? 0 : t);
+  const dot = !calmNow() && document.querySelector(".now .run>i"); if (dot) dot.style.opacity = (.68 + .32 * Math.cos(t / 255)).toFixed(2);
+}
+addEventListener("load", () => requestAnimationFrame(beat));
 
 // голос под именем не похож на сохранённый: тот же человек или другой с тем же именем
 function askNamesakes(list, id) {

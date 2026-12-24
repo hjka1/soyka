@@ -1,6 +1,6 @@
 # Единый источник значений sayso-ui. Меняется здесь, затем в assets/sayso-ui.css, затем build_library.py.
 name: "sayso-ui"
-philosophy: "Тихий рабочий стол для записей. Текст главный, программа вокруг него молчит, голубой говорит только «нажмите» и «идёт»."
+philosophy: "Студия звукозаписи ночью: стекло над небом, светится только звук, текст главный."
 primary_mode: "both"
 brand_domain: "расшифровка записей с говорящими, настольная программа для Windows"
 brand_type: "ui-rich"
@@ -8,176 +8,137 @@ mono_for_code: true
 mono_for_metrics: false
 
 sources:
-  look: "coss ui, github.com/cosscom/ui, MIT: размеры элементов, скругления, рамки, тени, списки, окна"
-  motion: "Animate UI, animate-ui.com: пружины, подсветка за указателем, волна на кнопке, перелистывание цифр, движение иконок, окно с наклоном; переписано на CSS и Web Animations без библиотек"
+  look: "liquid glass, вариант «Ночная студия» (mockups/glass.html); размеры и поведение элементов выросли из coss ui, MIT"
+  motion: "Animate UI, animate-ui.com – пружины и подсветка, переписано на CSS; Motion 15.0.3, MIT – пружины при перетаскивании и перелёт карточки в строку"
   icons: "Lucide 1.91.0, ISC"
-  font: "Inter, SIL OFL 1.1"
+  font: "Manrope, SIL OFL 1.1"
   changed:
-    - "серые с холодным оттенком sayso вместо чисто нейтральных coss"
-    - "главная кнопка голубая, в coss она чёрная или белая"
-    - "рамки полей и галочек заметнее, чем в coss"
-    - "новая тема открывается кругом от места нажатия; у Animate UI шторка идёт от края"
-    - "подсказка и меню растут с 90 %, в Animate UI с 50 и 95 %"
-    - "подсветка за указателем только в меню и вкладках, строки очереди не перекатываются"
-    - "выключенное 50 % вместо 64 %"
+    - "новая тема открывается кругом от места нажатия"
+    - "подсветка за указателем только в меню и вкладках"
+    - "стекло включается и выключается в настройках программы, а не по настройке прозрачности Windows"
 
-primitives:
-  colors:
-    neutral:
-      0: "#FFFFFF"
-      50: "#F7F8FA"
-      100: "#EFF1F4"
-      200: "#E1E5E9"
-      300: "#A9B0BA"
-      400: "#9CA2AA"
-      450: "#8B939D"
-      500: "#666E78"
-      550: "#5D656F"
-      600: "#505761"
-      800: "#262B31"
-      850: "#1F242A"
-      900: "#181C21"
-      950: "#101316"
-    brand:
-      50: "#E6F5FD"
-      300: "#8AD9FF"
-      400: "#5CC8FF"
-      600: "#0073A9"
-      700: "#00638F"
-      900: "#0F2A38"
-      950: "#042535"
-    red: { 50: "#FDEEEE", 400: "#F87171", 500: "#E5484D", 600: "#DC2626", 700: "#B91C1C", 900: "#311A1C" }
-    green: { 50: "#E9F9F2", 400: "#34D399", 700: "#047857", 900: "#10281F" }
-    amber: { 50: "#FEF6E4", 400: "#FBBF24", 700: "#A84B07", 900: "#2C2410" }
-  spacing: [2, 4, 8, 12, 16, 24, 32, 48]
-  radii: [4, 5, 6, 8, 10, 14, 999]
-
+# цвета и размеры – ровно как в assets/sayso-ui.css
 tokens:
   colors:
     light:
-      background: "{neutral.0}"
-      surface1: "{neutral.50}"
-      surface2: "{neutral.100}"
-      surface3: "{neutral.200}"
-      popover: "{neutral.0}"
-      border: "rgb(16 19 22 / .1)"
-      border_visible: "rgb(16 19 22 / .18)"
-      text1: "{neutral.900}"
-      text2: "{neutral.600}"
-      text3: "{neutral.500}"
-      text4: "{neutral.400}"
-      accent: "{brand.600}"
-      accent_hover: "{brand.700}"
-      accent_ink: "{neutral.0}"
-      accent_subtle: "{brand.50}"
-      success: "{green.700}"
-      warning: "{amber.700}"
-      error: "{red.700}"
-      success_bg: "{green.50}"
-      warning_bg: "{amber.50}"
-      error_bg: "{red.50}"
-      danger: "{red.600}"
-      danger_hover: "{red.700}"
+      background: "#dfe8f6"
+      pane: "rgb(255 255 255/.56)"
+      surface1: "rgb(255 255 255/.58)"
+      row_hover: "rgb(255 255 255/.82)"
+      surface2: "rgb(255 255 255/.6)"
+      popover: "rgb(247 250 255/.9)"
+      sheet: "rgb(243 247 254/.86)"
+      border: "rgb(16 40 88/.11)"
+      rim: "rgb(255 255 255/.95)"
+      gleam: ".95"
+      text1: "#0b1a37"
+      text2: "#34486d"
+      text3: "#4b5e82"
+      text4: "#7487aa"
+      accent: "#62d6ac"
+      accent_hover: "#7fe3bf"
+      accent_ink: "#04261a"
+      live: "#d2305f"
+      calm_blue: "#2f62c0"
+      success: "#0b6b4b"
+      warning: "#8a4a00"
+      error: "#b3261e"
+      scrim: "rgb(24 44 86/.24)"
+      shade: "0 24px 50px -24px rgb(24 52 104/.35)"
     dark:
-      background: "{neutral.950}"
-      surface1: "{neutral.900}"
-      surface2: "{neutral.850}"
-      surface3: "{neutral.800}"
-      popover: "{neutral.850}"
-      border: "rgb(255 255 255 / .08)"
-      border_visible: "rgb(255 255 255 / .16)"
-      text1: "{neutral.100}"
-      text2: "{neutral.300}"
-      text3: "{neutral.450}"
-      text4: "{neutral.550}"
-      accent: "{brand.400}"
-      accent_hover: "{brand.300}"
-      accent_ink: "{brand.950}"
-      accent_subtle: "{brand.900}"
-      success: "{green.400}"
-      warning: "{amber.400}"
-      error: "{red.400}"
-      success_bg: "{green.900}"
-      warning_bg: "{amber.900}"
-      error_bg: "{red.900}"
-      danger: "{red.600}"
-      danger_hover: "{red.500}"
-    # говорящие: одна яркость, голубого нет, порядок постоянный
-    voices_light: ["#6F509F", "#925001", "#007742", "#96416D", "#017272", "#686800", "#485DAA", "#9D442E"]
-    voices_dark: ["#C9ADFD", "#F4AC6F", "#7ED49D", "#F69FC8", "#4ED5D5", "#C2C469", "#A5BBFE", "#FEA28B"]
+      background: "#060b18"
+      pane: "rgb(11 21 44/.62)"
+      surface1: "rgb(16 29 58/.55)"
+      row_hover: "rgb(28 46 86/.62)"
+      surface2: "rgb(4 9 22/.42)"
+      popover: "rgb(18 31 60/.86)"
+      sheet: "rgb(12 22 46/.74)"
+      border: "rgb(190 214 255/.13)"
+      rim: "rgb(226 238 255/.42)"
+      gleam: ".2"
+      text1: "#eef4ff"
+      text2: "#b7c6e2"
+      text3: "#93a5c6"
+      text4: "#6b7ea3"
+      accent: "#7fe0bb"
+      accent_hover: "#9aebcc"
+      accent_ink: "#04261a"
+      live: "#ff6f91"
+      calm_blue: "#8fb8ff"
+      success: "#7fe0bb"
+      warning: "#ffc978"
+      error: "#ff9a9a"
+      scrim: "rgb(3 7 18/.42)"
+      shade: "0 24px 60px -20px rgb(0 0 0/.6)"
+    # говорящие: одна яркость, порядок постоянный
+    voices_light: ["#6f509f", "#007742", "#925001", "#017272", "#96416d", "#686800", "#485daa", "#9d442e"]
+    voices_dark: ["#c9adfd", "#7ed49d", "#f4ac6f", "#4ed5d5", "#f69fc8", "#c2c469", "#a5bbfe", "#fea28b"]
+    sound: "linear-gradient(160deg,#ff8a6a,#f0567c 55%,#b8488f)"   # --lit: кнопка записи, полосы хода, волна
 
   spacing: { 2xs: 2, xs: 4, sm: 8, ms: 12, md: 16, lg: 24, xl: 32, 2xl: 48 }
+  radii: { mark: 8, item: 14, element: 16, control: 19, component: 22, container: 26, dialog: 32, pill: 999 }
+  sizes: { control_sm: 32, control: 38, control_lg: 44, row: 72, turn_line: 26, tabs: 48, icon: 16 }
 
-  radii:
-    mark: 4        # галочка, метка, клавиша
-    item: 5        # внутри меню и сообщения: 10 − 1 рамка − 4 отступ
-    element: 6     # кнопка 28, подложка сегмента: 8 − 2
-    control: 8     # кнопка 32, поле, список
-    component: 10  # меню, сообщение
-    container: 14  # окно, список записей
-    pill: 999      # участник, переключатель
-
-  sizes: { control_sm: 28, control: 32, control_lg: 40, row: 60, turn_line: 24, tabs: 44, icon: 16 }
-
-  typography:
-    display: { family: "Inter", size: "40px", weight: 500, line_height: 1.2 }
-    heading: { family: "Inter", size: "18px", weight: 600, line_height: 1.44 }
-    subheading: { family: "Inter", size: "15px", weight: 600, line_height: 1.47 }
-    reading: { family: "Inter", size: "15px", weight: 400, line_height: 1.6 }
-    body: { family: "Inter", size: "14px", weight: 400, line_height: 1.43 }
-    body_sm: { family: "Inter", size: "13px", weight: 400, line_height: 1.38 }
-    caption: { family: "Inter", size: "12px", weight: 400, line_height: 1.33 }
-    label: { family: "Inter", size: "12px", weight: 500, line_height: 1.33 }
+  typography:   # крупное – начертанием 200, трекинг −0,03em
+    giant: { family: "Manrope", size: "84px", weight: 200 }
+    display: { family: "Manrope", size: "46px", weight: 200 }
+    title: { family: "Manrope", size: "34px", weight: 200 }
+    heading: { family: "Manrope", size: "27px", weight: 300 }
+    subheading: { family: "Manrope", size: "17px", weight: 500 }
+    body: { family: "Manrope", size: "14px", weight: 400 }
+    body_sm: { family: "Manrope", size: "13px", weight: 400 }
+    caption: { family: "Manrope", size: "12.5px", weight: 400 }
+    label: { family: "Manrope", size: "12.5px", weight: 500 }
     mono: { family: "Cascadia Mono", size: "12px", weight: 400 }
 
   elevation:
-    strategy: "subtle"
-    shadow1: "кнопка, поле: только в светлой теме"
-    shadow2: "меню, сообщение"
-    shadow3: "окно"
+    strategy: "material"
+    glass: "неподвижная панель: размытие 26, насыщенность 1,5, светлая кромка сверху слева"
+    lens: "плашка над списком: край преломляет то, что под ним (data-lens = размытие, сила, ширина края)"
+    shade: "одна мягкая тень, --shade"
 
   motion:
     personality: "playful"   # пружины с лёгким отскоком, но текст и данные не трясутся
-    easing: "cubic-bezier(.23,1,.32,1)"
-    easing_wave: "cubic-bezier(.77,0,.175,1)"
+    easing: "cubic-bezier(.22,1,.36,1)"
+    easing_wave: "cubic-bezier(.6,0,.2,1)"
     spring: "350/35 за 350 мс, без отскока: раскрытие, перестановка строк; метка выбранного за 220 мс"
     spring_pop: "300/25 за 400 мс, отскок 4 %: меню, подсказка, сообщение, кнопка, переключатель, смена иконки"
     spring_soft: "150/25 за 500 мс: окно, полоса хода"
     press: "100ms"
     glide: "120ms"   # подсветка за указателем: медленнее 150 мс она отстаёт от руки
-    mark: "220ms"
+    mark: "280ms"
     fast: "150ms"
     leave: "180ms"
     move: "350ms"
     pop: "400ms"
     soft: "500ms"
     icon: "300ms"
-    theme: "600ms"
+    theme: "620ms"
     stagger: "18 мс пункты меню, 30 мс слова, 40 мс строки"
-    endless: "только пока идёт работа или запись: блик на полосе, кольцо записи, вращение"
+    endless: "только пока идёт работа или запись: листья у бегунка, лента диктофона, вращение"
 
   hero_stage:
-    preset: "flat-blank"
-    background: { medium: "absent", intensity: "subtle" }
+    preset: null
+    background: { medium: "painterly", intensity: "subtle", motion: "static" }   # небо: canvas 480×300, рисует ui/glass.js
     hero: { subject: "none" }
     relation: { type: "flat", bleed: 0 }
 
   iconography:
     observed_style: { description: "coss ui сам использует Lucide", stroke_weight: "regular", fill_style: "outline" }
-    fallback_kit: { name: "Lucide", weight: "1.75", match_score: "high", files: "assets/icons" }
+    fallback_kit: { name: "Lucide", weight: "1.6", match_score: "high", files: "assets/icons" }
 
 components:
-  button_primary: { source: "observed", background: "accent", color: "accent_ink", height: 32, radius: "control", hover: "scale(1.03)", press: "scale(.95) и волна" }
-  button: { source: "observed", background: "popover", border: "border_visible", height: 32, radius: "control" }
-  button_ghost: { source: "observed", background: "none", hover: "text1 5 %" }
-  select: { source: "observed", height: 32, radius: "control", list: "popover + shadow2, отступ 4, пункт 28" }
-  checkbox: { source: "observed", size: 16, radius: "mark" }
-  switch: { source: "observed", size: "32x18", thumb: 14 }
-  segmented: { source: "observed", background: "surface2", mark: "пружина" }
-  tabs: { source: "observed", height: 44, mark: "черта 2 px, accent" }
-  toast: { source: "observed", radius: "component", undo: "6 с", error: "до закрытия", enter: "снизу, scale .9, blur 4" }
-  dialog: { source: "observed", width: 400, radius: "container", enter: "rotateX 20deg, scale .8, blur 4" }
-  queue_row: { source: "derived", height: 60, expanded: "только работающая" }
-  turn: { source: "derived", columns: "16 64 132 1fr auto" }
-  recorder: { source: "derived", button: 72, color: "danger", mark: "круг превращается в квадрат" }
-  level: { source: "derived", bars: 26 }
+  button_primary: { background: "accent", color: "accent_ink", height: 38, radius: "control" }
+  button: { background: "surface2", border: "border", height: 38, radius: "control" }
+  button_ghost: { background: "none", hover: "surface2" }
+  select: { height: 44, radius: "element", list: "popover, пункт 38" }
+  switch: { size: "46x28", on: "accent" }
+  segmented: { background: "surface2", mark: "accent, пружина" }
+  tabs: { surface: "lens", height: 48, mark: "accent" }
+  toast: { radius: "pill", undo: "6 с", error: "до закрытия" }
+  dialog: { width: 440, radius: "dialog", surface: "sheet" }
+  queue_row: { height: 72, radius: "component" }
+  now_card: { radius: "container", number: "giant", wave: "листья шагом 9 px, рисунок условный" }
+  turn: { columns: "время, кто, текст" }
+  recorder: { button: 88, color: "lit", mark: "круг превращается в квадрат", tape: "вверх – микрофон, вниз – звук компьютера" }
+  level: { height: 4, color: "live у микрофона, calm_blue у звука компьютера" }

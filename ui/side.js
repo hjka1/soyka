@@ -126,7 +126,7 @@ let ended = "";   // дораспознанная запись: её минут�
 const partSec = () => !snap ? 0 : snap.items.reduce((s, x) => s + (x.id === ended ? 0 : x.duration || 0) * (x.state === "running" ? share(x) : x.state === "paused" && x.total ? x.pos / x.total : 0), 0);
 const allMin = () => (Object.values(byDay).reduce((s, v) => s + v, 0) + partSec()) / 60 | 0;
 const dayMin = i => ((byDay[iso(dayAt(i))] || 0) + (i === DAYS - 1 ? partSec() : 0)) / 60 | 0;
-const big = t => { const b = $("sumNow"); saysoUI.roll(b, t); [...b.children].forEach((s, i) => s.classList.toggle("u", !/\d/.test(t[i]))); };
+const big = m => { $("sumNow").innerHTML = `${m / 60 | 0}<small>ч</small>${String((m | 0) % 60).padStart(2, "0")}<small>мин</small>`; };   // единицы мельче цифр
 const calmNow = () => document.documentElement.dataset.motion === "less";
 async function loadTotals(id) { const t = await api.totals(); byDay = t; if (id) ended = id; }
 function drawTotal() {
@@ -137,20 +137,20 @@ function drawTotal() {
   saysoUI.roll($("totalNow"), span(m)); total.setAttribute("aria-label", `Распознано за всё время: ${span(m)}`);
   if (busy && step) { total.classList.remove("beat"); total.offsetWidth; total.classList.add("beat"); }
   const shown = sum.matches(":popover-open");
-  if (shown) { tideH(); if (hot < 0) big(span(m)); else if (hot === DAYS - 1) big(span(dayMin(hot))); }
+  if (shown) { tideH(); if (hot < 0) big(m); else if (hot === DAYS - 1) big(dayMin(hot)); }
   // ровный час: цифры волной подпрыгивают
-  if (hour && !calmNow()) [$("totalNow"), shown && hot < 0 && $("sumNow")].forEach(b => b && [...b.children].forEach((c, i) =>
-    c.animate({transform: ["none", "translateY(-30%)", "none"], color: ["inherit", "var(--accent)", "inherit"]}, {duration: 620, delay: 250 + i * 45, easing: "ease-in-out"})));
+  if (hour && !calmNow()) [...$("totalNow").children].forEach((c, i) => c.animate({transform: ["none", "translateY(-30%)", "none"], color: ["inherit", "var(--live)", "inherit"]}, {duration: 620, delay: 250 + i * 45, easing: "ease-in-out"}));
 }
 tide.innerHTML = "<i></i>".repeat(DAYS);
 function tideH() {
   const m = Array.from({length: DAYS}, (_, i) => dayMin(i)), top = Math.max(...m) || 1;
   [...tide.children].forEach((e, i) => e.style.setProperty("--h", m[i] / top * 100 + "%"));
 }
-function showDay(i) {   // день под мышью: большое число перелистывается на него и обратно
+function showDay(i) {   // день под мышью: большое число – его, убрали мышь – снова итог
   if (i === hot) return;
+  if (count) count.stop();
   hot = i; tide.classList.toggle("hot", i >= 0); [...tide.children].forEach((e, k) => e.classList.toggle("hot", k === i));
-  big(span(i < 0 ? allMin() : dayMin(i))); $("sumSay").textContent = i < 0 ? "распознано за всё время" : dayName(i);
+  big(i < 0 ? allMin() : dayMin(i)); $("sumSay").textContent = i < 0 ? "распознано за всё время" : dayName(i);
 }
 tide.addEventListener("pointermove", e => { const r = tide.getBoundingClientRect(); showDay(Math.max(0, Math.min(DAYS - 1, (e.clientX - r.left) / r.width * DAYS | 0))); });
 tide.addEventListener("pointerleave", () => showDay(-1));
@@ -159,18 +159,18 @@ tide.addEventListener("keydown", e => {
   const n = {ArrowLeft: hot < 0 ? DAYS - 1 : hot - 1, ArrowRight: hot + 1, Home: 0, End: DAYS - 1}[e.key];
   if (n !== undefined) { e.preventDefault(); showDay(Math.max(0, Math.min(DAYS - 1, n))); }
 });
-let sumT = [];   // шаги набегания числа: при новом открытии прежние не должны догонять
+let count = null;   // число набегает: новое открытие и день под мышью прежний счёт обрывают
 sum.addEventListener("beforetoggle", e => {
-  sumT.forEach(clearTimeout); sumT = [];
+  if (count) count.stop();
   if (e.newState !== "open") return;
   const back = +getComputedStyle(sum).opacity > .05;   // открыли, пока гасла: число и столбики уже на месте – не набегать заново
-  const r = total.getBoundingClientRect(), all = allMin(), zero = k => { const m = all * k | 0; return `${String(m / 60 | 0).padStart(String(all / 60 | 0).length, "0")} ч ${String(m % 60).padStart(2, "0")} мин`; };
-  sum.style.left = Math.max(8, r.right - 320) + "px"; sum.style.bottom = innerHeight - r.top + 8 + "px";
+  const r = total.getBoundingClientRect(), all = allMin();
+  sum.style.right = Math.max(8, innerWidth - r.right - 2) + "px"; sum.style.bottom = innerHeight - r.top + 14 + "px";
   hot = -1; tide.classList.remove("hot"); $("sumSay").textContent = "распознано за всё время"; $("sumFrom").textContent = dayName(0); tideH();
   // число набегает до итога, волна проходит слева направо
-  const now = $("sumNow"); now.className = "s-clock"; now.innerHTML = ""; delete now.dataset.v; big(calmNow() || back ? span(all) : zero(0));
-  if (calmNow() || back) return;
-  sumT = [.45, .75, .92, 1].map((k, i) => setTimeout(() => { if (sum.matches(":popover-open") && hot < 0) big(k === 1 ? span(allMin()) : zero(k)); }, 90 + i * 110));
+  big(all);
+  if (!saysoUI.springy() || back) return;
+  count = Motion.animate(0, all, {duration: .7, ease: [.22, 1, .36, 1], onUpdate: big, onComplete: () => big(hot < 0 ? allMin() : dayMin(hot))});
   [...tide.children].forEach((b, i) => saysoUI.move(b, {transform: ["scaleY(.04)", "none"], opacity: [.2, 1]}, {duration: 600, delay: 60 + i * 9, easing: saysoUI.ease("spring-pop")}));
 });
 sum.addEventListener("toggle", e => total.setAttribute("aria-expanded", String(e.newState === "open")));

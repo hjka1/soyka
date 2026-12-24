@@ -56,7 +56,7 @@ document.querySelectorAll("[data-ic]").forEach(e => {{ const [name, cls = ""] = 
 """
     out = {"sayso-ui.css": note + read(assets / "sayso-ui.css"), "sayso-ui.js": note + read(assets / "sayso-ui.js"), "icons.js": icons,
            "licenses/coss-ui.txt": read(assets / "COSS-UI-LICENSE.txt"), "licenses/lucide.txt": read(ICONS / "LICENSE.txt"),
-           "licenses/inter.txt": read(assets / "fonts" / "OFL.txt")}
+           "licenses/manrope.txt": read(assets / "fonts" / "OFL-manrope.txt")}
     return {**{k: v.encode("utf-8") for k, v in out.items()},
             **{f"fonts/{p.name}": p.read_bytes() for p in sorted((assets / "fonts").glob("*.woff2"))}}
 

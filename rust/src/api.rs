@@ -776,7 +776,7 @@ fn settings() -> Value {
     }
 }
 
-/// Тема, шрифт, «Меньше движения» – в настройки: при следующем запуске окно сразу такое.
+/// Тема, шрифт, «Меньше движения», «Стекло» – в настройки: при следующем запуске окно сразу такое.
 fn set_look(changes: &Value) -> Result<Value> {
     let bad = changes.as_object().into_iter().flatten().find(|(k, v)| !places::look_values(k).contains(v));
     if let Some((k, _)) = bad {

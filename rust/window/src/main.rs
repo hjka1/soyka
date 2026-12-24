@@ -11,6 +11,8 @@ use serde_json::Value;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
 
+const BACK_DARK: (u8, u8, u8) = (6, 11, 24); // --background в ui/sayso-ui.css
+const BACK_LIGHT: (u8, u8, u8) = (223, 232, 246);
 const OTHER_WAIT: Duration = Duration::from_secs(90); // закрываясь, программа доделывает своё – до минуты
 
 /// Страница писалась для pywebview: тот же window.pywebview.api и событие готовности. Перетащенные файлы уходят
@@ -55,7 +57,11 @@ impl Dialogs for Pick {
 
 /// Каждый вызов – в своём потоке: скачивание, выбор файлов и проверка видеокарт не держат окно.
 #[tauri::command]
-async fn call(api: tauri::State<'_, Arc<Api>>, name: String, args: Vec<Value>) -> Result<Value, String> {
+async fn call(w: WebviewWindow, api: tauri::State<'_, Arc<Api>>, name: String, args: Vec<Value>) -> Result<Value, String> {
+    if name == "frame" {
+        frame(&w, args.first() == Some(&Value::Bool(true)));
+        return Ok(Value::Null);
+    }
     let api = api.inner().clone();
     tauri::async_runtime::spawn_blocking(move || api.call(&name, args)).await.map_err(|e| e.to_string())?.map_err(|e| format!("{e:#}"))
 }
@@ -108,6 +114,21 @@ fn webview_setup(w: &WebviewWindow, api: Arc<Api>) -> tauri::Result<()> {
             journal::write(&format!("ОШИБКА WebView2: {e}"));
         }
     })
+}
+
+/// Верхняя полоса окна – цвета темы программы (Windows 11; в Windows 10 – просто тёмная или светлая).
+/// Кнопки и всё поведение полосы – системные.
+fn frame(w: &WebviewWindow, dark: bool) {
+    #[cfg(windows)]
+    if let Ok(h) = w.hwnd() {
+        use windows_sys::Win32::Graphics::Dwm::*;
+        let (back, text) = if dark { (BACK_DARK, (199, 210, 232)) } else { (BACK_LIGHT, (28, 42, 70)) };
+        let bgr = |(r, g, b): (u8, u8, u8)| u32::from_le_bytes([r, g, b, 0]);
+        for (what, v) in [(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32), (DWMWA_CAPTION_COLOR, bgr(back)), (DWMWA_BORDER_COLOR, bgr(back)), (DWMWA_TEXT_COLOR, bgr(text))] {
+            // SAFETY: v живёт до конца вызова; чего Windows не умеет, от того она откажется
+            unsafe { DwmSetWindowAttribute(h.0 as _, what as u32, (&raw const v).cast(), 4) };
+        }
+    }
 }
 
 /// Сразу, без выгрузки библиотек: поток распознавания, застрявший внутри видеокарты, не дал бы программе закрыться.
@@ -189,8 +210,8 @@ fn main() {
     };
     let app = tauri::Builder::default().manage(api.clone()).invoke_handler(tauri::generate_handler![call]).setup(move |app| {
         let look = places::look(); // вид – в адресе: страница ставит его до первого показа
-        let url = format!("app.html?v={}&theme={}&font={}&calm={}", env!("CARGO_PKG_VERSION"), look["theme"].as_str().unwrap_or("auto"),
-                          look["font"].as_str().unwrap_or("inter"), (look["calm"] == true) as u8);
+        let url = format!("app.html?v={}&theme={}&font={}&calm={}&glass={}", env!("CARGO_PKG_VERSION"), look["theme"].as_str().unwrap_or("auto"),
+                          look["font"].as_str().unwrap_or("manrope"), (look["calm"] == true) as u8, (look["glass"] == true) as u8);
         let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
             .title("Sayso").inner_size(1320.0, 820.0).min_inner_size(1040.0, 620.0).center()
             .data_directory(places::home().join("webview"))
@@ -200,7 +221,8 @@ fn main() {
             .on_page_load(|w, e| if e.event() == PageLoadEvent::Finished { w.show().ok(); })
             .build()?;
         let dark = look["theme"] == "dark" || look["theme"] == "auto" && matches!(w.theme(), Ok(Theme::Dark));
-        w.set_background_color(Some(if dark { (16, 19, 22).into() } else { (255, 255, 255).into() }))?;
+        w.set_background_color(Some(if dark { BACK_DARK } else { BACK_LIGHT }.into()))?;
+        frame(&w, dark);
         #[cfg(windows)]
         {
             webview_setup(&w, api.clone())?;

@@ -47,7 +47,7 @@ async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true
   plBox.classList.add("loading");
   plSlide(true);
   cutName($("plName"), convert ? "Готовлю звук…" : it.name);
-  $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start; plFill($("plSeek"));
+  $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start;
   audioEl.removeAttribute("src"); audioEl.load(); playButtons();
   drawLane();   // в правках – сразу, до ответа Python: иначе мелькнёт крестик и время справа дёрнется
   const mine = pl, r = await api.play_source(it.id, convert);
@@ -78,11 +78,15 @@ let plGoing = null;   // уезжает: открыли снова – разв�
 function plSlide(on) {
   const going = !!plGoing;
   if (on ? plBox.hidden === false && !going : plBox.hidden || going) return;
-  const c = getComputedStyle(plBox), from = plBox.hidden ? ["translateY(100%)", 0] : [c.transform === "none" ? "none" : c.transform, +c.opacity];
+  // плашка с кнопками очереди поднимается над плеером и опускается обратно
+  const foot = $("foot"), was = foot.offsetTop;
+  $("t-queue").classList.toggle("hears", on);
+  if (was && foot.offsetTop && !$("t-queue").hidden) saysoUI.settle(foot, was + saysoUI.shiftOf(foot) - foot.offsetTop);
+  const c = getComputedStyle(plBox), from = plBox.hidden ? ["translateY(40px)", 0] : [c.transform === "none" ? "none" : c.transform, +c.opacity];
   plGoing = null; plBox.getAnimations().forEach(a => a.cancel());
   plBox.hidden = false;
   if (on) { saysoUI.move(plBox, {transform: [from[0], "none"], opacity: [from[1], 1]}, {duration: 350, easing: saysoUI.ease("spring")}); return; }
-  const a = plGoing = saysoUI.move(plBox, {transform: [from[0], "translateY(100%)"], opacity: [from[1], 0]}, {duration: 180, easing: saysoUI.ease("ease-out"), fill: "forwards"});
+  const a = plGoing = saysoUI.move(plBox, {transform: [from[0], "translateY(40px)"], opacity: [from[1], 0]}, {duration: 180, easing: saysoUI.ease("ease-out"), fill: "forwards"});
   // перенос под очередь обрывает анимацию – спрятать всё равно
   const hide = () => { if (plGoing !== a) return; plGoing = null; if (!pl.id) plBox.hidden = true; a.cancel(); };
   a.finished.then(hide, hide);
@@ -91,8 +95,7 @@ const playing = () => !!pl.id && !!audioEl.getAttribute("src") && !audioEl.pause
 function markPlay(b, me, still) {   // кнопка у записи: still – только что нарисована, без перехода
   const on = me && playing(), name = on ? "pause" : "play";
   b.classList.toggle("on", me);
-  if (still) b.innerHTML = I(name, me ? "solid" : ""); else saysoUI.swap(b, name, me ? "solid" : "");
-  b.querySelector(".s-ic:not(.was)").classList.toggle("solid", me);
+  if (still) b.innerHTML = I(name, "solid"); else saysoUI.swap(b, name, "solid");
   b.dataset.tip = on ? "Пауза" : "Слушать";
 }
 function playButtons() {
@@ -108,13 +111,16 @@ function syncPlayer() {   // запись убрали или файла не с
 }
 
 // ---------------------------------------------------------------- звук и ползунок
-function drawPos(sec) { $("plSeek").value = sec; $("plPos").textContent = ms(sec); plFill($("plSeek")); }
-audioEl.addEventListener("loadedmetadata", () => { plBox.classList.remove("loading"); $("plSeek").max = audioEl.duration || 0; $("plDur").textContent = ms(audioEl.duration); plFill($("plSeek")); drawLane(); });
-audioEl.addEventListener("timeupdate", () => {
+const sayPos = sec => { const t = hm(sec); if ($("plPos").textContent !== t) $("plPos").textContent = t; };
+function drawPos(sec) { $("plSeek").value = sec; sayPos(sec); drawStrip(sec); }
+function drawStrip(sec = +$("plSeek").value) { if (pl.id && tabNow !== "t-rec") glass.lane($("lane"), sec, audioEl.duration || +$("plSeek").max || 0, laneTalk, pl.id); }   // laneTalk – в правках: кто когда говорит, app.js
+audioEl.addEventListener("loadedmetadata", () => { plBox.classList.remove("loading"); $("plSeek").max = audioEl.duration || 0; $("plDur").textContent = ms(audioEl.duration); drawLane(); });
+function hearNow() {   // ход звука: по событию плеера и чаще – из общего хода окна (beat, app.js)
   if (pl.stopAt != null && audioEl.currentTime >= pl.stopAt) { pl.stopAt = null; audioEl.pause(); }
   for (const x of rvs.values()) if (x.rec === pl.id && x.onTime) x.onTime(audioEl.currentTime);   // правки этой записи открыты – подсветить реплику
   if (pl.id && !pl.seeking) drawPos(audioEl.currentTime);
-});
+}
+audioEl.addEventListener("timeupdate", hearNow);
 for (const ev of ["play", "pause", "ended"]) audioEl.addEventListener(ev, playButtons);
 audioEl.addEventListener("error", () => {
   if (!pl.id || !audioEl.getAttribute("src")) return;
@@ -123,8 +129,9 @@ audioEl.addEventListener("error", () => {
   else { toast("Запись не воспроизводится", true); closePlayer(); }
 });
 const seekTo = sec => { if (pl.id && isFinite(audioEl.duration)) { pl.stopAt = null; audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, sec)); drawPos(audioEl.currentTime); } };
-$("plSeek").addEventListener("input", e => { pl.seeking = true; $("plPos").textContent = ms(+e.target.value); plFill(e.target); });
-$("plSeek").addEventListener("change", e => { pl.seeking = false; pl.byReview = false; seekTo(+e.target.value); });
+$("plSeek").addEventListener("input", e => { pl.seeking = true; sayPos(+e.target.value); drawStrip(); });
+new ResizeObserver(() => drawStrip()).observe($("lane"));
+$("plSeek").addEventListener("change", e => { pl.seeking = false; pl.byReview = false; seekTo(+e.target.value); if (laneTalk) rv.ed.reach(+e.target.value); });   // в правках – показать и реплику
 $("plPlay").onclick = togglePlay;
 $("plClose").onclick = closePlayer;
 document.querySelectorAll("[data-skip]").forEach(b => b.onclick = () => seekTo(audioEl.currentTime + +b.dataset.skip));

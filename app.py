@@ -117,6 +117,7 @@ class Api:
 
     def _bind(self, window: webview.Window) -> None:
         self._window = window
+        window.events.before_show += lambda: self.frame(_background(places.look()["theme"]) == DARK)
         window.events.loaded += self._on_loaded
         window.events.closing += self._on_closing
 
@@ -311,13 +312,31 @@ class Api:
             return {"error": str(e)}
 
     def set_look(self, changes: dict) -> dict:
-        """Тема, шрифт, «Меньше движения» – в настройки: при следующем запуске окно сразу такое."""
+        """Тема, шрифт, «Меньше движения», «Стекло» – в настройки: при следующем запуске окно сразу такое."""
         bad = [k for k, v in changes.items() if k not in places.LOOK or v not in places.LOOK[k]
                or type(v) is not type(places.LOOK[k][0])]
         if bad:
             return {"error": f"Неизвестная настройка вида: {bad[0]}"}
         places.save_settings(**changes)
         return places.look()
+
+    def frame(self, dark: bool) -> None:
+        """Верхняя полоса окна – цвета темы программы (Windows 11; в Windows 10 – просто тёмная или светлая)."""
+        if sys.platform != "win32":
+            return
+        import ctypes
+
+        def bgr(c: str) -> int:
+            return int(c[5:7] + c[3:5] + c[1:3], 16)
+
+        try:
+            hwnd = ctypes.c_void_p(self._window.native.Handle.ToInt64())
+        except AttributeError:  # окна ещё или уже нет
+            return
+        back = bgr(DARK if dark else LIGHT)
+        # 20 – тёмные кнопки, 35 – полоса, 34 – рамка, 36 – название; чего Windows не умеет, от того она откажется
+        for what, v in ((20, int(dark)), (35, back), (34, back), (36, bgr("#c7d2e8" if dark else "#1c2a46"))):
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(hwnd, what, ctypes.byref(ctypes.c_int(v)), 4)
 
     # ---------------------------------------------------------------- модель по умолчанию
     def _default_key(self) -> str:
@@ -810,10 +829,13 @@ def _open(p: Path) -> str:
         return f"Не открылось: {e}"
 
 
+DARK, LIGHT = "#060b18", "#dfe8f6"  # --background в ui/sayso-ui.css
+
+
 def _background(theme: str) -> str:
     """Цвет окна, пока страница не показалась: как у её темы (ui/app.html), чтобы не мигало; auto – как в Windows."""
     if theme != "auto":
-        return "#101316" if theme == "dark" else "#ffffff"
+        return DARK if theme == "dark" else LIGHT
     try:
         import winreg
 
@@ -821,7 +843,7 @@ def _background(theme: str) -> str:
             dark = winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 0
     except (ImportError, OSError):
         dark = False
-    return "#101316" if dark else "#ffffff"
+    return DARK if dark else LIGHT
 
 
 def main() -> int:
@@ -833,12 +855,13 @@ def main() -> int:
     ui = places.resource("ui")
     ver = max(int(f.stat().st_mtime) for f in [*ui.glob("*.css"), *ui.glob("*.js"), ui / "app.html"])  # иначе WebView2 – прежние из кэша
     look = places.look()  # вид – в адресе: страница ставит его до первого показа, мост к Python ещё не готов
-    query = f"v={ver}&theme={look['theme']}&font={look['font']}&calm={int(look['calm'])}"
+    query = f"v={ver}&theme={look['theme']}&font={look['font']}&calm={int(look['calm'])}&glass={int(look['glass'])}"
     window = webview.create_window("Sayso", url=f"{ui / 'app.html'}?{query}", js_api=api,
                                    width=1320, height=820, min_size=(1040, 620), background_color=_background(look["theme"]))
     api._bind(window)
     try:
-        webview.start(private_mode=False)
+        icon = places.resource("rust/window/icons/icon.ico")  # в sayso.exe он вшит в саму программу (sayso.spec)
+        webview.start(private_mode=False, icon=str(icon) if icon.exists() else None)
     finally:
         api._player.close()  # перекодированный звук – из временной папки
     return 0

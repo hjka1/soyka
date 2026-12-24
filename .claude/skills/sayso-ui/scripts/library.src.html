@@ -48,6 +48,8 @@ body{margin:0}
 .foot{display:flex;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--border);background:var(--surface1)}
 .foot .s-range{flex:1}
 .turns{padding:8px}
+.turns .s-ops{position:absolute;right:10px;top:7px;padding:0 2px;border-radius:16px;background:var(--popover);opacity:0;transition:opacity .12s}
+.turns .s-turn:is(:hover,:focus-within,.sel) .s-ops{opacity:1}
 .recbox{display:flex;flex-direction:column;align-items:center;gap:20px;padding:16px 0}
 .src{display:grid;grid-template-columns:auto 1fr 130px;align-items:center;gap:10px 12px;width:340px;max-width:100%}
 .demo-scroll{height:96px;overflow:auto;padding-right:8px}
@@ -71,7 +73,7 @@ body{margin:0}
   <label>Движение</label>
   <div class="s-seg" data-set="speed"><i class="s-mark"></i><button aria-pressed="true" data-v="1">Обычно</button><button aria-pressed="false" data-v="0.2">Медленно</button></div>
   <label>Шрифт</label>
-  <div class="s-seg" data-set="font"><i class="s-mark"></i><button aria-pressed="true" data-v="inter">Inter</button><button aria-pressed="false" data-v="segoe">Segoe UI</button></div>
+  <div class="s-seg" data-set="font"><i class="s-mark"></i><button aria-pressed="true" data-v="manrope">Manrope</button><button aria-pressed="false" data-v="segoe">Segoe UI</button></div>
   <label>Тема</label>
   <div class="s-seg" data-set="theme"><i class="s-mark"></i><button aria-pressed="false" data-v="light">[[sun]]Светлая</button><button aria-pressed="true" data-v="dark">[[moon]]Тёмная</button><button aria-pressed="false" data-v="both">Рядом</button></div>
 </header>
@@ -83,28 +85,28 @@ body{margin:0}
 
 <h2 id="use">В деле</h2>
 <h3 id="use-queue">Записи</h3>
-<p class="p-sub">Строка 60 px вместо 115–150. Раскрыта только та, что в работе. Причина ошибки видна целиком, имя сокращается посередине. Нажмите «Начать», чтобы первая запись дошла до конца.</p>
+<p class="p-sub">Каждая запись – своя карточка. Раскрыта только та, что в работе. Причина ошибки видна целиком, имя сокращается посередине. Нажмите «Начать», чтобы первая запись дошла до конца.</p>
 <div class="duo wide"><div class="canvas flush">
   <div class="bar-head"><b>Записи</b><span class="s-meta">5 записей, осталось около 21 минуты</span><span class="p-gap"></span><button class="s-btn sm" data-add>[[plus]]Добавить файлы</button><button class="s-btn primary sm" data-run>[[play]]Начать</button></div>
   <div class="s-list">
-    <div class="s-row open" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Созвон с подрядчиком по монтажу, этап 2 – согласование</span><span> сроков.m4a</span></div><div class="s-meta">1 ч 2 мин · 3 участника · готова в GigaAM</div></div><span class="s-state run" data-live>[[loader-circle:s-spin]]Распознаётся, <span data-pct>42 %</span></span><div class="s-row-end"><button class="s-btn ghost icon sm" aria-expanded="true" data-more data-tip="Подробности" aria-label="Подробности">[[chevron-down]]</button></div></div>
+    <div class="s-row open" data-row><div class="s-row-main"><button class="s-play" data-tip="Прослушать" aria-label="Прослушать">[[play:solid]]</button><div><div class="s-name"><span>Созвон с подрядчиком по монтажу, этап 2 – согласование</span><span> сроков.m4a</span></div><div class="s-meta">1 ч 2 мин · 3 участника · готова в GigaAM</div></div><span class="s-state run" data-live>[[loader-circle:s-spin]]Распознаётся, <span data-pct>42 %</span></span><div class="s-row-end"><button class="s-btn ghost icon sm" aria-expanded="true" data-more data-tip="Подробности" aria-label="Подробности">[[chevron-down]]</button></div></div>
       <div class="s-more"><div><div class="s-more-in"><div class="s-bar live"><i style="transform:scaleX(.42)"></i></div><div class="s-meta s-num" data-left>Whisper medium · распознано 26 мин из 1 ч 2 мин · осталось около 9 мин</div></div></div></div></div>
-    <div class="s-row" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Интервью с кандидатом</span><span> 12.12.m4a</span></div><div class="s-meta">45 мин · число участников определится само</div></div><span class="s-state">[[clock]]В очереди, около 7 мин</span><div class="s-row-end"><button class="s-btn ghost icon sm" data-menu="users:Участники|pencil:Переименовать|folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
-    <div class="s-row sel" data-row><div class="s-row-main"><input type="checkbox" class="s-check" checked aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Планёрка</span><span> понедельник.m4a</span></div><div class="s-meta">1 ч 2 мин · 4 участника</div></div><span class="s-state warn">[[pause]]На паузе, готово 40 %</span><div class="s-row-end"><button class="s-btn sm">Продолжить</button><button class="s-btn ghost icon sm" data-menu="rotate-ccw:Распознать заново|pencil:Переименовать|folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
-    <div class="s-row" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" disabled aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Лекция про акустику</span><span> помещений.mp3</span></div><div class="s-meta err">Не удалось прочитать файл: повреждён заголовок mp3. Попробуйте сохранить запись заново.</div></div><span class="s-state err">[[circle-x]]Ошибка</span><div class="s-row-end"><button class="s-btn sm">Повторить</button><button class="s-btn ghost icon sm" data-menu="folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
-    <div class="s-row" data-row><div class="s-row-main"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-btn ghost icon sm" data-tip="Прослушать" aria-label="Прослушать">[[play]]</button><div><div class="s-name"><span>Созвон с подрядчиком по монтажу,</span><span> этап 1.m4a</span></div><div class="s-meta">1 ч 2 мин · Анна Котова, Игорь, Спикер 3 · GigaAM, Whisper medium</div></div><span class="s-state ok">[[circle-check]]Готово</span><div class="s-row-end"><button class="s-btn sm">Открыть</button><button class="s-btn ghost icon sm" data-menu="file-text:Текстовый файл|folder-open:Открыть папку|rotate-ccw:Распознать заново|pencil:Переименовать|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+    <div class="s-row" data-row><div class="s-row-main"><button class="s-play" data-tip="Прослушать" aria-label="Прослушать">[[play:solid]]</button><div><div class="s-name"><span>Интервью с кандидатом</span><span> 12.12.m4a</span></div><div class="s-meta">45 мин · число участников определится само</div></div><span class="s-state">[[clock]]В очереди</span><div class="s-row-end"><button class="s-btn ghost icon sm" data-menu="users:Участники|pencil:Переименовать|folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+    <div class="s-row" data-row><div class="s-row-main"><button class="s-play" data-tip="Прослушать" aria-label="Прослушать">[[play:solid]]</button><div><div class="s-name"><span>Планёрка</span><span> понедельник.m4a</span></div><div class="s-meta">1 ч 2 мин · 4 участника</div></div><span class="s-state warn">[[pause]]На паузе</span><div class="s-row-end"><button class="s-btn sm">Продолжить</button><button class="s-btn ghost icon sm" data-menu="rotate-ccw:Распознать заново|pencil:Переименовать|folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+    <div class="s-row" data-row><div class="s-row-main"><button class="s-play" disabled aria-label="Прослушать">[[play:solid]]</button><div><div class="s-name"><span>Лекция про акустику</span><span> помещений.mp3</span></div><div class="s-meta err">Не удалось прочитать файл: повреждён заголовок mp3. Попробуйте сохранить запись заново.</div></div><span class="s-state err">[[circle-x]]Ошибка</span><div class="s-row-end"><button class="s-btn sm">Повторить</button><button class="s-btn ghost icon sm" data-menu="folder-open:Открыть папку|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
+    <div class="s-row" data-row><div class="s-row-main"><button class="s-play" data-tip="Прослушать" aria-label="Прослушать">[[play:solid]]</button><div><div class="s-name"><span>Созвон с подрядчиком по монтажу,</span><span> этап 1.m4a</span></div><div class="s-meta">1 ч 2 мин · Анна Котова, Игорь, Спикер 3 · GigaAM, Whisper medium</div></div><span class="s-state ok">[[circle-check]]Готово</span><div class="s-row-end"><button class="s-btn sm">Открыть</button><button class="s-btn ghost icon sm" data-menu="file-text:Текстовый файл|folder-open:Открыть папку|rotate-ccw:Распознать заново|pencil:Переименовать|-|!trash-2:Убрать из списка" data-tip="Ещё" aria-label="Ещё">[[ellipsis]]</button></div></div></div>
   </div>
 </div></div>
 
 <h3 id="use-text">Расшифровка</h3>
-<p class="p-sub">Текст главный: 15 px, строка 24 px. Цвет принадлежит говорящему, голубой отмечает выделенное и звучащее слово. Нажмите «Слушать» внизу: подсветка едет по словам.</p>
+<p class="p-sub">Текст главный: 15 px, строка 24 px. Цвет принадлежит говорящему, мятный отмечает выделенное, коралловый – звучащее слово. Нажмите «Слушать» внизу: подсветка едет по словам.</p>
 <div class="duo wide"><div class="canvas flush">
   <div class="bar-head"><b>Созвон с подрядчиком, этап 1</b><span class="s-tag">GigaAM v4 RNN-T</span><span class="p-gap"></span><button class="s-btn ghost icon sm" data-tip="Отменить, Ctrl+Z" aria-label="Отменить">[[undo-2]]</button><button class="s-btn ghost icon sm" data-tip="Найти, Ctrl+F" aria-label="Найти">[[search]]</button><button class="s-btn primary sm">Сохранить</button></div>
   <div class="turns">
-    <div class="s-turn"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-time">0:00:00</button><button class="s-who" style="--v:var(--v0)"><i></i>Анна Котова</button><p class="s-say">Добрый день, коллеги. Давайте начнём с графика работ.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
-    <div class="s-turn"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-time">0:00:09</button><button class="s-who" style="--v:var(--v1)"><i></i>Игорь</button><p class="s-say">Да, у нас сдвинулась поставка кабеля, ориентировочно на четверг. Остальное идёт по плану, бригада выходит в понедельник, материалы для третьего этажа уже на складе.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
-    <div class="s-turn sel"><input type="checkbox" class="s-check" checked aria-label="Выбрать"><button class="s-time">0:00:18</button><button class="s-who" style="--v:var(--v0)"><i></i>Анна Котова</button><p class="s-say">Тогда монтаж лотков переносим на следующую неделю?</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
-    <div class="s-turn"><input type="checkbox" class="s-check" aria-label="Выбрать"><button class="s-time">0:00:27</button><button class="s-who" style="--v:var(--v2)"><i></i>Спикер 3</button><p class="s-say">Я бы предложил начать с третьего этажа, там всё уже готово.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+    <div class="s-turn"><button class="s-time">0:00:00</button><button class="s-who" style="--v:var(--v0)"><i></i>Анна Котова</button><p class="s-say">Добрый день, коллеги. Давайте начнём с графика работ.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+    <div class="s-turn"><button class="s-time">0:00:09</button><button class="s-who" style="--v:var(--v1)"><i></i>Игорь</button><p class="s-say">Да, у нас сдвинулась поставка кабеля, ориентировочно на четверг. Остальное идёт по плану, бригада выходит в понедельник, материалы для третьего этажа уже на складе.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+    <div class="s-turn sel"><button class="s-time">0:00:18</button><button class="s-who" style="--v:var(--v0)"><i></i>Анна Котова</button><p class="s-say">Тогда монтаж лотков переносим на следующую неделю?</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
+    <div class="s-turn"><button class="s-time">0:00:27</button><button class="s-who" style="--v:var(--v2)"><i></i>Спикер 3</button><p class="s-say">Я бы предложил начать с третьего этажа, там всё уже готово.</p><div class="s-ops"><button class="s-btn ghost icon sm" data-tip="Соединить с предыдущей" aria-label="Соединить">[[arrow-up-to-line]]</button><button class="s-btn ghost icon sm" data-tip="Отметить" aria-label="Отметить">[[flag]]</button><button class="s-btn ghost icon sm" data-tip="Удалить реплику" aria-label="Удалить реплику">[[trash-2]]</button></div></div>
   </div>
   <div class="foot"><button class="s-btn icon" data-play data-tip="Слушать, пробел" aria-label="Слушать">[[play:solid]]</button><span class="s-roll" data-pos>0:00:12</span><input type="range" class="s-range" value="20" style="--p:20%" aria-label="Место в записи"><span class="s-num s-meta">1:02:05</span><button class="s-btn ghost sm" data-menu="0,75×|1×|1,25×|1,5×|2×">1×</button><button class="s-btn ghost icon sm" data-tip="Громкость" aria-label="Громкость">[[volume-2]]</button></div>
 </div></div>
@@ -118,7 +120,7 @@ body{margin:0}
 </div></div></div>
 
 <h2 id="motion">Движение</h2>
-<p class="p-sub" style="margin-top:4px">Приёмы Animate UI, переписанные без библиотек. Чтобы рассмотреть, включите «Медленно» вверху. Если в Windows выключены эффекты, движения почти нет.</p>
+<p class="p-sub" style="margin-top:4px">Приёмы Animate UI и пружины из Motion. Чтобы рассмотреть, включите «Медленно» вверху. Если в Windows выключены эффекты, движения почти нет.</p>
 <div class="duo wide"><div class="canvas flush mo">
   <div><b>Смена темы</b><p>Новая тема открывается кругом от места нажатия</p><div class="mo-do"><button class="s-btn" data-flip-theme>[[moon]]Сменить тему</button></div></div>
   <div><b>Главная кнопка</b><p>Волна от места нажатия, сжатие и пружина обратно</p><div class="mo-do"><button class="s-btn primary">[[play]]Начать</button><button class="s-btn danger">Удалить</button></div></div>
@@ -138,17 +140,17 @@ body{margin:0}
 
 <h2 id="base">Основа</h2>
 <h3 id="base-color">Цвета</h3>
-<p class="p-sub">Серые с лёгким холодным оттенком, как сейчас в sayso. Голубой означает одно из двух: «нажмите сюда» или «выбрано, идёт». В светлой теме он темнее, иначе белая надпись не читается.</p>
+<p class="p-sub">Тёмно-синие поверхности, поверх – стекло. Мятный означает одно из двух: «нажмите сюда» или «выбрано, идёт». В светлой теме он темнее, иначе белая надпись не читается.</p>
 <div class="duo"><div class="canvas"><div class="sw">
   <div><i style="--c:var(--background)"></i>Фон</div><div><i style="--c:var(--surface1)"></i>Панель</div><div><i style="--c:var(--surface2)"></i>Подложка</div><div><i style="--c:var(--surface3)"></i>Дорожка</div>
   <div><i style="--c:var(--text1)"></i>Текст</div><div><i style="--c:var(--text2)"></i>Второй</div><div><i style="--c:var(--text3)"></i>Подписи</div><div><i style="--c:var(--text4)"></i>Выключено</div>
-  <div><i style="--c:var(--accent)"></i>Голубой</div><div><i style="--c:var(--accent-subtle)"></i>Выбранная строка</div><div><i style="--c:var(--danger)"></i>Запись, удаление</div><div><i style="--c:var(--success)"></i>Готово</div><div><i style="--c:var(--warning)"></i>Пауза</div><div><i style="--c:var(--error)"></i>Ошибка</div>
+  <div><i style="--c:var(--accent)"></i>Мятный</div><div><i style="--c:var(--accent-subtle)"></i>Выбранная строка</div><div><i style="--c:var(--danger)"></i>Запись, удаление</div><div><i style="--c:var(--success)"></i>Готово</div><div><i style="--c:var(--warning)"></i>Пауза</div><div><i style="--c:var(--error)"></i>Ошибка</div>
 </div></div></div>
 <h3 id="base-voice">Говорящие</h3>
-<p class="p-sub">Восемь цветов одной яркости. Голубого среди них нет, чтобы первый говорящий не выглядел кнопкой. Рядом всегда имя.</p>
+<p class="p-sub">Восемь цветов одной яркости. Первый – сиреневый, чтобы первый говорящий не выглядел кнопкой. Рядом всегда имя.</p>
 <div class="duo"><div class="canvas"><div class="line" data-voices></div></div></div>
 <h3 id="base-type">Шрифт</h3>
-<p class="p-sub">Inter лежит в программе двумя файлами, 67 КБ, интернет не нужен. Сравните с Segoe UI переключателем вверху.</p>
+<p class="p-sub">Manrope лежит в программе двумя файлами, 37 КБ, интернет не нужен. Сравните с Segoe UI переключателем вверху.</p>
 <div class="duo"><div class="canvas"><div class="ty">
   <span class="cap">40 / 500</span><span class="s-clock">1:02:05</span>
   <span class="cap">18 / 600</span><span style="font-size:18px;line-height:26px;font-weight:600">Модели распознавания</span>
@@ -172,7 +174,7 @@ body{margin:0}
 
 <h2 id="act">Действия</h2>
 <h3 id="act-btn">Кнопки</h3>
-<p class="p-sub">Голубая одна на экран. При нажатии любая кнопка сжимается до 95 % и пружинит обратно. Голубая и красная чуть растут при наведении и пускают волну.</p>
+<p class="p-sub">Мятная одна на экран. При нажатии любая кнопка сжимается до 95 % и пружинит обратно. Мятная и красная чуть растут при наведении и пускают волну.</p>
 <div class="duo"><div class="canvas">
   <div class="line"><span class="cap">Виды</span><button class="s-btn primary">[[play]]Начать</button><button class="s-btn">Открыть папку</button><button class="s-btn ghost">Отмена</button><button class="s-btn danger">Удалить</button></div>
   <div class="line"><span class="cap">Наведение</span><button class="s-btn primary is-hover">[[play]]Начать</button><button class="s-btn is-hover">Открыть папку</button><button class="s-btn ghost is-hover">Отмена</button><button class="s-btn danger is-hover">Удалить</button></div>
@@ -281,7 +283,7 @@ function setTheme(v) {
   $$('[data-set="theme"] button').forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
   $$(".duo").forEach(d => [...d.children].forEach(c => c.style.display = v === "both" || c.dataset.theme === v ? "" : "none")); placeAll(); $$(".turns").filter(t => t.offsetWidth && t._word).slice(0, 1).forEach(t => saysoUI.hear(t._word));
 }
-function setFont(v) { document.documentElement.style.setProperty("--font-sans", v === "segoe" ? '"Segoe UI",system-ui,sans-serif' : '"Inter","Segoe UI",system-ui,sans-serif'); placeAll(); }
+function setFont(v) { document.documentElement.style.setProperty("--font-sans", v === "segoe" ? '"Segoe UI",system-ui,sans-serif' : '"Manrope","Segoe UI",system-ui,sans-serif'); placeAll(); }
 const items = s => s.split("|").map(x => { if (x === "-") return x; const danger = x[0] === "!", p = (danger ? x.slice(1) : x).split(":"); return p.length > 1 ? { icon: p[0], text: p[1], danger } : { text: p[0] }; });
 document.addEventListener("click", e => {
   const t = s => e.target.closest(s); let b;
@@ -300,7 +302,7 @@ document.addEventListener("click", e => {
   else if ((b = t("[data-more-text]"))) { const p = b.parentNode.querySelector("[data-say]"), more = ["Поставка кабеля сдвинулась на четверг. ", "Бригада выходит в понедельник, материалы уже на складе. ", "Начать лучше с третьего этажа. "]; p._n = (p._n || 0); if (p._n === 3) { p.textContent = "Давайте начнём с графика работ. "; p._n = 0; } saysoUI.say(p, more[p._n++]); }
   else if ((b = t("[data-run]"))) run(b.closest(".canvas"));
   else if ((b = t("[data-add]"))) { const l = b.closest(".canvas").querySelector(".s-list"), names = ["Обзвон поставщиков", "Заметки к совещанию"];
-    names.forEach((n, i) => { const r = l.children[1].cloneNode(true); r.hidden = false; r.querySelector(".s-name").innerHTML = `<span>${n}</span><span>.m4a</span>`; r.querySelector(".s-check").checked = false; r.hidden = true; l.append(r); saysoUI.back(r, i * 2); }); }
+    names.forEach((n, i) => { const r = l.children[1].cloneNode(true); r.hidden = false; r.querySelector(".s-name").innerHTML = `<span>${n}</span><span>.m4a</span>`; r.classList.remove("sel"); r.hidden = true; l.append(r); saysoUI.back(r, i * 2); }); }
   else if ((b = t("[data-play]"))) play(b);
   else if ((b = t("[data-rec]"))) record(b);
   else if ((b = t("[data-choose] button"))) { saysoUI.choose(b); const p = b.closest(".canvas").querySelector("[data-panes]"); if (p && b.closest(".s-tabs")) saysoUI.slide(p, $$("button", b.parentNode).indexOf(b)); }
@@ -341,10 +343,10 @@ function record(b) {
 let speed = 1; const slow = () => { if (speed === 1) return; document.getAnimations().forEach(a => { if (a.playbackRate !== speed) a.playbackRate = speed; }); requestAnimationFrame(slow); };
 function setSpeed(v) { speed = v; if (v === 1) document.getAnimations().forEach(a => a.playbackRate = 1); else slow(); }
 document.addEventListener("input", e => { if (e.target.matches(".s-range")) e.target.style.setProperty("--p", e.target.value + "%"); });
-document.addEventListener("change", e => { const r = e.target.matches(".s-check") && e.target.closest(".s-row,.s-turn"); if (r) r.classList.toggle("sel", e.target.checked); });
+document.addEventListener("click", e => { const r = (e.ctrlKey || e.metaKey) && e.target.closest(".s-turn"); if (r) r.classList.toggle("sel"); });
 $$("[data-dropzone]").forEach(z => { z.ondragover = e => { e.preventDefault(); z.classList.add("over"); }; z.ondragleave = z.ondrop = e => { e.preventDefault(); z.classList.remove("over"); }; });
 const q = new URLSearchParams(location.search); // ?theme=dark&font=segoe
-setFont(q.get("font") || "inter"); setTheme(q.get("theme") || "dark");
+setFont(q.get("font") || "manrope"); setTheme(q.get("theme") || "dark");
 document.fonts.ready.then(placeAll); addEventListener("resize", placeAll);
 </script>
 </body></html>

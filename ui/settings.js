@@ -5,18 +5,14 @@
 const setDlg = $("set"), setOpener = $("openSet"), navs = [...document.querySelectorAll("#navList button")], parts = [...setDlg.querySelectorAll(".part")];
 let part = "models";
 function goPart(name, still) {
-  const from = navs.findIndex(b => b.dataset.go === part), to = navs.findIndex(b => b.dataset.go === name), m = setDlg.querySelector(".nav-mark");
+  const from = navs.findIndex(b => b.dataset.go === part), to = navs.findIndex(b => b.dataset.go === name);
   part = name;
   navs.forEach((b, i) => { b.setAttribute("aria-selected", String(i === to)); b.tabIndex = i === to ? 0 : -1; });
   parts.forEach(p => p.hidden = p.dataset.part !== name);
   const shown = parts.find(p => !p.hidden);
-  if (navs[to].offsetWidth) {
-    if (still) m.style.transition = "none";
-    m.style.transform = `translateY(${navs[to].offsetTop}px)`;
-    if (still) { m.offsetWidth; m.style.transition = ""; }
-  }
+  if (navs[to].offsetWidth) saysoUI.mark(setDlg.querySelector("#navList>.s-mark"), 0, navs[to].offsetTop, 0, still);
   shown.querySelectorAll(".s-seg").forEach(g => saysoUI.place(g, true));
-  if (!still && from !== to) saysoUI.move(shown, {opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"], filter: ["blur(4px)", "blur(0)"]}, {duration: 300, easing: saysoUI.ease("ease-out")});
+  if (!still && from !== to) saysoUI.move(shown, {opacity: [0, 1], transform: [`translateY(${to > from ? 16 : -16}px)`, "none"]}, {duration: 280, easing: saysoUI.ease("ease-out")});
 }
 setOpener.onclick = e => {   // растёт из своей кнопки: точка роста – середина кнопки в координатах окна
   if (setDlg.open) return;
@@ -42,10 +38,10 @@ navs.forEach((b, i) => {
 });
 setDlg.querySelectorAll(".part-in").forEach(p => p.addEventListener("scroll", () => p.parentNode.classList.toggle("rolled", p.scrollTop > 0)));
 
-// ---------------------------------------------------------------- внешний вид: тема, шрифт, меньше движения
+// ---------------------------------------------------------------- внешний вид: тема, стекло, шрифт, меньше движения
 // всё сохраняется в settings.json (app.py, set_look), а при запуске приходит в адресе страницы: вид ставится до первого показа
 const page = document.documentElement, night = matchMedia("(prefers-color-scheme: dark)");
-const look = {theme: page.dataset.look || "auto", font: page.dataset.font || "inter", calm: page.dataset.calm === "1"};
+const look = {theme: page.dataset.look || "auto", font: page.dataset.font || "manrope", calm: page.dataset.calm === "1", glass: !page.hasAttribute("data-solid")};
 const tone = v => v === "auto" ? (night.matches ? "dark" : "light") : v;
 async function saveLook(changes) {
   Object.assign(look, changes); keepLook();
@@ -54,16 +50,19 @@ async function saveLook(changes) {
 }
 function keepLook() {   // и в адрес: перезагруженная страница сразу будет такой же
   const q = new URLSearchParams(location.search);
-  q.set("theme", look.theme); q.set("font", look.font); q.set("calm", look.calm ? "1" : "0");
+  q.set("theme", look.theme); q.set("font", look.font); q.set("calm", look.calm ? "1" : "0"); q.set("glass", look.glass ? "1" : "0");
   history.replaceState(null, "", "?" + q);
 }
 function applyLook(s) {   // при запуске: в адресе мог остаться вид прежнего запуска страницы, сохранён – этот
-  if (s.theme !== look.theme) { look.theme = s.theme; page.dataset.look = s.theme; setDlg.querySelector(`[name=look][value="${s.theme}"]`).checked = true; page.dataset.theme = tone(s.theme); }
+  if (s.theme !== look.theme) { look.theme = s.theme; page.dataset.look = s.theme; setDlg.querySelector(`[name=look][value="${s.theme}"]`).checked = true; setTheme(tone(s.theme)); }
   if (s.font !== look.font) { look.font = s.font; page.dataset.font = s.font; fontBtns.forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === s.font))); placeTabs(); }
   if (s.calm !== look.calm) { look.calm = s.calm; showCalm(); }
+  if ("glass" in s && s.glass !== look.glass) { look.glass = s.glass; showGlass(); }
   keepLook();
 }
-night.addEventListener("change", () => { if (look.theme === "auto") page.dataset.theme = tone("auto"); });
+function frame() { if (api) api.frame(page.dataset.theme === "dark"); }   // верхняя полоса окна – под тему
+function setTheme(v) { page.dataset.theme = v; frame(); glass.look(); drawBig(); drawStrip(); if (!$("none").hidden) drawHush(0); }   // фон, панель и волны – картинки: каждой теме свои
+night.addEventListener("change", () => { look.theme === "auto" ? setTheme(tone("auto")) : frame(); });   // Windows сменила тему – полосу она тоже перекрасила
 setDlg.querySelector(`[name=look][value="${look.theme}"]`).checked = true;
 // волна темы – от места нажатия, с клавиатуры – от середины карточки
 let press = null;
@@ -72,8 +71,12 @@ $("looks").onchange = e => {
   const v = tone(e.target.value), r = e.target.closest(".look").getBoundingClientRect();
   const at = press || {clientX: r.left + r.width / 2, clientY: r.top + r.height / 2, detail: 1};
   press = null; saveLook({theme: e.target.value});
-  if (v !== page.dataset.theme) saysoUI.theme(() => { page.dataset.theme = v; }, at);
+  if (v !== page.dataset.theme) saysoUI.theme(() => setTheme(v), at);
 };
+// «Стекло» выключено – панели сплошные: видеокарта не размывает то, что под ними
+function showGlass() { $("glassOn").checked = look.glass; page.toggleAttribute("data-solid", !look.glass); }
+$("glassOn").onchange = e => { saveLook({glass: e.target.checked}); showGlass(); };
+showGlass();
 const fontBtns = [...$("font").querySelectorAll("button")];
 fontBtns.forEach(b => {
   b.setAttribute("aria-pressed", String(b.dataset.v === look.font));
@@ -142,7 +145,7 @@ const FAMILIES = [
   {title: "Разметка голоса", sub: "для «Спикеров»", has: r => r.group === "roles"},
 ];
 const ABOUT = {
-  "gigaam-v4-rnnt": "Самая быстрая.", "gigaam-v4-rnnt-cpp": "RNN-T, но и на видеокарте. На проверке.", "gigaam-v4-ctc": "Немного медленнее RNN-T.", "gigaam-ml-v2": "И ещё 19 языков. Медленнее v4 в 2–3 раза.",
+  "gigaam-v4-rnnt": "Самая быстрая.", "gigaam-v4-rnnt-cpp": "RNN-T, но и на видеокарте. На проверке.", "gigaam-v4-ctc": "Немного медленнее RNN-T.", "gigaam-ml-v2": "И ещё 19 языков. Медленнее v4 в 2–\u20603 раза.",
   "whisper-small": "Самая быстрая из Whisper.", "whisper-medium": "Хорошо пишет английские названия.",
   "whisper-large-v3-turbo": "Точнее medium. Быстрее с NVIDIA.", "whisper-large-v3": "Самая точная и самая медленная.",
   openvino: "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше.",

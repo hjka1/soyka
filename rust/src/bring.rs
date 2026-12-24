@@ -42,7 +42,7 @@ pub fn bring(src: &Path, home: &Path) -> Result<Vec<String>> {
 
     let mut names = vec![];
     for (key, title) in [("me", "имя"), ("models_dir", "папка моделей"), ("recordings_dir", "папка записей"), ("theme", "тема"), ("font", "шрифт"),
-                         ("calm", "меньше движения"), ("default_model", "модель по умолчанию")] {
+                         ("calm", "меньше движения"), ("glass", "стекло"), ("default_model", "модель по умолчанию")] {
         let Some(v) = old.get(key).filter(|_| !new.contains_key(key)) else { continue };
         let v = match v.as_str() {
             Some(m) if key == "default_model" && models::get(m).is_none() => continue, // такой модели здесь нет: останется своя

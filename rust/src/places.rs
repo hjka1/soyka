@@ -248,14 +248,15 @@ pub fn queue() -> PathBuf {
 pub fn look() -> Value {
     let s = settings().unwrap_or_default();
     let pick = |k: &str| look_values(k).into_iter().find(|v| s.get(k) == Some(v)).unwrap_or_else(|| look_values(k).remove(0));
-    json!({"theme": pick("theme"), "font": pick("font"), "calm": pick("calm")})
+    json!({"theme": pick("theme"), "font": pick("font"), "calm": pick("calm"), "glass": pick("glass")})
 }
 
 pub fn look_values(key: &str) -> Vec<Value> {
     match key {
         "theme" => vec![json!("auto"), json!("light"), json!("dark")],
-        "font" => vec![json!("inter"), json!("segoe")],
+        "font" => vec![json!("manrope"), json!("segoe")],
         "calm" => vec![json!(false), json!(true)],
+        "glass" => vec![json!(true), json!(false)],
         _ => vec![],
     }
 }

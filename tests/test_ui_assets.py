@@ -34,3 +34,14 @@ def test_icons_used_by_the_window_exist():
         text = (UI / js).read_text(encoding="utf-8")
         used |= set(re.findall(r'\b(?:I|saysoUI\.icon)\("([a-z0-9-]+)"', text)) | set(re.findall(r'\bicon: "([a-z0-9-]+)"', text))
     assert used and used <= have
+
+
+def test_window_frame_has_the_background_of_the_theme():
+    """Полоса окна красится из программы, фон – из стилей: цвета должны быть одни."""
+    css = (UI / "sayso-ui.css").read_text(encoding="utf-8")
+    light, dark = re.findall(r"--background:(#\w{6})", css)[:2]
+    rust = (UI.parent / "rust/window/src/main.rs").read_text(encoding="utf-8")
+    py = (UI.parent / "app.py").read_text(encoding="utf-8")
+    assert f'DARK, LIGHT = "{dark}", "{light}"' in py
+    for name, c in (("BACK_DARK", dark), ("BACK_LIGHT", light)):
+        assert f"{name}: (u8, u8, u8) = {tuple(bytes.fromhex(c[1:]))};" in rust

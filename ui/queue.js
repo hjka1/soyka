@@ -5,8 +5,13 @@ const rows = new Map();     // id записи -> её строка
 const opened = new Set();   // у каких записей раскрыт список расшифровок
 const renameErr = {};       // id -> {msg, busy, name}: ошибка переименования, пока её не закрыли
 const returning = new Set();   // возвращаются «Вернуть»
-let editing = "", lift = null, dropAt = null, drawn = false;
+let editing = "", lift = null, drawn = false;
+let landed = null;   // большая карточка перелетает: досрочно закончить перелёт
+let bigNow = "", turning = null;   // чья карточка сейчас большая; она меняется прямо сейчас – обещание, что новая уже на экране
 const itemOf = id => snap && snap.items.find(x => x.id === id);
+// большая карточка – у записи в работе; очередь остановлена – у первой, что на паузе
+const bigId = () => { const x = snap && (itemOf(snap.running) || snap.items.find(x => x.state === "paused")); return x ? x.id : ""; };
+const doneOf = it => it.state === "running" ? share(it) : it.total ? it.pos / it.total : 0;
 const modelTitle = t => ((info && info.models.find(m => m.key === t)) || modelRows.find(r => r.key === t) || {}).title || t;
 
 // ---------------------------------------------------------------- слова
@@ -33,8 +38,7 @@ const state = (cls, icon, text) => `<span class="s-state ${cls}">${icon}<span>${
 function stateHtml(it) {
   const s = it.state, l = live[it.id];
   if (s === "running") return snap.stopping ? state("warn", I("loader-circle", "s-spin"), "Останавливаю…")
-    : snap.paused ? state("warn", I("pause"), "На паузе")
-    : l && l.stages.length ? `<span class="s-state run">${I("loader-circle", "s-spin")}<span data-run></span></span>` : state("run", I("loader-circle", "s-spin"), "Запуск…");
+    : snap.paused ? state("warn", I("pause"), "На паузе") : state("run", "<i></i>", l && l.stages.length ? "Распознаётся" : "Запуск…");
   if (s === "paused") return state("warn", I("pause"), "На паузе");
   if (s === "missing") return state("warn", I("triangle-alert"), "Нет файла");
   if (s === "error") return state("err", I("circle-x"), "Ошибка");
@@ -56,21 +60,29 @@ function crowd(it) {
     : n ? `<span class="s-person num" data-tip="Участников">${I("users")}${n}</span>` : "")
     + it.people.map(p => can ? chip(p).replace(/<\/span>$/, `<button data-do="unperson" data-name="${esc(p)}" data-tip="Убрать" aria-label="Убрать: ${esc(p)}">${I("x")}</button></span>`) : chip(p)).join("");
 }
-const openBtn = (it, v, ghost) => v.review ? `<button class="s-btn sm${ghost ? " ghost" : ""}" data-do="open" data-tag="${esc(v.tag)}">Открыть</button>`
-  : `<button class="s-btn sm${ghost ? " ghost" : ""}" data-do="folder" data-tag="${esc(v.tag)}" data-tip="Распознана без спикеров: править нечего, текст – в папке">Папка</button>`;
+const openBtn = (it, v, ghost) => v.review ? `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="open" data-tag="${esc(v.tag)}">Открыть</button>`
+  : `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="folder" data-tag="${esc(v.tag)}" data-tip="Распознана без спикеров: править нечего, текст – в папке">Папка</button>`;
+const menuBtn = `<button class="s-btn ghost icon" data-do="menu" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button>`;
+const titleHtml = it => `<div class="title"><div class="s-name" data-name="${esc(it.name)}"><span>${esc(it.name)}</span><span></span></div>${it.state === "missing" ? "" : `<button class="pen" data-do="pen" data-tip="Переименовать" aria-label="Переименовать ${esc(it.name)}">${I("pencil")}</button>`}</div>`;
+const timeHtml = it => it.duration ? `<span class="s-meta">${long(it.duration)}</span>` : "";
+function bigHtml(it) {   // запись в работе: проценты и волна, которая заполняется слева направо (рисунок условный, не по звуку)
+  const grip = it.state === "paused" ? `<button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>` : "";   // в работе – первая, её не двигают
+  return grip + `<div class="now-top"><div style="min-width:0">${titleHtml(it)}<div class="about">${stateHtml(it)}${timeHtml(it)}${crowd(it)}`
+    + `<button class="s-btn ghost icon sm" data-do="play" aria-label="Слушать ${esc(it.name)}">${I("play")}</button>${menuBtn.replace("icon", "icon sm")}</div></div>`
+    + `<div class="pct"><span data-done></span><small>%</small></div></div><canvas class="wave" aria-hidden="true"></canvas><div class="ends"><span data-at></span><span>${it.duration ? hm(it.duration) : ""}</span></div>` + notes(it);
+}
 function rowHtml(it) {
   const s = it.state, all = it.versions || [], work = s === "running" || s === "paused", done = s === "done";
   const top = done ? all.find(v => v.tag === it.result) || all[0] : null, rest = work ? [] : all.filter(v => v !== top);   // top – какую расшифровку открывает «Открыть»
-  const by = top && (all.length > 1 || top.tag !== snap.model_key) ? `<div class="by"><span data-full>${esc(modelTitle(top.tag))}</span></div>` : "";
-  const fan = rest.length ? `<button class="fan" data-do="fan" data-n="${Math.min(rest.length, 2)}" aria-expanded="false" data-tip="Есть и в ${esc(rest.map(v => modelTitle(v.tag)).join(", "))}" aria-label="Другие расшифровки"><i></i><i></i><i>${I("chevron-down")}</i></button>` : "";
+  const by = top && (all.length > 1 || top.tag !== snap.model_key) ? `<div class="by" data-full>${esc(modelTitle(top.tag))}</div>` : "";
+  const fan = rest.length ? `<button class="s-btn ghost icon fan" data-do="fan" aria-expanded="false" data-tip="Есть и в ${esc(rest.map(v => modelTitle(v.tag)).join(", "))}" aria-label="Другие расшифровки">${I("chevron-down")}</button>` : "";
   const vers = rest.length ? `<ul class="vers">${all.map((v, k) => `<li style="--i:${k}"><b>${esc(modelTitle(v.tag))}${v.tag === snap.model_key ? '<span class="s-tag">выбрана</span>' : ""}</b><span class="s-meta">${whenText(v.when)}</span><span class="s-row-end">${openBtn(it, v, true)}<button class="s-btn ghost icon sm" data-do="ver" data-tag="${esc(v.tag)}" data-tip="Ещё" aria-label="Ещё, ${esc(modelTitle(v.tag))}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
-  const inside = work ? `<div class="s-bar ${s === "paused" || snap.paused || snap.stopping ? "warn" : "live"}"><i data-bar></i></div>` : vers;
-  return `<div class="s-row-main">${s === "running" ? "<span></span>" : `<button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>`}`
-    + `<button class="s-btn ghost icon sm row-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="Слушать ${esc(it.name)}">${I("play")}</button>`
-    + `<div style="min-width:0"><div class="title"><div class="s-name" data-name="${esc(it.name)}"><span>${esc(it.name)}</span><span></span></div>${s === "missing" ? "" : `<button class="pen" data-do="pen" data-tip="Переименовать" aria-label="Переименовать ${esc(it.name)}">${I("pencil")}</button>`}</div>`
-    + `<div class="about">${it.duration ? `<span class="s-meta">${long(it.duration)}</span>` : ""}${crowd(it)}</div></div>`
-    + `<div style="min-width:0">${stateHtml(it)}${by}</div><div>${fan}</div>`
-    + `<div class="s-row-end">${top ? openBtn(it, top) : ""}<button class="s-btn ghost icon sm" data-do="menu" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button></div></div>`
+  const inside = work ? `<div class="s-bar warn"><i data-bar></i></div>` : vers;
+  return `<div class="s-row-main"><button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>`
+    + `<button class="s-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="Слушать ${esc(it.name)}">${I("play", "solid")}</button>`
+    + `<div style="min-width:0">${titleHtml(it)}<div class="about">${timeHtml(it)}${crowd(it)}</div></div>`
+    + `<div style="min-width:0">${stateHtml(it)}${by}</div>`
+    + `<div class="s-row-end">${fan}${top ? openBtn(it, top) : ""}${menuBtn}</div></div>`
     + notes(it) + (inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : "");
 }
 function notes(it) {   // под строкой: почему не распознана и что с именем
@@ -84,22 +96,59 @@ function drawRow(it) {
   const fresh = !e;
   if (fresh) { e = document.createElement("div"); e.className = "s-row"; e.dataset.id = it.id; rows.set(it.id, e); }
   if (editing === it.id) return e;   // пока имя правят, строку не трогать
-  const html = rowHtml(it);
+  const big = it.id === bigNow, html = big ? bigHtml(it) : rowHtml(it);
   if (e._html !== html) {
+    e.classList.toggle("now", big); e.classList.toggle("glass", big);
     const at = !fresh && e.contains(document.activeElement) ? document.activeElement.dataset : null;
     e.innerHTML = html; e._html = html;
     const p = e.querySelector("[data-do=play]"); markPlay(p, it.id === pl.id, true);
     if (at && at.do) { const b = e.querySelector(`[data-do="${at.do}"]${at.tag ? `[data-tag="${CSS.escape(at.tag)}"]` : ""}`) || e.querySelector("[data-do=menu]"); b.focus({preventScroll: true}); }
-    if (!fresh) { e.offsetHeight; fitRow(e); }   // раскрытие полосы – переходом: сначала свёрнутая
+    if (!fresh && !turning) { e.offsetHeight; fitRow(e); }   // раскрытие полосы – переходом: сначала свёрнутая
   }
   const b = e.querySelector("[data-bar]"), fan = e.querySelector(".fan"), on = !!b || (!!fan && opened.has(it.id));
-  if (b) b.style.transform = `scaleX(${it.state === "running" ? share(it) : it.total ? it.pos / it.total : 0})`;
+  if (b) b.style.transform = `scaleX(${doneOf(it)})`;
+  if (big) drawBig();
   e.classList.toggle("open", on);
   if (fan) fan.setAttribute("aria-expanded", String(on));
   return e;
 }
-function drawQueue() {
-  if (lift) return;   // строку несут – список дорисуется, когда отпустят
+function drawQueue() {   // -> обещание: список на экране
+  if (lift) return Promise.resolve();   // строку несут – список дорисуется, когда отпустят
+  if (turning) return turning.then(drawQueue);
+  const was = bigNow, now = bigId();
+  if (now === was || !drawn || editing || tabNow !== "t-queue" || document.hidden || !saysoUI.springy()) { bigNow = now; putRows(); return Promise.resolve(); }
+  return turning = turn(was, now).finally(() => { turning = null; });
+}
+// запись дораспозналась: большая карточка сжимается в строку, следующая строка вырастает в большую. Участвуют только видимые
+async function turn(was, now) {
+  if (landed) landed();
+  const box = $("queue"), b = $("list").getBoundingClientRect(), seen = () => [...box.children].filter(e => { const r = e.getBoundingClientRect(); return !e.hidden && r.height && r.bottom > b.top - 80 && r.top < b.bottom + 80; });
+  const parts = e => [e, ...e.querySelectorAll(".s-name,.about,.pct,.wave,.ends,.s-play,.s-row-end,.s-state,.grip")];
+  const tag = () => {   // углы не сплющиваются на лету, только если Motion знает радиус каждого заранее
+    for (const e of seen()) {
+      e.dataset.layoutId = e.dataset.id; e.style.contentVisibility = "visible"; const r = e.classList.contains("now") ? "26px" : "22px"; e.style.borderRadius = r;
+      Motion.animate(e, {borderTopLeftRadius: r, borderTopRightRadius: r, borderBottomLeftRadius: r, borderBottomRightRadius: r}, {duration: 0});
+      if (e.dataset.id === was || e.dataset.id === now) parts(e).slice(1).forEach(x => { x.dataset.layout = ""; if (x.matches(".s-name")) x.dataset.layoutId = e.dataset.id + "-n"; });
+    }
+  };
+  tag();
+  const go = await Motion.animateLayout(box, () => { bigNow = now; putRows(); tag(); fitRows(); }, saysoUI.spring(.5));
+  for (const id of [was, now]) { const e = rows.get(id); if (e) parts(e).slice(1).forEach(x => { if (!x.matches(".s-name")) x.animate({opacity: [0, 0, 1]}, {duration: 420, easing: "ease-out"}); }); }
+  const tidy = landed = () => {   // долетели – или строку берут в руку раньше: снова обычные строки. Снимается только то, что поставил перелёт
+    if (landed !== tidy) return;
+    landed = null; if (go && go.complete) go.complete();
+    for (const e of box.children) {
+      if (!e.dataset.layoutId) continue;
+      delete e.dataset.layoutId;
+      e.style.transform = "";
+      for (const x of e.querySelectorAll("[data-layout]")) { delete x.dataset.layout; delete x.dataset.layoutId; x.style.transform = x.style.transformOrigin = ""; }
+    }
+    const strip = () => { if (landed || turning) return; for (const e of box.children) { for (const p of ["content-visibility", "border-radius", "transform-origin", "opacity"]) e.style.removeProperty(p); if (e.style.transform === "none") e.style.transform = ""; } };
+    strip(); requestAnimationFrame(() => requestAnimationFrame(strip));   // остановленная Motion пишет последний кадр чуть позже; сдвиг строки в руке не трогать
+  };
+  Promise.resolve(go && go.finished).catch(() => {}).then(() => setTimeout(tidy, 60));
+}
+function putRows() {
   const box = $("queue"), fresh = [], ids = new Set(snap.items.map(x => x.id));
   for (const [id, e] of rows) if (!ids.has(id) && !e._gone) { e.remove(); rows.delete(id); opened.delete(id); }
   let prev = null;
@@ -112,29 +161,41 @@ function drawQueue() {
     if (add) fresh.push(e);
     prev = e;
   }
-  empty(); fitRows();
+  empty(); if (!turning) fitRows();
   if (fresh.length && drawn) arrive(fresh);
   drawn = true;
   tick();
 }
-function empty() { const no = !$("queue").children.length; $("queue").hidden = no; $("none").hidden = !no; }
-function tick() {   // ход записи в работе: события идут часто, поэтому меняются только числа
-  const it = snap && itemOf(snap.running), e = it && rows.get(it.id);
-  if (e) {
-    const t = e.querySelector("[data-run]"), b = e.querySelector("[data-bar]"), s = share(it);
-    if (t) t.textContent = `Распознаётся, ${Math.min(99, Math.round(s * 100))} %`;
-    if (b) b.style.transform = `scaleX(${s})`;
-  }
-  drawFootText(); drawTotal();
+// пустой список и «отпустите, чтобы добавить» – один экран: тихая волна, которая поднимается навстречу файлам
+let over = 0, rise = 0, swell = null, aimX = .5, noneT = 0;   // over – сколько файлов держат над окном; rise – насколько поднялась волна, 0–1; aimX – где держат
+function empty() {
+  const no = !$("queue").children.length, n = $("none"), show = no || over > 0, pane = $("t-queue");
+  $("queue").hidden = no; clearTimeout(noneT); pane.classList.toggle("over", over > 0);
+  if (show) { n.classList.remove("off"); if (n.hidden) { n.hidden = false; saysoUI.move(n, {opacity: [0, 1]}, {duration: 180, easing: "ease-out"}); } }
+  else { if (!n.hidden) { n.classList.add("off"); noneT = setTimeout(() => { n.hidden = true; }, 200); } return; }
+  n.classList.toggle("over", over > 0); n.classList.toggle("lay", over > 0 && !no);
+  $("noneT").textContent = over > 1 ? `Отпустите, чтобы добавить ${over} ${plural(over, "файл", "файла", "файлов")}` : over ? "Отпустите, чтобы добавить" : "Перетащите сюда записи или папку";
+  $("noneP").textContent = over ? "Встанут в конец очереди. Исходные файлы останутся на месте." : "m4a, mp3, wav, mp4 и другие. Исходные файлы останутся на месте.";
+  drawHush(0);
 }
-function renderRunning() { const it = snap && itemOf(snap.running); if (it && !lift) drawRow(it); tick(); renderRecJob(); }
+const drawHush = t => glass.hush($("hush"), rise, aimX, calmNow() ? 0 : t);
+function drawBig(t = 0) {   // большая карточка: t – время для дрожи листьев у бегунка; меняется только то, что изменилось
+  const it = itemOf(bigNow), e = it && rows.get(it.id), c = e && e.querySelector(".wave");
+  if (!c) return;
+  const s = doneOf(it), put = (q, v) => { const x = e.querySelector(q); if (x && x.textContent !== v) x.textContent = v; };
+  put("[data-done]", String(Math.min(99, Math.floor(s * 100)))); put("[data-at]", it.duration ? hm(s * it.duration) : "");
+  if (tabNow === "t-queue") glass.wave(c, s, it.id, t);
+}
+function tick() { drawBig(); drawFootText(); drawTotal(); }   // ход записи в работе: события идут часто, поэтому меняются только числа
+function renderRunning() { const it = snap && itemOf(snap.running); if (it && !lift && !turning) drawRow(it); tick(); renderRecJob(); }
 function cheer(id) { const e = rows.get(id), s = e && e.querySelector(".s-state"); if (s && tabNow === "t-queue" && itemOf(id)?.state === "done") saysoUI.done(s); }
 
 // ---------------------------------------------------------------- имя и люди в одну строку
 // имя не помещается: выпадает середина. Между словами; не выходит – последнее слово целиком; и так не выходит – где придётся
 const ink = document.createElement("canvas").getContext("2d");
 function cutText(full, W, font) {
-  ink.font = font;
+  ink.font = `${font.fontWeight} ${font.fontSize} ${font.fontFamily}`;   // font целиком браузер не отдаёт, когда есть font-variant и подобное
+  ink.letterSpacing = font.letterSpacing === "normal" ? "0px" : font.letterSpacing;
   const fit = t => ink.measureText(t).width <= W - 1, starts = [0, ...[...full.matchAll(/[\s_]+(?=[^\s_])/g)].map(m => m.index + m[0].length)].filter((x, i, a) => !i || x !== a[i - 1]);
   const head = k => full.slice(0, starts[k]).replace(/[\s_,;:–—-]+$/, "") + "… ", tail = k => full.slice(starts[k]);
   let i = 1, k = starts.length - 1;
@@ -152,7 +213,7 @@ function cutName(e, full = e && e.dataset.name) {
   const [a, b] = e.children;
   e.dataset.name = a.textContent = full; b.textContent = ""; delete e.dataset.tip;
   if (!e.clientWidth || a.scrollWidth <= a.clientWidth) return;
-  [a.textContent, b.textContent] = cutText(full, e.clientWidth, getComputedStyle(e).font); e.dataset.tip = full;
+  [a.textContent, b.textContent] = cutText(full, e.clientWidth, getComputedStyle(e)); e.dataset.tip = full;
 }
 function fitRow(e) { cutName(e.querySelector(".s-name")); fitPeople(e.querySelector(".about")); }
 function fitRows() {   // только строки у окна; остальные подгоняются, когда до них долистают
@@ -171,10 +232,10 @@ function fitPeople(a) {   // плашки в один ряд; кто не пом
   if (!over()) return;
   const m = document.createElement("span"), gone = [];
   m.className = "s-person rest"; m.tabIndex = 0;
-  while (all.length > 1 && over()) { const c = all.pop(); c.hidden = true; gone.unshift(c.textContent); m.textContent = "+" + gone.length; m.dataset.tip = gone.join(", "); a.append(m); }
+  while (all.length > 1 && over()) { const c = all.pop(); c.hidden = true; gone.unshift(c.textContent); m.textContent = "+" + gone.length; m.dataset.tip = gone.join(", "); c.before(m); }
   if (all[0]) all[0].style.flexShrink = 1;
 }
-new ResizeObserver(fitRows).observe($("list"));
+new ResizeObserver(() => { fitRows(); drawBig(); if (!$("none").hidden) drawHush(0); }).observe($("list"));
 document.fonts.ready.then(fitRows);
 
 // ---------------------------------------------------------------- кнопки строки
@@ -283,41 +344,48 @@ const beside = (row, d) => { let e = row; do e = d < 0 ? e.previousElementSiblin
 $("queue").addEventListener("pointerdown", e => {
   const g = e.target.closest(".grip");
   if (!g || e.button || editing) return;
+  if (turning) return; if (landed) landed();
   e.preventDefault(); g.focus({preventScroll: true});
-  const row = g.closest(".s-row");
-  lift = {row, dy: e.clientY - row.getBoundingClientRect().top, y: e.clientY};
+  const row = g.closest(".s-row"), v = saysoUI.track(); v.add(e);
+  lift = {row, dy: e.clientY - row.getBoundingClientRect().top, y: e.clientY, v};
   row.classList.add("lift"); document.body.classList.add("holding"); carry();
 });
+// строка n уступает место row: доезжает с того места, где её видно
+function hop(row, n, d) { const a = n.offsetTop + saysoUI.shiftOf(n); d < 0 ? n.before(row) : n.after(row); saysoUI.settle(n, a - n.offsetTop); }
 function carry() {
   const {row, dy, y} = lift, top = () => $("queue").getBoundingClientRect().top, mid = () => y - dy - top() + row.offsetHeight / 2;
   for (const d of [-1, 1]) {
     for (let n = beside(row, d); n && (d < 0 ? mid() < n.offsetTop + n.offsetHeight / 2 : mid() > n.offsetTop + n.offsetHeight / 2); n = beside(row, d)) {
-      const a = n.getBoundingClientRect().top;
-      d < 0 ? n.before(row) : n.after(row);
-      n.getAnimations().forEach(x => x.cancel());
-      saysoUI.move(n, {transform: [`translateY(${a - n.getBoundingClientRect().top}px)`, "none"]}, {duration: 350, easing: saysoUI.ease("spring")});
+      hop(row, n, d);
     }
   }
-  row.style.transform = `translateY(${y - dy - top() - row.offsetTop}px)`;
+  saysoUI.hold(row, lift.at = y - dy - top() - row.offsetTop);
 }
 addEventListener("pointermove", e => {
   if (!lift) return;
   if (!(e.buttons & 1)) return drop();
-  lift.y = e.clientY;
+  lift.y = e.clientY; lift.v.add(e);
   const l = $("list"), r = l.getBoundingClientRect();
-  if (e.clientY < r.top + 32) l.scrollTop -= 10; else if (e.clientY > r.bottom - 32) l.scrollTop += 10;
+  if (e.clientY < r.top + 96) l.scrollTop -= 10; else if (e.clientY > r.bottom - 90) l.scrollTop += 10;
   carry();
 });
 function drop() {   // строка доезжает до места, порядок уходит в программу
   if (!lift) return;
-  const {row} = lift, from = row.getBoundingClientRect().top;
-  lift = null; document.body.classList.remove("holding"); row.classList.remove("lift"); row.style.transform = "";
-  const d = from - row.getBoundingClientRect().top;
-  if (d) saysoUI.move(row, {transform: [`translateY(${d}px)`, "none"]}, {duration: 350, easing: saysoUI.ease("spring")});
+  const {row, at, v} = lift;
+  lift = null; document.body.classList.remove("holding"); row.classList.remove("lift");
+  saysoUI.settle(row, at, v.get()[1]);   // летит на место с той скоростью, с какой отпустили
+  row.style.zIndex = 4; setTimeout(() => { row.style.zIndex = ""; }, 400);
   focusOn(row.dataset.id, "grip");   // строка переезжала – фокус с неё слетел
-  settle(row.dataset.id);
+  keepOrder(row.dataset.id);
 }
-async function settle(id) {
+addEventListener("keydown", e => {   // Esc – строка возвращается туда, откуда взяли
+  if (!lift || e.key !== "Escape") return;
+  e.preventDefault(); e.stopPropagation();
+  const {row} = lift, was = snap.items.findIndex(x => x.id === row.dataset.id), a = row.offsetTop + lift.at;
+  for (let k; (k = [...$("queue").children].filter(e => !e._gone).indexOf(row)) !== was;) { const d = was < k ? -1 : 1, n = beside(row, d); if (!n) break; hop(row, n, d); }
+  lift.at = a - row.offsetTop; drop();
+}, true);
+async function keepOrder(id) {
   const order = [...$("queue").children].filter(e => !e._gone).map(e => e.dataset.id), to = order.indexOf(id);
   if (to === snap.items.findIndex(x => x.id === id)) return refresh();
   snap.items.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
@@ -326,11 +394,12 @@ async function settle(id) {
 addEventListener("pointerup", drop); addEventListener("pointercancel", drop); addEventListener("blur", drop);
 $("queue").addEventListener("keydown", e => {
   if (!e.target.matches(".grip") || (e.key !== "ArrowUp" && e.key !== "ArrowDown")) return;
-  e.preventDefault();
+  e.preventDefault(); if (turning) return; if (landed) landed();
   const row = e.target.closest(".s-row"), d = e.key === "ArrowUp" ? -1 : 1, n = beside(row, d);
   if (!n) return;
-  saysoUI.flip($("queue"), () => d < 0 ? n.before(row) : n.after(row));
-  e.target.focus({preventScroll: true}); row.scrollIntoView({block: "nearest"}); settle(row.dataset.id);
+  const a = row.offsetTop + saysoUI.shiftOf(row);
+  hop(row, n, d); saysoUI.settle(row, a - row.offsetTop);
+  e.target.focus({preventScroll: true}); row.scrollIntoView({block: "nearest"}); keepOrder(row.dataset.id);
 });
 
 // ---------------------------------------------------------------- новые записи: кнопкой или перетаскиванием (пути приходят в Python: app.py, _on_drop)
@@ -338,40 +407,32 @@ let waitAdd = 0;
 function adding() { clearTimeout(waitAdd); waitAdd = setTimeout(() => toast("Добавляю записи…"), 1200); }   // большие файлы копируются в свою папку не сразу
 document.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { await api.pick_files(); refresh(); });   // что добавилось – событием queue
 function arrive(list) {
-  const at = dropAt && performance.now() - dropAt.t < 20000 ? dropAt : null;
-  dropAt = null;
   if (tabNow !== "t-queue") return;
   list[list.length - 1].scrollIntoView({block: "nearest"}); fitRows();
   list.forEach((e, k) => {
     if (returning.delete(e.dataset.id)) { e.hidden = true; saysoUI.back(e); return; }
-    const to = e.getBoundingClientRect(), n = Math.min(k, 12);
-    if (at && k < 6) fly(at.x, at.y, to, k);
-    saysoUI.move(e, {opacity: [0, 1], transform: ["translateY(-10px)", "none"]}, {duration: 350, delay: at ? 260 + n * 60 : n * 50, easing: saysoUI.ease("spring")});
-    e.animate({backgroundColor: ["var(--accent-subtle)", "var(--accent-subtle)", "transparent"]}, {duration: 1600, delay: 260 + n * 60});
+    const n = Math.min(k, 12);
+    saysoUI.move(e, {opacity: [0, 1], transform: ["translateY(24px)", "none"]}, {duration: 350, delay: n * 40, easing: saysoUI.ease("spring")});
+    e.animate({backgroundColor: ["var(--accent-subtle)", "var(--accent-subtle)", "var(--surface1)"]}, {duration: 1600, delay: 200 + n * 40});
   });
 }
-function fly(x, y, to, k) {   // лист летит от указателя на своё место в очереди
-  if (calmNow()) return;
-  const e = document.createElement("div");
-  e.className = "fly sheet-f"; e.innerHTML = I("file-audio"); document.body.append(e);
-  saysoUI.move(e, {transform: [`translate(${x - 26}px,${y - 32}px)`, `translate(${to.left + 46}px,${Math.min(to.top, innerHeight - 80) - 2}px) scale(.3)`], opacity: [1, 1, 0]},
-    {duration: 420, delay: k * 60, easing: saysoUI.ease("ease-out")}).finished.finally(() => e.remove());
-}
-function dropShow(n) {
-  const d = $("drop"), k = Math.max(1, Math.min(3, n));
-  if (d.classList.contains("on")) return;
-  if (tabNow !== "t-queue") showTab("t-queue");   // тащат над диктофоном – показать очередь
-  d.querySelector(".deal").innerHTML = `<div class="sheet-f">${I("file-audio")}</div>`.repeat(k);
-  d.querySelector("b").textContent = n > 1 ? `Отпустите, чтобы добавить ${n} ${plural(n, "файл", "файла", "файлов")}` : "Отпустите, чтобы добавить";
-  d.dataset.n = k; d.offsetWidth; d.classList.add("on");
+function dropShow(n) {   // 0 – файлы унесли или отпустили
+  if (n === over) return;
+  if (n && tabNow !== "t-queue") showTab("t-queue");   // тащат над диктофоном – показать очередь
+  const none = !$("queue").children.length, end = () => { if (!over) empty(); };
+  over = n; if (n || !none) empty();
+  if (swell) swell.stop();
+  if (!saysoUI.springy()) { rise = n ? 1 : 0; return empty(); }
+  swell = Motion.animate(rise, n ? 1 : 0, {...saysoUI.spring(n ? .45 : .3, n ? .25 : 0), onUpdate: v => { rise = Math.max(0, v); if (!over) drawHush(0); }, onComplete: end});
 }
 let dropT = 0;
-const dropHide = () => $("drop").classList.remove("on"), isFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files"), asked = () => document.querySelector("dialog[open]");
+const dropHide = () => dropShow(0), isFiles = e => e.dataTransfer && [...e.dataTransfer.types].includes("Files"), asked = () => document.querySelector("dialog[open]");
 addEventListener("dragover", e => {
   if (!isFiles(e)) return;
   e.preventDefault();
   if (asked()) { e.dataTransfer.dropEffect = "none"; return; }
-  e.dataTransfer.dropEffect = "copy"; dropShow(e.dataTransfer.items.length);
+  const r = $("none").getBoundingClientRect(); if (r.width) aimX = (e.clientX - r.left) / r.width;
+  e.dataTransfer.dropEffect = "copy"; dropShow(e.dataTransfer.items.length || 1);
   clearTimeout(dropT); dropT = setTimeout(dropHide, 900);   // пока файлы над окном, событие идёт постоянно; смолкло – их увели
 }, true);   // до обработчика программы на document: он события дальше не пускает
 addEventListener("dragleave", e => { if (!e.relatedTarget) dropHide(); }, true);
@@ -379,7 +440,7 @@ addEventListener("drop", e => {   // раньше обработчика про�
   if (!isFiles(e)) return;
   e.preventDefault(); dropHide();
   if (asked()) return e.stopImmediatePropagation();
-  dropAt = {x: e.clientX, y: e.clientY, t: performance.now()}; adding();
+  adding();
 }, true);
 
 // ---------------------------------------------------------------- кнопки под очередью: видны только те, что сейчас можно нажать
@@ -391,12 +452,12 @@ function footMode() {
   return next ? `idle ${next.state} ${(snap.missing || []).length ? "get" : ""}` : "";
 }
 function drawFoot() {
-  const f = $("foot"), mode = footMode(), btn = (act, icon, text, cls = "", more = "") => `<button class="s-btn${cls}" data-foot="${act}"${more}>${I(icon)}${text}</button>`;
+  const f = $("foot"), mode = footMode(), btn = (act, icon, text, cls = " ghost", more = "") => `<button class="s-btn${cls}" data-foot="${act}"${more}>${I(icon)}${text}</button>`;
   if (f.dataset.k !== mode) {
-    const had = f.contains(document.activeElement), [, next, get] = mode.split(" "), stop = btn("stop", "square", "Стоп", "", ` data-tip="Распознанное сохранится, продолжится с этого места"`);
+    const had = f.contains(document.activeElement), [, next, get] = mode.split(" "), stop = btn("stop", "square", "Стоп", " ghost", ` data-tip="Распознанное сохранится, продолжится с этого места"`);
     f.dataset.k = mode; f.hidden = !mode;
-    f.innerHTML = (mode.startsWith("run") ? btn("hold", "pause", "Пауза", "", ` data-tip="Модель остаётся в памяти"`)
-        + btn("last", snap.stop_after ? "check" : "skip-forward", "Остановить после текущей", "", ` aria-pressed="${!!snap.stop_after}" data-tip="Следующие записи не начнутся"`) + stop
+    f.innerHTML = (mode.startsWith("run") ? btn("hold", "pause", "Пауза", " ghost", ` data-tip="Модель остаётся в памяти"`)
+        + btn("last", snap.stop_after ? "check" : "skip-forward", "Остановить после текущей", " ghost", ` aria-pressed="${!!snap.stop_after}" data-tip="Следующие записи не начнутся"`) + stop
       : mode === "held" ? btn("go-on", "play", "Продолжить", " primary") + stop
       : mode === "auto" ? btn("stop", "square", "Стоп")
       : mode.startsWith("idle") ? btn("go", get ? "download" : "play", (get ? "Скачать и " : "") + (next === "paused" ? (get ? "продолжить" : "Продолжить") : get ? "начать" : "Начать"), " primary") : "")

@@ -22,4 +22,4 @@ tauri = { version = "2", features = ["custom-protocol"] }
 [target.'cfg(windows)'.dependencies]
 webview2-com = "0.39" # та же версия, что у Tauri: через неё – настройки окна и пути перетащенных файлов
 windows-core = "0.62"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Graphics_Dwm", "Win32_System_Threading", "Win32_UI_WindowsAndMessaging"] }
