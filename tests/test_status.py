@@ -44,5 +44,6 @@ def test_small_files_have_no_percent_and_messages_start_a_new_line(events, capsy
 
 def test_without_window_only_the_console(capsys, monkeypatch):
     monkeypatch.setattr(status, "_listener", None)
+    monkeypatch.setattr(status, "_open", False)
     status.say("Загрузка модели GigaAM v4 RNN-T...")
     assert capsys.readouterr().out == "Загрузка модели GigaAM v4 RNN-T...\n"
