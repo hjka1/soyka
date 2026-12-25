@@ -3143,7 +3143,7 @@ dependencies = [
 
 [[package]]
 name = "soyka-probe"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "bzip2 0.6.1",
@@ -3167,7 +3167,7 @@ dependencies = [
 
 [[package]]
 name = "soyka-window"
-version = "0.0.1"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rfd",

@@ -8,10 +8,11 @@
 import json
 import subprocess
 import sys
+import sysconfig
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SITE = HERE.parent / "venv" / "Lib" / "site-packages"
+SITE = Path(sysconfig.get_path("purelib"))
 OWN = {"soyka-probe", "soyka-window", "soyka-whisper"}
 # в пакете нет файла лицензии: текст – из репозитория авторов
 BORROWED = {"webview2-com": "webview2-com", "webview2-com-sys": "webview2-com", "webview2-com-macros": "webview2-com", "alloc-stdlib": "alloc-stdlib"}

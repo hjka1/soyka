@@ -213,6 +213,8 @@ fn the_user_names_themselves() {
     assert_eq!(w.items()[0]["people"], json!(["Миша"])); // удалённого человека в записи не ждут
     let held = w.hold_run();
     assert!(set(json!(["Михаил"]))["error"].as_str().unwrap().contains("стоит"));
+    voice("Анна", &[[1.0, 0.0]]);
+    assert!(w.ask("delete_voice", json!(["Анна"]))["error"].as_str().unwrap().contains("стоит") && samples("Анна") == 1); // запись в работе вернула бы голос
     held.store(false, Ordering::Relaxed);
     wait_for("конец", || !w.busy());
     assert_eq!(places::me(), "Миша");
@@ -495,6 +497,21 @@ fn an_unlike_voice_under_a_known_name_is_asked_about() {
     assert_eq!(answer(json!({"Анна": "Анна К."}))["ok"], true); // другой: в правках – новое имя
     applied(&w);
     assert_eq!((samples("Анна"), samples("Анна К."), get(&res, REVIEW)["speakers"][0]["name"].clone()), (2, 1, json!("Анна К.")));
+}
+
+/// Раньше имена менялись по одному, и обмен сливал двоих в одного.
+#[test]
+fn two_people_can_swap_names() {
+    let (w, _, res, key) = opened("a-swap");
+    let mut said = transcript("Анна", "да");
+    said["speakers"] = json!([{"name": "Анна"}, {"name": "Борис"}]);
+    w.ask("review_save", json!([key, said.to_string()]));
+    applied(&w);
+    w.events.clear();
+    assert_eq!(w.ask("review_namesakes", json!([key, {"Анна": "Борис", "Борис": "Анна"}]))["ok"], true);
+    applied(&w);
+    let names = get(&res, REVIEW)["speakers"].clone();
+    assert_eq!((&names[0]["name"], &names[1]["name"]), (&json!("Борис"), &json!("Анна")));
 }
 
 /// Раньше: по короткому образцу голос перезаписывался, если прежний файл не прочитался.

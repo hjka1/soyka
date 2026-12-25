@@ -132,7 +132,7 @@ fn old_edits_without_a_mark_hold_by_the_time_of_the_file() {
     let old = t - Duration::from_secs(100);
     touch(&res.path(REVIEW), old);
     assert_eq!(transcript::current(&res).unwrap(), data("Анна", 0.0)); // старше автоматической – не действуют
-    transcript::rename_speaker(&res.path(REVIEW), "Анна", "Аня").unwrap();
+    transcript::rename_speakers(&res.path(REVIEW), &[("Анна", "Аня")]).unwrap();
     assert_eq!(res.path(REVIEW).metadata().unwrap().modified().unwrap(), old); // переименование не делает их новее
     touch(&res.path(REVIEW), t + Duration::from_secs(100));
     assert_eq!(transcript::current(&res).unwrap(), data("Аня", 1.0));
@@ -420,4 +420,18 @@ fn a_file_that_is_not_sound_and_stop_during_reading() {
     let t = Instant::now();
     assert!(audio::read(&d.join("з.wav"), None, &|| true).unwrap_err().is::<audio::Cancelled>() && t.elapsed() < Duration::from_secs(5));
     assert!(audio::tracks(&d.join("з.wav"), &|| true).is_err()); // «Стоп» слышно и пока спрашивают о дорожках
+}
+
+/// Расшифровку, открытую на просмотр, подменить целиком нельзя – она пишется на месте; обрывков рядом не остаётся.
+#[test]
+fn a_file_being_read_is_still_written() {
+    let p = folder("f-read").join("а.json");
+    results::write(&p, "было").unwrap();
+    #[cfg(windows)]
+    let reader = std::os::windows::fs::OpenOptionsExt::share_mode(std::fs::OpenOptions::new().read(true), 3).open(&p).unwrap(); // как open() в Python
+    results::write(&p, "стало").unwrap();
+    #[cfg(windows)]
+    drop(reader);
+    results::write(&p, "ещё").unwrap();
+    assert_eq!((results::read_text(&p).unwrap().as_str(), p.with_file_name("а.json.tmp").exists()), ("ещё", false));
 }

@@ -1,13 +1,18 @@
 # Security and privacy
 
-Soyka is a local tool. There is no server, no account, no telemetry and no cloud inference. What it does with your data:
+Soyka works on your computer. There is no server, no account, no telemetry and no cloud recognition.
 
-- **The recording never leaves the machine.** Whisper, the diarization models and the pitch tracker all run through CTranslate2 and onnxruntime on your CPU. The only network access is downloading models: Whisper from Hugging Face on the first run (faster-whisper does it), GigaAM from Hugging Face the first time a GigaAM model is chosen (pinned revisions in `asr/gigaam.py`), the two diarization models and Silero VAD from the sherpa-onnx GitHub releases. All of it lands in `models/` and can be downloaded once on a connected machine and copied over.
-- **Corrections stay in the program's folders.** The Review tab of the window keeps its draft and saved corrections in `служебные\` next to the result (`.draft.json`, `.review.json`); the recording is played through a local server bound to 127.0.0.1 with a random token. Nothing is uploaded.
-- **Voice profiles are biometric-like data.** `voices/<name>.npy` holds speaker embeddings (192 numbers per sample) that identify a person's voice. They are excluded from git by `.gitignore`; keep them out of shared folders, and delete a profile when the person asks. The same applies to `*.auto.json` and `*.review.json`, which hold the full transcript.
-- **No shell interpolation of user text.** ffmpeg is called with an argument list, never through a shell string; file names and transcript text are never passed to a shell.
-- **Model files are code-like inputs.** ONNX models are loaded by onnxruntime; take them only from the URLs in `get_models.py` or from sherpa-onnx releases.
+- **Recordings and transcripts never leave the computer.** Speech recognition, speaker separation and the recorder all run locally. "Copy with prompt" only puts text on the clipboard; where to paste it is up to you.
+- **The network is used only for downloads you ask for.** Models come from Hugging Face and from the GitHub releases of sherpa-onnx, at fixed revisions, and every file is checked against a SHA-256 sum built into the program. The installer downloads Microsoft WebView2 if Windows does not have it. The Windows proxy settings are used for downloads.
+- **Voice profiles identify people.** `voices/<name>.npy` holds numbers computed from a person's speech, by which later recordings are labelled. Keep them, like transcripts, out of shared folders, and delete a profile when the person asks: Settings → People.
+- **The log stays with you.** `log.txt` in the data folder (Settings → Folders) records what was recognised and any errors. It contains names of recordings and people, so read it through before attaching it to an issue.
+- **The player's local server.** The window plays recordings through a server on 127.0.0.1 with a random address, reachable only from this computer.
+- **No shell.** FFmpeg is started with a list of arguments, never through a command line put together from file names or text.
+
+Installers are built by GitHub Actions from this repository. They are not signed yet, see the [code signing policy](README.md#code-signing-policy). GitHub shows the SHA-256 sum of each file on the release page.
+
+The earlier version in Python works the same way; it takes models from the addresses in `get_models.py` and `asr/`.
 
 ## Reporting a vulnerability
 
-Open a GitHub issue with the label `security`, or, if the problem exposes other people's recordings or voices, write to the maintainer through the contact in the GitHub profile first and give a few days before public disclosure. Please include the version (`git rev-parse HEAD`), the OS and a minimal reproduction.
+Open a GitHub issue. If the problem exposes other people's recordings or voices, do not put the details there: write that you have found a vulnerability, or use the contact in the maintainer's GitHub profile, and give a few days before publishing it. Please include the version of Soyka, the version of Windows and the steps to reproduce.

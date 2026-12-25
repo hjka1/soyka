@@ -274,7 +274,9 @@ $("voices").onclick = async e => {
     const v = voices.find(x => x.name === b.dataset.rm);
     if (!v || !await (v.me ? ask(T("Удалить образцы вашего голоса?"), T("Удалить"), T("Имя останется, голос запишется заново"))
       : ask(T`Удалить голос «${v.name}»?`, T("Удалить"), T("Он уберётся и из записей в очереди")))) return;
-    setPeople(await api.delete_voice(v.name)); refresh();
+    const r = await api.delete_voice(v.name);
+    if (r.error) return toast(r.error, true);
+    setPeople(r); refresh();
   }
 };
 

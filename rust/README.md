@@ -1,13 +1,14 @@
-# soyka на Rust
+# Soyka: программа на Rust
 
-Перенос программы с Python: запись → текст (GigaAM v4 и Multilingual-v2 через transcribe.cpp, Whisper – своим движком) → спикеры → те же файлы, что пишет Python,
-очередь, правки, модели, плеер, диктофон с текстом на ходу. Будущая основная версия; пока основная – на Python.
+Запись → текст (GigaAM v4 и Multilingual-v2 через transcribe.cpp, Whisper – своим движком) → спикеры → те же файлы, что пишет Python,
+очередь, правки, модели, плеер, диктофон с текстом на ходу. Это основная версия; прежняя, на Python, – в корне репозитория (docs/python.ru.md).
 
 ## Собрать
 
-Нужны Visual Studio Build Tools 2022 (C++) и Rust (`x86_64-pc-windows-msvc`), в `PATH` – ffmpeg.
+Нужны Visual Studio Build Tools 2022 (C++), Rust (`x86_64-pc-windows-msvc`), Python 3.12 и Node.js (для установщика), в `PATH` – ffmpeg.
 
 ```powershell
+python -m venv venv; venv\Scripts\pip install -r rust\requirements.txt
 venv\Scripts\python rust\prebuilt.py    # один раз: transcribe.cpp из пакета Python, ggml для Whisper (21 МБ с GitHub)
 cd rust
 whisper\build.bat                        # один раз и после правок в whisper\: soyka_whisper.dll рядом с программой
@@ -28,7 +29,7 @@ cargo test --profile quick --lib
 
 За несколько секунд: очередь, распознавание, правки, диктофон с текстом на ходу, модели, переименование. Моделей, записей
 и сети им не нужно (без ffmpeg три проверки звука пропускаются). То же запускает GitHub при каждой отправке, где менялась
-эта папка (`.github/workflows/rust.yml`). Какой тест Python чему здесь соответствует – `TESTS.md`.
+эта папка (`.github/workflows/rust.yml`).
 
 Программа обращается к внешнему через несколько трейтов, тест подставляет вместо них подделку (`src/testing.rs`):
 
@@ -81,7 +82,18 @@ venv\Scripts\python rust\installer.py    # сам собирает програ�
 
 Получается `target\release\bundle\nsis\Soyka_<версия>_x64-setup.exe`. Ставит в `%LOCALAPPDATA%\Soyka` без прав администратора:
 программа, библиотеки, среда C++ из Build Tools, FFmpeg (LGPL) и `Лицензии.txt` (собирает `licenses.py`; у чего лицензии нет – сборка встанет).
-Моделей внутри нет. Файл не подписан: SmartScreen предупредит о неизвестном издателе.
+Моделей внутри нет. Язык окон установщика – как в Windows, русский или английский. Файл не подписан: SmartScreen предупредит
+о неизвестном издателе.
+
+## Выпустить версию
+
+1. Версия – в `Cargo.toml` (`[workspace.package]`); после неё – `cargo check`, чтобы обновился `Cargo.lock`.
+2. В `CHANGELOG.md` – раздел `## <версия> (<дата>)`. Его начало, до первого `###`, станет описанием релиза.
+3. Отправить изменения в `main`, затем метку: `git tag v<версия>; git push origin v<версия>`.
+
+GitHub (`.github/workflows/release.yml`) проверит, что метка совпадает с версией, прогонит тесты, соберёт установщик и положит его
+в черновик релиза. Черновик никому не виден, пока его не опубликуют на странице Releases. Попробовать сборку без релиза: Actions →
+Release → Run workflow, установщик – в файлах запуска, хранится 3 дня.
 
 ## Сверка с Python (22.12.2026, i5-13500H, Iris Xe)
 

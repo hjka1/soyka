@@ -490,6 +490,8 @@ Object.assign(EN, {
   "Правки этой записи ещё применяются: переименуйте чуть позже": "Corrections of this recording are still being applied: rename it a bit later",
 
   // ---- люди и голоса
+  "Голос удаляется, когда очередь стоит и правки применены": "The voice can be deleted when the queue is stopped and corrections are applied",
+  "Голос не удалился: файл занят другой программой": "The voice was not deleted: another program is using the file",
   "Имя меняется, когда очередь стоит и правки применены": "The name can be changed when the queue is stopped and corrections are applied",
   "Голос «{}» уже сохранён. Это ваш голос?": "The voice “{}” is already saved. Is it your voice?",
   "Голос «{}» уже сохранён: удалите его в «Людях» или выберите другое имя": "The voice “{}” is already saved: delete it in People or choose another name",

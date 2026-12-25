@@ -73,11 +73,11 @@ pub fn edits_body(body: &str, res: &Res) -> Result<String> {
 }
 
 /// Изменить JSON результата, сохранив время изменения файла: по нему решается, действуют ли правки прежних версий.
-pub fn rename_speaker(p: &Path, old: &str, new: &str) -> Result<()> {
+pub fn rename_speakers(p: &Path, names: &[(&str, &str)]) -> Result<()> {
     let modified = p.metadata()?.modified()?;
     let mut data: Value = serde_json::from_str(&std::fs::read_to_string(p)?)?;
     for s in data["speakers"].as_array_mut().context("нет списка людей")? {
-        if s["name"].as_str().is_some_and(|n| n.trim() == old) {
+        if let Some((_, new)) = names.iter().find(|(old, _)| s["name"].as_str().is_some_and(|n| n.trim() == *old)) {
             s["name"] = json!(new);
         }
     }
@@ -130,7 +130,7 @@ fn walk(d: &Path, out: &mut Vec<PathBuf>) {
 /// Человек old -> new во всех версиях расшифровки, «– спикеры.txt» пересобирается.
 pub fn rename_person(res: &Res, old: &str, new: &str) -> Result<()> {
     for p in [AUTO, REVIEW, DRAFT].iter().map(|k| res.path(k)).filter(|p| p.exists()) {
-        rename_speaker(&p, old, new)?;
+        rename_speakers(&p, &[(old, new)])?;
     }
     if let Some(data) = current(res) {
         write_speakers(res, &data)?;

@@ -216,7 +216,26 @@ pub fn models() -> Result<PathBuf> {
 }
 
 pub fn recordings() -> Result<PathBuf> {
-    folder("recordings_dir", user().join("Documents").join("Записи Soyka"))
+    folder("recordings_dir", documents().join("Записи Soyka"))
+}
+
+/// «Документы» человека: их могли перенести в OneDrive или на другой диск.
+fn documents() -> PathBuf {
+    #[cfg(all(windows, not(test)))]
+    unsafe {
+        use windows_sys::Win32::{System::Com::CoTaskMemFree, UI::Shell::{FOLDERID_Documents, SHGetKnownFolderPath}};
+        let mut p = std::ptr::null_mut();
+        let got = SHGetKnownFolderPath(&FOLDERID_Documents, 0, std::ptr::null_mut(), &mut p) >= 0;
+        let path = got.then(|| {
+            let len = (0..).take_while(|&i| *p.add(i) != 0).count();
+            PathBuf::from(<std::ffi::OsString as std::os::windows::ffi::OsStringExt>::from_wide(std::slice::from_raw_parts(p, len)))
+        });
+        CoTaskMemFree(p.cast());
+        if let Some(path) = path {
+            return path;
+        }
+    }
+    user().join("Documents")
 }
 
 pub fn default_model() -> Result<String> {
@@ -244,11 +263,20 @@ pub fn queue() -> PathBuf {
     home().join("queue.json")
 }
 
-/// Вид окна; непонятное значение – по умолчанию (первое).
+/// Вид окна; непонятное значение – по умолчанию (первое, а язык – как в Windows).
 pub fn look() -> Value {
     let s = settings().unwrap_or_default();
-    let pick = |k: &str| look_values(k).into_iter().find(|v| s.get(k) == Some(v)).unwrap_or_else(|| look_values(k).remove(0));
+    let pick = |k: &str| look_values(k).into_iter().find(|v| s.get(k) == Some(v)).unwrap_or_else(|| if k == "lang" { json!(system_lang()) } else { look_values(k).remove(0) });
     json!({"theme": pick("theme"), "lang": pick("lang"), "calm": pick("calm"), "glass": pick("glass")})
+}
+
+/// Язык Windows: русский – ru, любой другой – en.
+fn system_lang() -> &'static str {
+    #[cfg(all(windows, not(test)))]
+    if unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3ff != 0x19 { // основной язык без страны; 0x19 – русский
+        return "en";
+    }
+    "ru"
 }
 
 /// Слово на языке программы – для имён, что попадают в расшифровки, и окон Windows. Надписи и сообщения переводит страница (ui/en.js).

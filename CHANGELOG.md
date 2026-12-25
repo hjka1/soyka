@@ -1,7 +1,34 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (2026-12-25)
 
+The first version with an installer. The program is rewritten in Rust, and Python is no longer needed.
+
+- Recordings become text split by speaker, with subtitles; everything runs on your computer
+- Corrections, voices recognised in later recordings, a recorder with live text
+- Works on the processor and on Intel, AMD and NVIDIA graphics cards (tested on Intel)
+- Models: GigaAM v4, GigaAM Multilingual-v2 and Whisper, downloaded from the program
+- Russian and English interface
+
+**Installing:** download `Soyka_0.2.0_x64-setup.exe` below and run it. The file is not signed yet, so Windows may show a warning: press "More info", then "Run anyway".
+
+---
+
+Первая версия с установщиком. Программа переписана на Rust, Python больше не нужен.
+
+- Записи превращаются в текст по говорящим и субтитры, всё считается на вашем компьютере
+- Правки, узнавание голосов в следующих записях, диктофон с текстом на ходу
+- Работает на процессоре и на видеокартах Intel, AMD и NVIDIA (проверено на Intel)
+- Модели: GigaAM v4, GigaAM Multilingual-v2 и Whisper, скачиваются из программы
+- Русский и английский язык программы
+
+**Установка:** скачайте `Soyka_0.2.0_x64-setup.exe` ниже и запустите. Файл пока не подписан, поэтому Windows может показать предупреждение: нажмите «Подробнее», затем «Выполнить в любом случае».
+
+### Details
+
+- Fixed: an interrupted write (a full disk, a power cut) could cut off saved corrections; swapping two names in "Кто это?" merged both people into one; a voice deleted while a recording with that person was being processed came back. The voice is now deleted when the queue is stopped, like renaming.
+- The first start is in the language of Windows: Russian, or English for any other.
+- The default recordings folder follows Documents when Windows keeps it in OneDrive or on another disk.
 - Rust version: a copy icon next to "Открыть" and above the text in corrections. It copies the transcript, or the transcript with a prompt for a chat such as Claude or ChatGPT (a summary with decisions and action items by default). The arrow next to it chooses, and the icon repeats the last choice. "Изменить промпт" edits the prompt; both are kept in `settings.json` (`copy_mode`, `copy_prompt`).
 - Rust version: the thin window border drawn by Windows is gone; it stood out in the light theme.
 - Whisper captions in the settings no longer single out NVIDIA (any card works) or credit English names to medium alone.

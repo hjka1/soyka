@@ -1,0 +1,4 @@
+# для сборки программы: transcribe.cpp (prebuilt.py) и тексты лицензий того, что внутри неё (licenses.py)
+transcribe-cpp==0.6.0
+sherpa-onnx==2.0.1
+onnxruntime==1.31.1

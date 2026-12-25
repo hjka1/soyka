@@ -65,10 +65,13 @@ pub fn is_busy(e: &std::io::Error) -> bool {
     cfg!(windows) && matches!(e.raw_os_error(), Some(32 | 33))
 }
 
-/// Записать файл результата, создав папки. Занятый другой программой файл назван в ошибке по имени.
+/// Записать файл результата, создав папки. Подменяется целиком: прерванная запись не оставит от правок человека обрывок.
+/// Файл, который другая программа читает, подменить нельзя – он пишется на месте; занятый назван в ошибке по имени.
 pub fn write(p: &Path, text: &str) -> anyhow::Result<()> {
-    std::fs::create_dir_all(p.parent().unwrap())?;
-    std::fs::write(p, newlines(text)).map_err(|e| {
+    let text = newlines(text);
+    let whole = crate::places::write_bytes(p, text.as_bytes());
+    let taken = |e: &std::io::Error| is_busy(e) || e.kind() == std::io::ErrorKind::PermissionDenied;
+    whole.or_else(|e| if taken(&e) { std::fs::write(p, &text) } else { Err(e) }).map_err(|e| {
         let busy = is_busy(&e);
         let e = anyhow::Error::from(e);
         if busy { e.context(format!("файл «{}» открыт в другой программе", name(p))) } else { e }

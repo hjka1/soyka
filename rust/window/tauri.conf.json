@@ -1,7 +1,7 @@
 {
-  "productName": "soyka",
-  "version": "0.0.1",
+  "productName": "Soyka",
   "identifier": "io.github.hjka1.soyka",
   "build": {"frontendDist": "../../ui"},
-  "app": {"windows": [], "security": {"csp": null}}
+  "app": {"windows": [], "security": {"csp": null}},
+  "bundle": {"publisher": "hjka1"}
 }

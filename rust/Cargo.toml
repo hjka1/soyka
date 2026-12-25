@@ -3,9 +3,13 @@
 members = ["window"]
 exclude = ["whisper"]
 
+# версия программы – только здесь: её берут окно, установщик и сборка релиза
+[workspace.package]
+version = "0.2.0"
+
 [package]
 name = "soyka-probe"
-version = "0.0.1"
+version.workspace = true
 edition = "2021"
 publish = false
 
@@ -31,7 +35,7 @@ ureq = "2.12"
 native-tls = "0.2"
 ureq = { version = "2.12", features = ["native-tls"] }
 wasapi = "0.28"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Networking_WinHttp", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Networking_WinHttp", "Win32_System_Com", "Win32_System_ProcessStatus", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Shell"] }
 
 [profile.dev.package."*"]
 opt-level = 2

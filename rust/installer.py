@@ -54,7 +54,7 @@ def runtime(dst: Path) -> None:
 
 def main() -> None:
     env = {**os.environ, "TRANSCRIBE_DIR": str(TARGET / "transcribe"), "CI": "true"}
-    subprocess.run(["cargo", "build", "--release", "-p", "soyka-window"], cwd=HERE, check=True, env=env)
+    subprocess.run(["cargo", "build", "--release", "--locked", "-p", "soyka-window"], cwd=HERE, check=True, env=env)
     lost = [n for n in NEEDED if not (TARGET / "release" / n).exists()]
     if lost:
         sys.exit(f"нет {', '.join(lost)} в target\\release: сначала сборка из README.md")

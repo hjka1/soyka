@@ -187,7 +187,12 @@ impl Api {
             "person_usage" => json!({"files": self.transcripts_with(a.str(0)).len()}),
             "rename_person" => self.rename_person(a.str(0), a.str(1).trim(), a.on(2), a.on(3))?,
             "delete_voice" => {
-                if people::delete(id) && id != places::me() {
+                let Some(_free) = self.voices_free() else { return Ok(error("Голос удаляется, когда очередь стоит и правки применены")) };
+                let deleted = people::delete(id);
+                if !deleted && people::has(id) {
+                    return Ok(error("Голос не удалился: файл занят другой программой"));
+                }
+                if deleted && id != places::me() {
                     self.queue.rename_person(id, None);
                 }
                 people::rows(&places::me())
@@ -683,8 +688,9 @@ impl Api {
                 bail!(Told(bad));
             }
         }
-        for (old, new) in answers.iter().filter(|a| !a.1.is_empty()) {
-            transcript::rename_speaker(&js, old, new)?;
+        let others: Vec<(&str, &str)> = answers.iter().filter(|a| !a.1.is_empty()).map(|a| (a.0.as_str(), a.1)).collect();
+        if !others.is_empty() {
+            transcript::rename_speakers(&js, &others)?; // разом: имена могут поменяться местами
         }
         self.apply(r, answers.iter().filter(|a| a.1.is_empty()).map(|a| a.0.clone()).collect());
         Ok(())

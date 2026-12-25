@@ -33,3 +33,7 @@ ffmpeg.exe
 ffprobe.exe
 build/
 dist/
+
+# эталон дизайна, макеты и заготовка баннера – только на компьютере автора
+.claude/
+docs/media/banner.html
