@@ -152,13 +152,13 @@ async function loadModels() {
 }
 const sizeText = mb => T`${mb.toLocaleString(LOCALE)} МБ`;   // везде МБ: 1 530 МБ
 const FAMILIES = [
-  {title: "GigaAM", sub: T("русский и английский"), has: r => r.key.startsWith("gigaam")},
+  {title: "GigaAM", sub: T("в основном для русской речи, быстрее Whisper"), has: r => r.key.startsWith("gigaam")},
   {title: "Whisper", sub: T("около 100 языков, лучше пишет английские названия, но медленнее GigaAM"), has: r => r.key.startsWith("whisper")},
   {title: T("Ускорение на видеокарте"), sub: "", has: r => r.tool || r.cache},
   {title: T("Разметка голоса"), sub: T("для «Спикеров»"), has: r => r.group === "roles"},
 ];
 const ABOUT = {
-  "gigaam-v4-rnnt": T("Самая быстрая"), "gigaam-v4-rnnt-cpp": T("RNN-T, но и на видеокарте. На проверке"), "gigaam-v4-ctc": T("Немного медленнее RNN-T"), "gigaam-ml-v2": T("И ещё 19 языков. Медленнее v4 в 2–\u20603 раза"),
+  "gigaam-v4-rnnt": T("Русский и английский. Самая\u00a0быстрая"), "gigaam-v4-rnnt-cpp": T("RNN-T, но и на видеокарте. На проверке"), "gigaam-v4-ctc": T("Немного медленнее RNN-T"), "gigaam-ml-v2": T("21 язык. Медленнее v4 в 2–\u20603 раза"),
   "whisper-small": T("Самая быстрая из Whisper"), "whisper-medium": T("Точнее small, но медленнее"),
   "whisper-large-v3-turbo": T("Точнее medium"), "whisper-large-v3": T("Самая точная и самая медленная"),
   openvino: T("Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше"),
