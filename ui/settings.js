@@ -81,7 +81,7 @@ showGlass();
 const LANGS = {ru: "Русский", en: "English"};
 const drawLang = () => choice("progLang", Object.entries(LANGS).map(([id, text]) => ({id, text})), LANG, {pick: setLang});
 async function setLang(lang) {
-  if (!snap || snap.busy || rec.recording) return toast(T("Язык меняется, когда очередь стоит и запись не идёт"));
+  if (!snap || snap.busy || rec.recording || recBusy) return toast(T("Язык меняется, когда очередь стоит и запись не идёт"));
   if (!await saveLook({lang})) { look.lang = LANG; return keepLook(); }
   for (const x of rvs.values()) if (x.ed) { x.ed.finish(); flushDraft(x); }   // набранное только что – в черновики
   await rvDraftChain;
@@ -113,6 +113,7 @@ async function loadSettings(first) {
   const s = await api.settings();
   if (s.error) return toast(s.error);
   if (first) applyLook(s);
+  Object.assign(copying, s.copy); drawCopy();
   for (const [id, path] of [["mdir", s.models_dir], ["rdir", s.recordings_dir]]) { $(id).textContent = path; $(id).dataset.tip = path; }
   $("logRow").hidden = !s.log;   // журнал ведёт только версия на Rust
   defaultKey = s.default_model; drawDefault();
@@ -152,14 +153,14 @@ async function loadModels() {
 const sizeText = mb => T`${mb.toLocaleString(LOCALE)} МБ`;   // везде МБ: 1 530 МБ
 const FAMILIES = [
   {title: "GigaAM", sub: T("русский и английский"), has: r => r.key.startsWith("gigaam")},
-  {title: "Whisper", sub: T("около 100 языков, медленнее GigaAM"), has: r => r.key.startsWith("whisper")},
+  {title: "Whisper", sub: T("около 100 языков, лучше пишет английские названия, но медленнее GigaAM"), has: r => r.key.startsWith("whisper")},
   {title: T("Ускорение на видеокарте"), sub: "", has: r => r.tool || r.cache},
   {title: T("Разметка голоса"), sub: T("для «Спикеров»"), has: r => r.group === "roles"},
 ];
 const ABOUT = {
   "gigaam-v4-rnnt": T("Самая быстрая"), "gigaam-v4-rnnt-cpp": T("RNN-T, но и на видеокарте. На проверке"), "gigaam-v4-ctc": T("Немного медленнее RNN-T"), "gigaam-ml-v2": T("И ещё 19 языков. Медленнее v4 в 2–\u20603 раза"),
-  "whisper-small": T("Самая быстрая из Whisper"), "whisper-medium": T("Хорошо пишет английские названия"),
-  "whisper-large-v3-turbo": T("Точнее medium. Быстрее с NVIDIA"), "whisper-large-v3": T("Самая точная и самая медленная"),
+  "whisper-small": T("Самая быстрая из Whisper"), "whisper-medium": T("Точнее small, но медленнее"),
+  "whisper-large-v3-turbo": T("Точнее medium"), "whisper-large-v3": T("Самая точная и самая медленная"),
   openvino: T("Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше"),
   cublas: T("Нужна Whisper на видеокарте NVIDIA: с ней он работает намного быстрее, чем на процессоре"),
   "openvino-cache": T("Модели, подготовленные для видеокарты Intel. Удалённые соберутся заново"),

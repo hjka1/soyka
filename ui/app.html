@@ -61,6 +61,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
         <button class="s-btn ghost icon" id="rvFind" data-tip="Найти и заменить, Ctrl+F" aria-label="Найти и заменить"><i data-ic="search"></i></button>
         <button class="s-btn ghost icon" id="rvFlag" data-tip="К следующей помеченной реплике" aria-label="К следующей помеченной реплике"><i data-ic="flag"></i></button>
         <button class="s-btn ghost icon" id="rvHelp" data-tip="Справка" aria-label="Справка" popovertarget="help"><i data-ic="circle-question-mark"></i></button>
+        <span class="s-split" id="rvCopy" hidden></span>
         <button class="s-btn ghost icon" id="rvMore" data-tip="Ещё" aria-label="Ещё" aria-haspopup="menu" aria-expanded="false"><i data-ic="ellipsis"></i></button>
         <button class="s-btn primary" id="rvSave" data-tip="Обновить расшифровку и образцы голосов, Ctrl+S">Применить</button></div>
       <div class="rv-eds" id="rvEditors"></div>

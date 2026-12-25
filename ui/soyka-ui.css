@@ -158,6 +158,12 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-btn.lg{height:var(--control-lg);padding:0 24px;border-radius:22px}
 .s-btn.icon{flex:none;width:var(--control);padding:0}
 .s-btn.icon.sm{width:var(--control-sm)}
+/* значок с выбором: сам значок повторяет последний выбор, стрелка – меню */
+.s-split{flex:none;display:inline-flex}
+.s-split>.s-btn:first-child{border-radius:var(--radius-control) 8px 8px var(--radius-control)}
+.s-split>.s-btn:last-child{width:22px;border-radius:8px var(--radius-control) var(--radius-control) 8px;color:var(--text2)}
+.s-split>.s-btn:last-child .s-ic{width:14px;height:14px}
+.s-split:hover>.s-btn.ghost:not(:hover){background:color-mix(in srgb,var(--surface2) 55%,transparent)}
 /* круглая кнопка «слушать» */
 .s-play{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;padding:0;border:1px solid var(--border);border-radius:50%;background:var(--surface2);cursor:pointer;transition:background-color var(--t-fast),color var(--t-fast),scale var(--t-glide)}
 .s-play:hover,.s-play.big,.s-play.on{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
@@ -178,6 +184,8 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-input input::placeholder{color:var(--text3);opacity:1}
 .s-input:focus-within,.s-input.is-focus{border-color:var(--text2)}
 .s-input.bad,.s-input.bad:focus-within{border-color:var(--error)}
+.s-area{display:block;width:100%;padding:12px 16px;border:1px solid var(--border);border-radius:var(--radius-element);background:var(--surface2);color:inherit;font:inherit;line-height:21px;resize:none;outline:none!important;transition:border-color var(--t-fast)}
+.s-area:focus{border-color:var(--text2)}
 .s-select{padding-left:16px;font-weight:500;cursor:pointer;justify-content:space-between}
 .s-select:not([data-single]):hover{background:var(--row-hover)}
 .s-select>span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -277,7 +285,7 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-list>.s-row{content-visibility:auto;contain-intrinsic-block-size:auto 72px} /* за краем окна не рисуется: сотни записей не тормозят */
 .s-row:hover,.s-row.is-hover{background:var(--row-hover)}
 .s-row.sel{box-shadow:inset 0 0 0 1.5px var(--accent)}
-.s-row-main{display:grid;grid-template-columns:40px minmax(0,1fr) 140px 170px;align-items:center;gap:14px;min-height:70px;padding:9px 13px 9px 27px}
+.s-row-main{display:grid;grid-template-columns:40px minmax(0,1fr) 140px 236px;align-items:center;gap:14px;min-height:70px;padding:9px 13px 9px 27px}
 .s-row-end{display:flex;align-items:center;justify-content:flex-end;gap:4px}
 .s-name{display:flex;min-width:0;font-size:15px;line-height:22px;font-weight:500;white-space:pre}
 .s-name span:first-child{overflow:hidden;text-overflow:ellipsis}

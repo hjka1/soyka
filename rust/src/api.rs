@@ -250,7 +250,7 @@ impl Api {
                 if self.reviews.lock().unwrap().values().any(|r| r.id == id) { // в правках – прежние имена файлов
                     return Ok(json!({"error": "Закройте правки этой записи, потом переименуйте", "busy": false}));
                 }
-                if self.applying.lock().unwrap().iter().any(|(rec, t)| rec == id && !t.is_finished()) {
+                if self.applies(id) {
                     return Ok(json!({"error": "Правки этой записи ещё применяются: переименуйте чуть позже", "busy": true}));
                 }
                 self.worker.rename(id, a.str(1)).unwrap_or_else(|e: rename::RenameError| json!({"error": e.text, "busy": e.busy}))
@@ -279,6 +279,8 @@ impl Api {
             "delete_result" => json!(self.delete_result(id, a.str(1))),
             "totals" => estimate::by_day(),
             "open_folder" => json!(self.open_folder(id, a.str(1))),
+            "result_text" => self.result_text(id, a.str(1)),
+            "set_copy" => json!(set_copy(a.any(0))?),
             "open_log" => json!(if journal::file().exists() { explore(&journal::file(), true) } else { "Журнал пока пуст".into() }),
             "page_error" => done(journal::write(&format!("ОШИБКА в окне: {id}"))),
             "leave" => {
@@ -537,6 +539,20 @@ impl Api {
         self.worker.result_of(id, tag).map(|r| r.path(kind)).filter(|p| p.exists())
     }
 
+    /// Что читать: «– спикеры.txt», а если запись потом распознали заново без спикеров – новый «– текст.txt».
+    fn readable(&self, id: &str, tag: &str) -> Option<PathBuf> {
+        let when = |p: &PathBuf| p.metadata().and_then(|m| m.modified()).map_or(0.0, results::seconds);
+        match (self.result(id, SPEAKERS, tag), self.result(id, TEXT, tag)) {
+            (Some(s), Some(t)) => Some(if when(&t) > when(&s) + 2.0 { t } else { s }), // со спикерами «– спикеры.txt» пишется последним; 2 с – файлы могли скопировать
+            (s, t) => s.or(t),
+        }
+    }
+
+    /// Правки этой записи ещё применяются или ждут очереди.
+    fn applies(&self, id: &str) -> bool {
+        self.applying.lock().unwrap().iter().any(|(rec, t)| rec == id && !t.is_finished())
+    }
+
     fn open_folder(&self, id: &str, tag: &str) -> String {
         let Some(item) = self.queue.get(id) else { return "Записи больше нет в очереди".into() };
         let made = || self.result(id, SPEAKERS, tag).or_else(|| self.result(id, TEXT, tag));
@@ -548,10 +564,28 @@ impl Api {
         }
     }
 
+    /// Расшифровка одним текстом – скопировать; в заголовке – имя записи, без метки модели.
+    fn result_text(&self, id: &str, tag: &str) -> Value {
+        if self.applies(id) { // в файле пока прежний текст
+            return error("Правки ещё применяются, скопируйте чуть позже");
+        }
+        let Some((p, item)) = self.readable(id, tag).zip(self.queue.get(id)) else {
+            return error("Расшифровки нет: её удалили или запись распознаётся заново");
+        };
+        let res = Res::of(&item.path, tag);
+        if p == res.path(SPEAKERS) && draft_of(&res, &current_sig(&res)).is_some() { // правки закрыли, оставив черновиком
+            return error("Сначала примените правки: без этого скопируется прежний текст");
+        }
+        match results::read_text(&p) {
+            Ok(t) => json!({"text": t.replacen(&format!("# {}\n", res.base()), &format!("# {}\n", res.stem), 1)}),
+            Err(e) => error(format!("Текст не прочитался: {e}")),
+        }
+    }
+
     /// Готовый текст: [{start, who, text}] из «– спикеры.txt» или «– текст.txt».
     fn result_lines(&self, id: &str) -> Value {
-        let spk = self.result(id, SPEAKERS, "");
-        let Some(p) = spk.clone().or_else(|| self.result(id, TEXT, "")) else { return json!({"lines": []}) };
+        let Some(p) = self.readable(id, "") else { return json!({"lines": []}) };
+        let spk = self.result(id, SPEAKERS, "").filter(|s| *s == p);
         let text = match results::read_text(&p) {
             Ok(t) => t,
             Err(e) => return json!({"lines": [], "error": format!("Текст не прочитался: {e}")}),
@@ -597,8 +631,7 @@ impl Api {
             let res = self.result_of(&r)?;
             let data = transcript::current(&res).context("расшифровка испорчена")?;
             let sig = transcript::signature(&data);
-            // черновик другой расшифровки (распознали заново, слова другие) не подхватывается
-            let draft = std::fs::read_to_string(res.path(DRAFT)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|d| d["base"] == sig);
+            let draft = draft_of(&res, &sig);
             *r.sig.lock().unwrap() = sig;
             Ok(json!({"id": r.key(), "title": res.stem, "data": data, "draft": draft}))
         };
@@ -731,6 +764,11 @@ impl Api {
     }
 }
 
+/// Черновик к расшифровке sig. Черновик другой (распознали заново, слова другие) не подхватывается.
+fn draft_of(res: &Res, sig: &str) -> Option<Value> {
+    std::fs::read_to_string(res.path(DRAFT)).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()).filter(|d| d["base"] == sig)
+}
+
 fn done(_: ()) -> Value {
     Value::Null
 }
@@ -771,9 +809,28 @@ fn default_model() -> &'static models::Model {
 
 fn settings() -> Value {
     match (places::models(), places::recordings()) {
-        (Ok(m), Ok(r)) => with(json!({"models_dir": m, "recordings_dir": r, "default_model": default_model().key, "log": journal::file()}), places::look()),
+        (Ok(m), Ok(r)) => with(json!({"models_dir": m, "recordings_dir": r, "default_model": default_model().key, "log": journal::file(), "copy": copy_choice()}), places::look()),
         (Err(e), _) | (_, Err(e)) => error(e.to_string()),
     }
+}
+
+/// Как копировать расшифровку: последний выбор и свой промпт (пусто – исходный, его знает страница).
+fn copy_choice() -> Value {
+    let s = places::settings().unwrap_or_default();
+    let mode = if s.get("copy_mode").is_some_and(|m| m == "prompt") { "prompt" } else { "text" };
+    json!({"mode": mode, "prompt": s.get("copy_prompt").and_then(Value::as_str).unwrap_or("")})
+}
+
+fn set_copy(changes: &Value) -> Result<&'static str> {
+    let mut new = serde_json::Map::new();
+    if let Some(m) = changes["mode"].as_str().filter(|m| ["text", "prompt"].contains(m)) {
+        new.insert("copy_mode".into(), json!(m));
+    }
+    if let Some(p) = changes["prompt"].as_str() {
+        new.insert("copy_prompt".into(), json!(p));
+    }
+    places::save_settings(Value::Object(new))?;
+    Ok("")
 }
 
 /// Тема, язык, «Меньше движения», «Стекло» – в настройки: при следующем запуске окно сразу такое.

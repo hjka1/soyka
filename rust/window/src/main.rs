@@ -124,7 +124,7 @@ fn frame(w: &WebviewWindow, dark: bool) {
         use windows_sys::Win32::Graphics::Dwm::*;
         let (back, text) = if dark { (BACK_DARK, (199, 210, 232)) } else { (BACK_LIGHT, (28, 42, 70)) };
         let bgr = |(r, g, b): (u8, u8, u8)| u32::from_le_bytes([r, g, b, 0]);
-        for (what, v) in [(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32), (DWMWA_CAPTION_COLOR, bgr(back)), (DWMWA_BORDER_COLOR, bgr(back)), (DWMWA_TEXT_COLOR, bgr(text))] {
+        for (what, v) in [(DWMWA_USE_IMMERSIVE_DARK_MODE, dark as u32), (DWMWA_CAPTION_COLOR, bgr(back)), (DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE), (DWMWA_TEXT_COLOR, bgr(text))] {
             // SAFETY: v живёт до конца вызова; чего Windows не умеет, от того она откажется
             unsafe { DwmSetWindowAttribute(h.0 as _, what as u32, (&raw const v).cast(), 4) };
         }

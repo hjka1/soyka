@@ -47,6 +47,21 @@ fn applied(w: &Window) {
     wait_for("правки применятся", || w.events.of(&["review"]).iter().any(|e| !e["done"].is_null() || e["failed"] == true));
 }
 
+#[test]
+fn a_transcript_is_given_as_text_and_the_way_of_copying_is_remembered() {
+    let w = Window::new("a-copy");
+    let id = w.add("а.m4a");
+    assert!(w.ask("result_text", json!([id, asr::TAG]))["error"].as_str().unwrap().starts_with("Расшифровки нет"));
+    results::write(&w.res(&id).path(SPEAKERS), &format!("# а.{}\n\n[00:00:01] Анна: да\n", asr::TAG)).unwrap();
+    assert_eq!(w.ask("result_text", json!([id, asr::TAG])), json!({"text": "# а\n\n[00:00:01] Анна: да\n"}));
+    let copy = || w.ask("settings", json!([]))["copy"].clone();
+    assert_eq!(copy(), json!({"mode": "text", "prompt": ""}));
+    w.ask("set_copy", json!([{"mode": "prompt"}]));
+    w.ask("set_copy", json!([{"prompt": "Итоги"}]));
+    w.ask("set_copy", json!([{"mode": "чужое"}]));
+    assert_eq!(copy(), json!({"mode": "prompt", "prompt": "Итоги"}));
+}
+
 // ---------------------------------------------------------------- список
 
 #[test]
@@ -252,6 +267,18 @@ fn the_user_renamed_among_people_may_take_a_saved_voice() {
 // ---------------------------------------------------------------- готовые расшифровки
 
 #[test]
+fn a_transcript_with_a_draft_of_edits_is_not_copied() {
+    let (w, id, res, key) = opened("a-copy-draft");
+    results::write(&res.path(SPEAKERS), "[00:00:00] Анна: да\n").unwrap();
+    let copied = || w.ask("result_text", json!([id, asr::TAG]));
+    assert_eq!(w.ask("review_draft", json!([key, transcript("Аня", "да").to_string()])), "");
+    w.ask("review_close", json!([key]));
+    assert!(copied()["error"].as_str().unwrap().starts_with("Сначала примените правки"));
+    put(&res, AUTO, &transcript("Анна", "нет")); // распознали заново: черновик уже не к этой расшифровке
+    assert_eq!(copied()["text"], "[00:00:00] Анна: да\n");
+}
+
+#[test]
 fn ready_text_with_and_without_speakers() {
     let w = Window::new("a-lines");
     let id = w.add("а.m4a");
@@ -262,6 +289,11 @@ fn ready_text_with_and_without_speakers() {
     assert_eq!(lines(), json!([{"start": 1, "who": "", "text": "Привет: как дела"}])); // без спикеров «Привет» – не имя
     results::write(&res.path(SPEAKERS), "# а\n\n- Анна: 00:00:05 речи\n\n[00:00:01] Анна: да: нет\n[01:02:03] Спикер 2: ок\n").unwrap();
     assert_eq!(lines(), json!([{"start": 1, "who": "Анна", "text": "да: нет"}, {"start": 3723, "who": "Спикер 2", "text": "ок"}]));
+    // распознали заново без спикеров: прежний файл со спикерами остался, но читается новый текст
+    let past = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    std::fs::File::options().write(true).open(res.path(SPEAKERS)).unwrap().set_modified(past).unwrap();
+    assert_eq!(lines(), json!([{"start": 1, "who": "", "text": "Привет: как дела"}]));
+    assert_eq!(w.ask("result_text", json!([id, asr::TAG])), json!({"text": "[00:00:01] Привет: как дела\n"}));
 }
 
 #[test]
@@ -399,6 +431,7 @@ fn a_recording_is_not_renamed_while_its_edits_are_applied() {
     w.ask("review_close", json!([key]));
     let r = w.ask("rename", json!([id, "новое"]));
     assert!(r["busy"] == true && r["error"].as_str().unwrap().contains("применяются"), "{r}");
+    assert_eq!(w.ask("result_text", json!([id, asr::TAG])), json!({"error": "Правки ещё применяются, скопируйте чуть позже"})); // вкладка уже закрыта
     // закрытие окна дожидается правок: голоса не остаются записанными наполовину
     let t = places::spawn({ let api = w.api.clone(); move || api.close() });
     std::thread::sleep(std::time::Duration::from_millis(100));

@@ -83,7 +83,7 @@ function rowHtml(it) {
     + `<button class="s-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="${T`Слушать ${esc(it.name)}`}">${I("play", "solid")}</button>`
     + `<div style="min-width:0">${titleHtml(it)}<div class="about">${timeHtml(it)}${crowd(it)}</div></div>`
     + `<div style="min-width:0">${stateHtml(it)}${by}</div>`
-    + `<div class="s-row-end">${fan}${top ? openBtn(it, top) : ""}${menuBtn}</div></div>`
+    + `<div class="s-row-end">${fan}${top ? openBtn(it, top) + (canCopy() ? `<span class="s-split">${copyHtml(top.tag)}</span>` : "") : ""}${menuBtn}</div></div>`
     + notes(it) + (inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : "");
 }
 function notes(it) {   // под строкой: почему не распознана и что с именем
@@ -248,6 +248,8 @@ $("queue").addEventListener("click", e => {
 $("queue").addEventListener("dblclick", e => { const n = e.target.closest(".s-name"), it = n && itemOf(n.closest(".s-row").dataset.id); if (it && it.state !== "missing") rename(it); });
 const FOLDER = {icon: "folder-open", text: T("Открыть папку"), id: "folder"}, BIN = {icon: "trash-2", danger: true};
 const DO = {
+  copy: (it, b) => COPY_DO.copy(b, it.id, b.dataset.tag),
+  copies: (it, b) => COPY_DO.copies(b, it.id, b.dataset.tag),
   play: it => playItem(it),
   pen: it => rename(it),
   open: (it, b) => openReview(it, b.dataset.tag),

@@ -130,7 +130,7 @@ button.num{cursor:pointer;transition:background-color var(--t-fast)}
 button.num:hover,button.num[aria-expanded="true"]{background:var(--surface3)}
 /* расшифровки других моделей */
 .vers{margin:0;padding:0;border-top:1px solid var(--border);list-style:none}
-.vers li{display:grid;grid-template-columns:minmax(0,1fr) 140px 170px;align-items:center;gap:14px;min-height:46px;border-bottom:1px solid var(--border);transition:opacity 100ms var(--ease-out),transform 100ms var(--ease-out)}
+.vers li{display:grid;grid-template-columns:minmax(0,1fr) 140px 236px;align-items:center;gap:14px;min-height:46px;border-bottom:1px solid var(--border);transition:opacity 100ms var(--ease-out),transform 100ms var(--ease-out)}
 .vers li:last-child{border-bottom:0}
 .vers b{display:flex;align-items:center;gap:8px;font-weight:500}
 .s-row:not(.open) .vers li{opacity:0;transform:translateY(-14px)}
@@ -414,8 +414,8 @@ body>.s-toasts{left:calc(50% - 146px)}
 @media (max-width:1180px){
   .add span{display:none}.top .add{width:44px;padding:0}
   .foot{gap:0;padding:0 6px}.foot .s-btn{padding:0 12px}.foot .s-meta{padding:0 10px 0 6px}
-  .main .s-row-main{grid-template-columns:40px minmax(0,1fr) 118px 164px;gap:12px}
-  .vers li{grid-template-columns:minmax(0,1fr) 118px 164px;gap:12px}
+  .main .s-row-main{grid-template-columns:40px minmax(0,1fr) 118px 236px;gap:12px}
+  .vers li{grid-template-columns:minmax(0,1fr) 118px 236px;gap:12px}
   .now .s-name{font-size:28px}.pct,.deck .s-clock{font-size:68px;line-height:62px}
   .srcs{width:200px}.deck-top{gap:18px}
   .player :is(.vol,.skip){display:none}
@@ -429,3 +429,7 @@ body>.s-toasts{left:calc(50% - 146px)}
   .none canvas{height:96px;margin-bottom:14px}
   .words{padding:10px 12px}
 }
+
+/* ---------- промпт для копирования */
+.s-dialog.prompt{width:620px}
+.prompt .s-area{margin-top:18px}

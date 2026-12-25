@@ -55,7 +55,7 @@ window.soyka = {
       case "skipped": delete live[id]; refresh(); break;
       case "stopped": delete live[id]; refresh(); break;
       case "error": delete live[id]; if (tabNow !== "t-queue") toast(T("Ошибка: ") + tr(e.text)); refresh(); break;
-      case "fatal": setStatus(""); fatalOff(); fatalOff = soykaUI.toast(e.text, {error: true}); refresh(); break;
+      case "fatal": setStatus(""); fatalOff(); fatalOff = soykaUI.toast(tr(e.text), {error: true}); refresh(); break;
       case "rename_error": toast(e.text); refresh(); break;
       case "queue": clearTimeout(waitAdd); toast(e.message); refresh(); break;
       case "download": dlSeq++; setDownloads({jobs: e.jobs, pct: e.pct, auto: e.auto}); break;
@@ -165,7 +165,7 @@ function renderRec() {
     const s = b.dataset.src, can = recCan(s), on = !!rec.on[s] && can;
     b.setAttribute("aria-pressed", String(on)); b.disabled = !can;
     b.dataset.tip = (on ? T("Выключить ") : T("Включить ")) + b.getAttribute("aria-label").toLowerCase();
-    if (can) delete b.parentNode.dataset.tip; else b.parentNode.dataset.tip = rec.available[s] || rec.missing[s];   // недоступная кнопка мышь не ловит – причина у строки
+    if (can) delete b.parentNode.dataset.tip; else b.parentNode.dataset.tip = tr(rec.available[s] || rec.missing[s]);   // недоступная кнопка мышь не ловит – причина у строки
     soykaUI.swap(b, b.dataset.icons.split("|")[on ? 0 : 1]);
     soykaUI.level($("m-" + s), rec.recording && on ? meter(rec.levels[s] || 0) : 0);
   });
@@ -184,6 +184,7 @@ function renderRec() {
 async function loadRec() {
   rec = await api.rec_info(); renderRec();
   if (!rec.recording) loadPP();
+  else { clearInterval(recTimer); recTimer = setInterval(pollRec, 100); }   // страница открылась заново посреди записи
   if (localStorage.getItem("soyka-live") === "1" && !rec.live) setLive(true, true);   // модель – заранее
   else { $("liveOn").checked = !!rec.live; renderLiveMode(); }
 }
@@ -606,6 +607,68 @@ $("rvMore").onclick = e => {
     if (await soykaUI.ask(T("Сбросить все правки?"), T("Расшифровка станет такой, как была до них"), T("Сбросить")) && rvs.get(x.id) === x) x.ed.reset();
   }});
 };
+$("rvCopy").onclick = e => { const b = e.target.closest("button"); if (b && rv) COPY_DO[b.dataset.do](b, rv.rec, rv.tag); };
+
+// ---------------------------------------------------------------- копирование расшифровки: значок повторяет последний выбор, стрелка – меню
+const copying = {mode: "text", prompt: ""};   // prompt пуст – наш, на языке программы. Хранится в settings.json
+const canCopy = () => !!api && !!api.result_text;   // в прежней версии на Python этого нет
+const ownPrompt = () => [T("Составь краткое содержание встречи по расшифровке ниже"), "",
+  T("1. О чём была встреча: 2–3 предложения"), T("2. Решения"), T("3. Задачи: что сделать, кто отвечает, срок"), T("4. Открытые вопросы"), "",
+  T("У каждого пункта укажи время из расшифровки. Если ответственный или срок не названы, так и напиши, ничего не додумывай"),
+  T("Расшифровка сделана автоматически, в словах и именах возможны ошибки. Очевидные исправляй по смыслу, сомнительные места отметь"),
+  T("Пиши на том языке, на котором шла встреча")].join("\n");
+const copyWays = () => [{icon: "copy", text: T("Скопировать текст"), mode: "text"}, {icon: "copy-plus", text: T("Скопировать с промптом"), mode: "prompt"}];
+function copyHtml(tag = "") {
+  const w = copyWays().find(w => w.mode === copying.mode), at = `data-tag="${esc(tag)}"`;
+  return `<button class="s-btn ghost icon" data-do="copy" ${at} data-tip="${w.text}" aria-label="${w.text}">${I(w.icon)}</button>`
+    + `<button class="s-btn ghost icon" data-do="copies" ${at} data-tip="${T`Что копировать`}" aria-label="${T`Что копировать`}" aria-haspopup="menu" aria-expanded="false">${I("chevron-down")}</button>`;
+}
+function drawCopy() { $("rvCopy").hidden = !canCopy(); $("rvCopy").innerHTML = copyHtml(); }
+async function saveCopy(changes) {
+  Object.assign(copying, changes);
+  drawCopy(); drawQueue();
+  try { await api.set_copy(changes); }
+  catch (e) { toast(T`Выбор не сохранился, до закрытия программы он действует: ${e.message || e}`, true); }
+}
+async function copyResult(id, tag) {
+  const x = [...rvs.values()].find(r => r.rec === id && r.tag === tag), busy = x && x.saving;   // дальше, пока правки применяются, откажет сама программа: вкладку могли уже закрыть
+  if (busy || (x && rvDirty(x))) return toast(busy ? T("Правки ещё применяются, скопируйте чуть позже") : T("Сначала примените правки: без этого скопируется прежний текст"));
+  const mode = copying.mode, r = await api.result_text(id, tag);
+  if (r.error) return toast(r.error, true);
+  try { await navigator.clipboard.writeText(mode === "prompt" ? `${copying.prompt || ownPrompt()}\n\n${r.text}` : r.text); }
+  catch { return toast(T("Не скопировалось: буфер обмена занят, повторите"), true); }
+  toast(mode === "prompt" ? T("Текст с промптом скопирован") : T("Текст скопирован"));
+}
+const COPY_DO = {
+  copy: (b, id, tag) => copyResult(id, tag),
+  copies: (b, id, tag) => soykaUI.pop(b, [...copyWays().map(w => ({...w, noteIcon: w.mode === copying.mode ? "check" : ""})), "-", {icon: "pencil", text: T("Изменить промпт"), edit: true}], {pick: async (t, o) => {
+    if (o.edit) return editPrompt();
+    if (o.mode !== copying.mode) await saveCopy({mode: o.mode});
+    copyResult(id, tag);
+  }}),
+};
+function editPrompt() {   // щелчок мимо окна не закрывает: набранное пропало бы
+  const d = document.createElement("dialog"), own = ownPrompt();
+  d.className = "s-dialog s-app prompt";
+  d.innerHTML = `<h2>${T`Промпт`}</h2><p>${T`Копируется перед текстом расшифровки`}</p><textarea class="s-area s-scroll" rows="13" maxlength="20000" spellcheck="false" aria-label="${T`Промпт`}"></textarea>`
+    + `<footer class="three"><button class="s-btn" value="own">${T`Вернуть исходный`}</button><button class="s-btn" value="">${T`Отмена`}</button><button class="s-btn primary" value="yes">${T`Сохранить`}</button></footer>`;
+  document.body.append(d);
+  const f = d.querySelector("textarea"), back = d.querySelector("[value=own]");
+  f.value = copying.prompt || own;
+  (f.oninput = () => { back.disabled = f.value.trim() === own; })();
+  d.onclick = e => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    if (b === back) { f.value = own; f.oninput(); return f.focus(); }
+    d.close(b.value);
+  };
+  d.onclose = () => {
+    const text = f.value.trim();
+    if (d.returnValue === "yes") saveCopy({prompt: text === own ? "" : text});   // пустой – снова исходный
+    setTimeout(() => d.remove(), 220);
+  };
+  d.showModal(); f.setSelectionRange(0, 0); f.focus(); f.scrollTop = 0;
+}
 $("help").addEventListener("beforetoggle", e => {   // справка – под «?», правым краем к ней
   if (e.newState !== "open") return;
   const r = $("rvHelp").getBoundingClientRect();

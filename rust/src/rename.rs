@@ -143,7 +143,7 @@ fn why(e: &std::io::Error, p: &Path) -> RenameError {
     let folder = p.is_dir() && cfg!(windows) && e.raw_os_error() == Some(5);
     let text = match e.raw_os_error() {
         _ if folder => format!("Папка «{name}» или файл в ней открыты в другой программе. Закройте её и повторите"),
-        Some(32 | 33) => format!("«{name}» открыт в другой программе (плеер, редактор). Закройте её и повторите"),
+        Some(32 | 33) => format!("«{name}» открыт в другой программе. Закройте её и повторите"),
         Some(3 | 206) => format!("Слишком длинное имя для этой папки («{name}»)"),
         _ if e.kind() == std::io::ErrorKind::PermissionDenied => format!("Нет прав менять «{name}» в этой папке"),
         _ => format!("Не удалось переименовать «{name}»: {e}"),
