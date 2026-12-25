@@ -125,7 +125,7 @@ function drawDefault() {
     drawDefault(); refresh();
   }});
   const r = modelRows.find(x => x.key === defaultKey), need = r && !r.downloaded && !dl.jobs.includes(r.key);
-  $("defNote").textContent = need ? "Не скачана: скачайте её в списке ниже." : "Подставляется при запуске программы.";
+  $("defNote").textContent = need ? "Не скачана: скачайте её в списке ниже" : "Подставляется при запуске программы";
   $("defNote").classList.toggle("warn", !!need);
 }
 
@@ -145,13 +145,13 @@ const FAMILIES = [
   {title: "Разметка голоса", sub: "для «Спикеров»", has: r => r.group === "roles"},
 ];
 const ABOUT = {
-  "gigaam-v4-rnnt": "Самая быстрая.", "gigaam-v4-rnnt-cpp": "RNN-T, но и на видеокарте. На проверке.", "gigaam-v4-ctc": "Немного медленнее RNN-T.", "gigaam-ml-v2": "И ещё 19 языков. Медленнее v4 в 2–\u20603 раза.",
-  "whisper-small": "Самая быстрая из Whisper.", "whisper-medium": "Хорошо пишет английские названия.",
-  "whisper-large-v3-turbo": "Точнее medium. Быстрее с NVIDIA.", "whisper-large-v3": "Самая точная и самая медленная.",
-  openvino: "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше.",
-  cublas: "Нужна Whisper на видеокарте NVIDIA: с ней он работает намного быстрее, чем на процессоре.",
-  "openvino-cache": "Модели, подготовленные для видеокарты Intel. Удалённые соберутся заново.",
-  roles: "Определяет, кто говорит.",
+  "gigaam-v4-rnnt": "Самая быстрая", "gigaam-v4-rnnt-cpp": "RNN-T, но и на видеокарте. На проверке", "gigaam-v4-ctc": "Немного медленнее RNN-T", "gigaam-ml-v2": "И ещё 19 языков. Медленнее v4 в 2–\u20603 раза",
+  "whisper-small": "Самая быстрая из Whisper", "whisper-medium": "Хорошо пишет английские названия",
+  "whisper-large-v3-turbo": "Точнее medium. Быстрее с NVIDIA", "whisper-large-v3": "Самая точная и самая медленная",
+  openvino: "Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше",
+  cublas: "Нужна Whisper на видеокарте NVIDIA: с ней он работает намного быстрее, чем на процессоре",
+  "openvino-cache": "Модели, подготовленные для видеокарты Intel. Удалённые соберутся заново",
+  roles: "Определяет, кто говорит",
 };
 // в программе на Rust прежней GigaAM v4 нет: описание, отличающее от неё, не нужно
 const aboutModel = r => ABOUT[r.key === "gigaam-v4-rnnt-cpp" && !modelRows.some(x => x.key === "gigaam-v4-rnnt") ? "gigaam-v4-rnnt" : r.key] || "";
@@ -259,8 +259,8 @@ $("voices").onclick = async e => {
   else if ((b = e.target.closest("[data-ren]"))) { ren = {old: b.dataset.ren, name: b.dataset.ren, err: ""}; renderVoices(true); }
   else if ((b = e.target.closest("[data-rm]"))) {
     const v = voices.find(x => x.name === b.dataset.rm);
-    if (!v || !await (v.me ? ask("Удалить образцы вашего голоса?", "Удалить", "Имя останется, голос запишется заново.")
-      : ask(`Удалить голос «${v.name}»?`, "Удалить", "Он уберётся и из записей в очереди."))) return;
+    if (!v || !await (v.me ? ask("Удалить образцы вашего голоса?", "Удалить", "Имя останется, голос запишется заново")
+      : ask(`Удалить голос «${v.name}»?`, "Удалить", "Он уберётся и из записей в очереди"))) return;
     setPeople(await api.delete_voice(v.name)); refresh();
   }
 };
@@ -281,7 +281,7 @@ function drawMore() {
   for (const v of [info.cpu_threads, cur]) if (v && !n.includes(v)) n.push(v);
   choice("threads", [{id: 0, text: `Авто – ${info.cpu_threads}`}, ...n.sort((a, b) => a - b).map(v => ({id: v, text: String(v)}))], cur, {pick: threads => setOptions({threads})});
   const slow = info.cpu_hybrid && cur > info.cpu_threads;   // авто – потоки производительных ядер
-  $("threadsSay").textContent = slow ? "С энергоэффективными ядрами распознавание может значительно замедлиться." : "Обычно быстрее всего «Авто».";
+  $("threadsSay").textContent = slow ? "С энергоэффективными ядрами распознавание может значительно замедлиться" : "Обычно быстрее всего «Авто»";
   $("threadsSay").classList.toggle("warn", slow);
 }
 for (const [id, key] of [["threshold", "threshold"], ["voiceSim", "voice_sim"]]) {

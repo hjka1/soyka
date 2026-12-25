@@ -110,7 +110,7 @@ window.SoykaReview = (() => {
       if (d && d.turns && d.speakers) {
         edits = d.edits || 0;
         data = strip(clone(d)); delete data.edits; delete data.when;
-        note.querySelector("p").textContent = `Подхвачен черновик правок${d.when ? " от " + d.when : ""}. «Сбросить правки» вернёт исходную расшифровку.`;
+        note.querySelector("p").textContent = `Подхвачен черновик правок${d.when ? " от " + d.when : ""}. «Сбросить правки» вернёт исходную расшифровку`;
         note.hidden = false;
       } else { edits = 0; note.hidden = true; }
       before = applied; dirty = sig() !== applied;
@@ -407,40 +407,23 @@ window.SoykaReview = (() => {
     }
     function rename(k) {   // имя человека: под полем – сохранённые голоса, которых здесь ещё нет
       nameEdit = k; drawVoices();
-      const card = cards[k], f = card.querySelector("input"), sug = document.createElement("div");
-      let over = false, at2 = -1;
+      const card = cards[k], f = card.querySelector("input"), names = () => (host.people() || []).filter(p => !data.speakers.some(s => s.name === p));
+      let over = false;
       f.focus(); f.select();
-      sug.className = "known"; card.append(sug);
-      const show = () => {
-        const q = f.value.trim().toLowerCase(), own = data.speakers[k].name.toLowerCase();
-        const l = (host.people() || []).filter(p => !data.speakers.some(s => s.name === p) && (q === own || p.toLowerCase().includes(q))).slice(0, 8);
-        at2 = -1; sug.hidden = !l.length;
-        sug.innerHTML = l.map(p => `<button class="s-opt" tabindex="-1"><span>${h(p)}</span></button>`).join("");
-      };
       const end = (ok, v = f.value) => {
         if (over) return;
-        over = true; nameEdit = -1; v = v.trim() || `Спикер ${k + 1}`;
+        over = true; nameEdit = -1; hide(); v = v.trim() || `Спикер ${k + 1}`;
         if (!(ok && data.speakers[k] && v !== data.speakers[k].name && change(() => { data.speakers = data.speakers.map((s, j) => j === k ? {...s, name: v} : s); return true; }))) drawVoices();
         host.changed();
       };
-      f.oninput = () => { show(); host.changed(); };
+      const back = () => { const b = cards[k] && cards[k].querySelector("[data-v-ren]"); if (b) b.focus(); };
+      const hide = soykaUI.suggest(f, names, (s, key) => { end(true, s); if (key) back(); });
+      f.oninput = () => host.changed();
       f.onblur = () => end(true);
-      sug.onmousedown = e => { e.preventDefault(); const b = e.target.closest("button"); if (b) end(true, b.textContent); };
       f.onkeydown = e => {
-        const l = [...sug.children];
         e.stopPropagation();
-        if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-          e.preventDefault();
-          if (!l.length) return;
-          at2 = (at2 + (e.key === "ArrowDown" ? 1 : l.length - (at2 < 0 ? 0 : 1))) % l.length;
-          l.forEach((b, i) => b.classList.toggle("is-hover", i === at2));
-        } else if (e.key === "Enter" || e.key === "Escape") {
-          e.preventDefault();
-          end(e.key === "Enter", at2 >= 0 ? l[at2].textContent : undefined);
-          const b = cards[k] && cards[k].querySelector("[data-v-ren]"); if (b) b.focus();
-        }
+        if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); end(e.key === "Enter"); back(); }
       };
-      show();
     }
     const off = new AbortController(), own = {signal: off.signal};   // колонка остаётся после destroy – её подписки снять
     side.addEventListener("click", e => {

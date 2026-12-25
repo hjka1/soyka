@@ -179,7 +179,7 @@ fn act(moves: &[(PathBuf, PathBuf)], edits: &[(PathBuf, String)]) -> Result<(), 
     let Err(e) = go() else { return Ok(()) };
     let mut stuck: Vec<String> = written.iter().filter(|(p, old, modified)| swap(p, old, *modified).is_err()).map(|(p, ..)| results::name(p)).collect();
     stuck.extend(moves[..done].iter().rev().filter(|(src, dst)| std::fs::rename(dst, src).is_err()).map(|(_, dst)| results::name(dst)));
-    let end = if stuck.is_empty() { "ничего не переименовано.".into() } else { format!("вернуть как было не удалось: {}", stuck.join(", ")) };
+    let end = if stuck.is_empty() { "ничего не переименовано".into() } else { format!("вернуть как было не удалось: {}", stuck.join(", ")) };
     Err(RenameError { text: format!("{} – {end}", e.text), busy: e.busy })
 }
 

@@ -37,7 +37,7 @@ function share(it) {
 const state = (cls, icon, text) => `<span class="s-state ${cls}">${icon}<span>${text}</span></span>`;
 function stateHtml(it) {
   const s = it.state, l = live[it.id];
-  if (s === "running") return snap.stopping ? state("warn", I("loader-circle", "s-spin"), "Останавливаю…")
+  if (s === "running") return snap.stopping ? state("warn", I("loader-circle", "s-spin"), "Останавливается…")
     : snap.paused ? state("warn", I("pause"), "На паузе") : state("run", "<i></i>", l && l.stages.length ? "Распознаётся" : "Запуск…");
   if (s === "paused") return state("warn", I("pause"), "На паузе");
   if (s === "missing") return state("warn", I("triangle-alert"), "Нет файла");
@@ -89,8 +89,8 @@ function rowHtml(it) {
 function notes(it) {   // под строкой: почему не распознана и что с именем
   const err = renameErr[it.id] || (it.rename_error ? {msg: it.rename_error, busy: !!it.pending_name} : null), btn = (act, text) => `<button class="s-btn sm" data-do="${act}">${text}</button>`;
   return (it.state === "error" ? `<div class="say-row err"><span>${esc(it.error)}</span>${btn("retry", "Повторить")}</div>` : "")
-    + (it.pending_name && !it.rename_error && !renameErr[it.id] ? `<div class="say-row"><span>Станет «${esc(it.pending_name)}», когда распознавание закончится или остановится</span>${btn("rename-cancel", "Оставить как было")}</div>` : "")
-    + (err ? `<div class="say-row err"><span>${esc(err.msg)}</span>${err.busy ? btn("rename-retry", "Повторить") : ""}${btn("rename-cancel", "Оставить как было")}</div>` : "");
+    + (it.pending_name && !it.rename_error && !renameErr[it.id] ? `<div class="say-row"><span>Станет «${esc(it.pending_name)}» после окончания или остановки распознавания</span>${btn("rename-cancel", "Не переименовывать")}</div>` : "")
+    + (err ? `<div class="say-row err"><span>${esc(err.msg)}</span>${err.busy ? btn("rename-retry", "Повторить") : ""}${btn("rename-cancel", "Не переименовывать")}</div>` : "");
 }
 function drawRow(it) {
   let e = rows.get(it.id);
@@ -176,8 +176,8 @@ function empty() {
   if (show) { n.classList.remove("off"); if (n.hidden) { n.hidden = false; soykaUI.move(n, {opacity: [0, 1]}, {duration: 180, easing: "ease-out"}); } }
   else { if (!n.hidden) { n.classList.add("off"); noneT = setTimeout(() => { n.hidden = true; }, 200); } return; }
   n.classList.toggle("over", over > 0); n.classList.toggle("lay", over > 0 && !no);
-  $("noneT").textContent = over > 1 ? `Отпустите, чтобы добавить ${over} ${plural(over, "файл", "файла", "файлов")}` : over ? "Отпустите, чтобы добавить" : "Перетащите сюда записи или папку";
-  $("noneP").textContent = over ? "Встанут в конец очереди. Исходные файлы останутся на месте." : "m4a, mp3, wav, mp4 и другие. Исходные файлы останутся на месте.";
+  $("noneT").textContent = over > 1 ? `Отпустите, чтобы добавить ${over} ${plural(over, "файл", "файла", "файлов")}` : over ? "Отпустите, чтобы добавить" : "Перетащите сюда аудио, видео или папку";
+  $("noneP").textContent = over ? "Файлы встанут в конец очереди" : "m4a, mp3, wav, mp4 и другие";
   drawHush(0);
 }
 const drawHush = t => glass.hush($("hush"), rise, aimX, calmNow() ? 0 : t);
@@ -263,7 +263,7 @@ const DO = {
     const tag = b.dataset.tag, title = modelTitle(tag);
     soykaUI.pop(b, [FOLDER, "-", {...BIN, text: "Удалить расшифровку", id: "delete"}], {pick: async (t, o) => {
       if (o.id === "folder") return toast(await api.open_folder(it.id, tag));
-      if (!await ask(`Удалить расшифровку ${title}?`, "Удалить", "Запись и расшифровки других моделей останутся.")) return;
+      if (!await ask(`Удалить расшифровку ${title}?`, "Удалить", "Запись и расшифровки других моделей останутся")) return;
       const err = await api.delete_result(it.id, tag);
       if (err) return toast(err, true);
       if ((it.versions || []).length < 3) opened.delete(it.id);
@@ -406,7 +406,7 @@ $("queue").addEventListener("keydown", e => {
 
 // ---------------------------------------------------------------- новые записи: кнопкой или перетаскиванием (пути приходят в Python: app.py, _on_drop)
 let waitAdd = 0;
-function adding() { clearTimeout(waitAdd); waitAdd = setTimeout(() => toast("Добавляю записи…"), 1200); }   // большие файлы копируются в свою папку не сразу
+function adding() { clearTimeout(waitAdd); waitAdd = setTimeout(() => toast("Добавляются записи…"), 1200); }   // большие файлы копируются в свою папку не сразу
 document.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { await api.pick_files(); refresh(); });   // что добавилось – событием queue
 function arrive(list) {
   if (tabNow !== "t-queue") return;
@@ -476,8 +476,8 @@ function drawFootText() {
   const e = $("foot").querySelector(".s-meta");
   if (!e) return;
   const running = itemOf(snap.running);
-  const text = snap.busy ? (snap.stopping ? "Останавливаю…" : snap.user_paused ? "" : snap.paused ? "Очередь ждёт, пока идёт текст на ходу"
-    : running ? leftText() : statusText || "Загружаю модель в память…") : dl.auto ? "Скачивается модель" : "";
+  const text = snap.busy ? (snap.stopping ? "Останавливается…" : snap.user_paused ? "" : snap.paused ? "Очередь ждёт, пока идёт текст на ходу"
+    : running ? leftText() : statusText || "Модель загружается в память…") : dl.auto ? "Скачивается модель" : "";
   if (e.textContent !== text) e.textContent = text;
 }
 $("foot").onclick = async e => {

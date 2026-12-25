@@ -105,7 +105,7 @@ fn added_message(r: &Added) -> String {
         parts.push(format!("{}: {}", if gone.len() == 1 { "Не найден" } else { "Не найдены" }, some_names(gone)));
     }
     if !r.failed.is_empty() { // не скопировалась в свою папку: места нет, нет прав
-        parts.push(format!("Не скопировались в свою папку: {}", r.failed.join(", ")));
+        parts.push(format!("Не удалось скопировать файлы в папку записей: {}", r.failed.join(", ")));
     }
     if parts.is_empty() && added.is_empty() { "Записей не найдено".into() } else { parts.join(". ") }
 }
@@ -399,7 +399,7 @@ impl Api {
     /// Перетащили в окно; у вложения из письма и картинки из браузера файла на диске нет.
     pub fn dropped(&self, paths: &[PathBuf]) {
         if paths.is_empty() {
-            self.say("Перетащите файл из папки: отсюда он не добавится");
+            self.say("Файл необходимо добавить из папки");
         } else {
             self.add_paths(paths);
         }
@@ -747,7 +747,7 @@ impl std::error::Error for Told {}
 
 fn applied(r: Result<()>) -> Value {
     match r {
-        Ok(()) => json!({"ok": true, "text": "Применяю правки…"}),
+        Ok(()) => json!({"ok": true, "text": "Применяются правки…"}),
         Err(e) if e.is::<Told>() => json!({"ok": false, "text": e.to_string()}),
         Err(e) => json!({"ok": false, "text": format!("Не сохранилось: {}", why(&e))}),
     }

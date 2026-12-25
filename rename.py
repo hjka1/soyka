@@ -177,14 +177,14 @@ def _fixed(path: Path, kind: str, res: results.Result, old_media: str, new_media
 def _busy(e: OSError, name: str) -> RenameError:
     if getattr(e, "winerror", None) in (32, 33):  # занят другим процессом
         return RenameError(f"«{name}» открыт в другой программе (плеер, редактор). Закройте её и повторите – "
-                           f"ничего не переименовано.", busy=True)
+                           f"ничего не переименовано", busy=True)
     if isinstance(e, PermissionError):
-        return RenameError(f"Нет прав менять «{name}» в этой папке – ничего не переименовано.")
+        return RenameError(f"Нет прав менять «{name}» в этой папке – ничего не переименовано")
     if getattr(e, "winerror", None) in (3, 206):  # путь длиннее, чем позволяет Windows
-        return RenameError(f"Слишком длинное имя для этой папки («{name}») – ничего не переименовано.")
+        return RenameError(f"Слишком длинное имя для этой папки («{name}») – ничего не переименовано")
     if isinstance(e, FileNotFoundError):
-        return RenameError(f"«{name}» пропал, пока шло переименование – ничего не переименовано.")
-    return RenameError(f"Не удалось переименовать «{name}»: {e} – ничего не переименовано.")
+        return RenameError(f"«{name}» пропал, пока шло переименование – ничего не переименовано")
+    return RenameError(f"Не удалось переименовать «{name}»: {e} – ничего не переименовано")
 
 
 def apply(p: Plan) -> Path:

@@ -47,7 +47,7 @@ window.soyka = {
       case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
       case "wave": { const it = snap && itemOf(id); if (it) { it.wave = e.wave; drawBig(calmNow() ? 0 : performance.now()); } break; }   // звук прочитан: волна поднимается
       case "status": setStatus(e.text); break;
-      case "loading": fatalOff(); setStatus("Загружаю модель в память…"); refresh(); break;
+      case "loading": fatalOff(); setStatus("Модель загружается в память…"); refresh(); break;
       case "loaded": setStatus(""); break;
       case "done":   // распознавание могло пополнить голоса; минуты – до списка, чтобы счётчик не сходил назад
         Promise.all([loadTotals(id), loadPeople()]).then(() => { delete live[id]; return refresh(); }).then(() => cheer(id)); break;
@@ -173,7 +173,7 @@ function renderRec() {
   onAir(on); if (on && put("recT", hm(rec.sec)) && tabNow !== "t-rec") placeTabs();
   b.setAttribute("aria-pressed", String(on));
   b.setAttribute("aria-label", recBusy ? (on ? "Сохраняется" : "Запускается") : on ? "Остановить" : "Запись");
-  const text = none ? (on ? "Оба источника выключены, пишется тишина" : "Включите микрофон или звук компьютера")
+  const text = none ? (on ? "Оба источника выключены" : "Включите микрофон или звук компьютера")
     : on ? "Идёт запись" : recSaved ? "Сохранено" : "Готов к записи";
   b.dataset.tip = on ? "Остановить" : none ? text : "Записать";   // недоступна – подсказка говорит почему
   b.setAttribute("aria-busy", String(recBusy));
@@ -194,7 +194,7 @@ async function pollRec() {
 }
 document.querySelectorAll(".src [data-src]").forEach(b => b.onclick = async () => {
   const a = rec.available; rec = {...await api.rec_source(b.dataset.src, !rec.on[b.dataset.src]), available: a}; renderRec();
-  if (rec.recording && recNone()) toast("Оба источника выключены – пишется тишина");
+  if (rec.recording && recNone()) toast("Оба источника выключены");
 });
 $("recBtn").onclick = async () => {
   if (recBusy || (recNone() && !rec.recording)) return;   // с текстом на ходу запуск ждёт загрузки модели
@@ -325,11 +325,12 @@ function renderPP() {
   const box = $("ppList");
   $("pp").hidden = !ppOn;
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // правят имя
-  $("ppPeople").innerHTML = (voices || []).map(p => `<option value="${esc(p.name)}">`).join("");
   box.innerHTML = ppRows.map(r => `<span class="s-person${r.named ? "" : " unnamed"}${r.fixed ? " fixed" : ""}" style="--v:var(--v${r.id % 8})" data-id="${r.id}"`
       + `${r.fixed ? "" : ` draggable="true" data-tip="${PP_TIP}"`}><i></i><span${r.fixed ? " data-full" : ""}>${esc(r.label)}</span>`
       + `${r.me ? '<span class="s-help">вы</span>' : ""}${!r.fixed && !r.phrases ? `<button data-tip="Убрать" aria-label="Убрать ${esc(r.label)}">${I("x")}</button>` : ""}</span>`).join("");
 }
+const ppKnown = () => (voices || []).map(p => p.name).filter(n => !ppRows.some(r => r.label === n));   // сохранённые голоса, которых здесь ещё нет
+soykaUI.suggest($("ppAdd"), ppKnown, async name => { $("ppAdd").value = ""; applyPP(await api.live_add(name)); });
 $("ppAdd").onkeydown = async e => {
   const name = e.target.value.trim();
   if (e.key === "Enter" && name) { e.target.value = ""; applyPP(await api.live_add(name)); }
@@ -344,16 +345,17 @@ $("ppList").addEventListener("dblclick", e => {
   if (!chip || chip.classList.contains("fixed") || e.target.closest("button")) return;
   const r = ppRows.find(r => r.id === +chip.dataset.id), nm = chip.querySelector("span:not(.s-help)");
   chip.draggable = false; delete chip.dataset.tip;
-  nm.innerHTML = `<input list="ppPeople" maxlength="200" spellcheck="false" aria-label="Имя участника">`;
+  nm.innerHTML = `<input maxlength="200" spellcheck="false" aria-label="Имя участника">`;
   const inp = nm.querySelector("input");
   inp.value = r && r.named ? r.label : ""; inp.focus(); inp.select();
   let done = false;
   const finish = async ok => {
-    if (done) return; done = true;
+    if (done) return; done = true; hide();
     const v = inp.value.trim();
     inp.blur();
     if (ok && v && (!r || v !== r.label)) applyPP(await api.live_rename(+chip.dataset.id, v)); else renderPP();
   };
+  const hide = soykaUI.suggest(inp, ppKnown, name => { inp.value = name; finish(true); });
   inp.onkeydown = e => { if (e.key === "Enter") finish(true); if (e.key === "Escape") { e.stopPropagation(); finish(false); } };
   inp.onblur = () => finish(true);
 });
@@ -535,7 +537,7 @@ async function saveReview(x = rv) {
   if (!x.ed.dirty) return true;   // дописанный текст вернул всё как было
   x.saving = true; drawRvBar();
   b.style.minWidth = b.offsetWidth + "px";   // со значком вместо надписи кнопка уже – соседние не должны съезжать
-  b.innerHTML = I("loader-circle", "s-spin"); b.setAttribute("aria-label", "Применяю правки"); rvStatus(x, "Применяю правки…");
+  b.innerHTML = I("loader-circle", "s-spin"); b.setAttribute("aria-label", "Применяются правки"); rvStatus(x, "Применяются правки…");
   let r;
   try {
     await flushDraft(x);

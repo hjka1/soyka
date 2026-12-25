@@ -339,7 +339,7 @@ impl Runner {
                     results::write(&res.path(SPEAKERS), &r.text)?;
                     (out.people, out.roles_sec) = (Some(r.people), Some(t.elapsed().as_secs_f64()));
                 }
-                None => results::write(&res.path(SPEAKERS), &format!("# {}\n\nРечи не найдено.\n", res.base()))?,
+                None => results::write(&res.path(SPEAKERS), &format!("# {}\n\nРечи не найдено\n", res.base()))?,
             }
             results::drop_legacy(&res);
         }

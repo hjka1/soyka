@@ -38,7 +38,7 @@ from results import AUTO, PARTIAL, SPEAKERS, SRT, TEXT, Result
 MEDIA_EXT = {".mp4", ".mkv", ".mov", ".avi", ".webm", ".m4a", ".mp3", ".wav", ".ogg", ".flac", ".aac"}
 STAGE_AUDIO = "Подготовка аудио"
 STAGE_TEXT = "Распознавание"
-NO_SPEECH = "Речи не найдено."  # .speakers.txt записи без речи: готово
+NO_SPEECH = "Речи не найдено"  # .speakers.txt записи без речи: готово
 STOP_MARK = "[остановлено на "  # начало последней строки .txt, если распознавание прервали
 NOT_STARTED = "до начала распознавания"
 PARTIAL_VERSION = 1

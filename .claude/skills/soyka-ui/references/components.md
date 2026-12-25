@@ -18,6 +18,7 @@
 |---|---|---|
 | Поле | `.s-field` > `.s-lab`, `.s-input` > `input`, `.s-help` | ошибка: `.bad` и `.s-help.err` с тем, что исправить |
 | Список | `button.s-select` > `span` + `chevron-down`; `soykaUI.pop(…, {role:"listbox", value, pick})` | один вариант: `div.s-select[data-single]` без стрелки |
+| Подсказки у поля | `soykaUI.suggest(input, () => строки, строка => …)` | вид как у меню, фокус остаётся в поле; возвращает функцию, которая убирает. Вместо системного `<datalist>` |
 | Галочка | `input.s-check` | выбор из списка, «часть» через `indeterminate` |
 | Переключатель | `input.s-switch[role=switch]` | действует сразу |
 | Ползунок | `input.s-range`, `--p` = процент | `--p` обновлять на `input` |

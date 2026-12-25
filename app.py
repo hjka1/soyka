@@ -132,7 +132,7 @@ class Api:
         if paths:
             self.add_paths(paths)
         else:  # вложение из письма, картинка из браузера: файла на диске у них нет
-            self._emit({"type": "queue", "message": "Перетащите файл из папки: отсюда он не добавится"})
+            self._emit({"type": "queue", "message": "Файл необходимо добавить из папки"})
 
     def _on_closing(self) -> None:
         window, self._window = self._window, None  # событие в закрывающееся окно из его же потока повесило бы его
@@ -383,7 +383,7 @@ class Api:
         if r["failed"]:  # не скопировалась в свою папку (места нет, нет прав)
             other = added or r["duplicates"] or r["unsupported"] or r["missing"]  # иначе msg – «Записей не найдено»
             msg = ". ".join(filter(None, [msg if other else "",
-                                          "Не скопировались в свою папку: " + ", ".join(r["failed"])]))
+                                          "Не удалось скопировать файлы в папку записей: " + ", ".join(r["failed"])]))
         self._emit({"type": "queue", "message": msg})
         return {"added": len(added), "message": msg}
 
@@ -432,7 +432,7 @@ class Api:
             return {"error": str(e), "busy": e.busy}
 
     def cancel_rename(self, id: str) -> None:
-        """«Оставить как было»: забыть отложенное имя и ошибку переименования."""
+        """«Не переименовывать»: забыть отложенное имя и ошибку переименования."""
         self._worker.cancel_rename(id)
 
     def restart(self, id: str) -> None:
@@ -722,7 +722,7 @@ class Review:
             return {"ok": False, "text": f"Не сохранилось: {_busy(e) or e}"}
         res.path(DRAFT).unlink(missing_ok=True)  # правки в файле; новые после этого – новый черновик
         threading.Thread(target=self._apply, args=(target,), name=APPLY).start()
-        return {"ok": True, "text": "Применяю правки…"}
+        return {"ok": True, "text": "Применяются правки…"}
 
     def namesakes(self, answers: dict) -> dict:
         """Ответ окна «кто это» на непохожие голоса: {имя: ""} – тот же человек (образец записать),
@@ -749,7 +749,7 @@ class Review:
         except (OSError, ValueError, KeyError) as e:
             return {"ok": False, "text": f"Не сохранилось: {e}"}
         threading.Thread(target=self._apply, args=(js, frozenset(same)), name=APPLY).start()
-        return {"ok": True, "text": "Применяю правки…"}
+        return {"ok": True, "text": "Применяются правки…"}
 
     def _apply(self, js: Path, same: frozenset = frozenset()) -> None:
         def log(line: str) -> None:

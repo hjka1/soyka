@@ -46,7 +46,7 @@ async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true
   pl = {...noPl, id: it.id, name: it.name, converted: convert, start, stopAt, autoplay};
   plBox.classList.add("loading");
   plSlide(true);
-  cutName($("plName"), convert ? "Готовлю звук…" : it.name);
+  cutName($("plName"), convert ? "Готовится звук…" : it.name);
   $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start;
   audioEl.removeAttribute("src"); audioEl.load(); playButtons();
   drawLane();   // в правках – сразу, до ответа Python: иначе мелькнёт крестик и время справа дёрнется

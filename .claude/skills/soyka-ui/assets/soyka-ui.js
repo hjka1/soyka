@@ -250,6 +250,43 @@ const soykaUI = (() => {
       else if (e.key.length === 1 && e.key !== " ") { const f = all.find(b => b.textContent.trim().toLowerCase().startsWith(e.key.toLowerCase())); f && f.focus(); }
     };
   }
+  // ---- подсказки под полем: что уже есть с таким именем. Поле остаётся в фокусе; пока его не правили, видны все
+  // items() – строки, pick(строка, клавишей) – выбрана щелчком или стрелками и Enter; -> убрать насовсем
+  function suggest(input, items, pick) {
+    const anchor = input.closest(".s-input,.s-person") || input, own = new AbortController(), on = (t, k, f, more) => t.addEventListener(k, f, { signal: own.signal, ...more });
+    let box = null, at = -1, was = input.value.trim().toLowerCase();
+    const close = () => { if (box) fade(box, 100); box = null; at = -1; };
+    const put = () => {
+      const r = anchor.getBoundingClientRect(), up = r.bottom + 4 + box.offsetHeight > innerHeight - 8 && r.top > innerHeight / 2;
+      box.style.width = Math.max(r.width, 160) + "px"; box.style.left = Math.max(8, Math.min(r.left, innerWidth - box.offsetWidth - 8)) + "px";
+      box.style.top = (up ? r.top - 4 - box.offsetHeight : r.bottom + 4) + "px"; box.style.transformOrigin = up ? "50% 100%" : "50% 0";
+    };
+    const show = () => {
+      const q = input.value.trim().toLowerCase(), l = items().filter(s => q === was || s.toLowerCase().includes(q));
+      if (!l.length) return close();
+      if (!box) {
+        box = el("div", "s-pop s-app s-scroll"); paint(box, input);
+        box.onmousedown = e => { e.preventDefault(); const b = e.target.closest(".s-opt"); if (b && !e.button) choose(b); };
+        raise(box, input.closest("dialog[open]"));
+      }
+      at = -1; box.innerHTML = l.map(s => `<button type="button" class="s-opt" tabindex="-1"><span>${esc(s)}</span></button>`).join(""); put();
+    };
+    const choose = (b, key) => { const s = b.textContent; close(); pick(s, !!key); };
+    const start = () => { if (!box) show(); };
+    on(input, "focus", () => { was = input.value.trim().toLowerCase(); start(); }); on(input, "click", start); on(input, "input", show); on(input, "blur", close);
+    on(input, "keydown", e => {   // раньше обработчиков самого поля
+      const l = box ? [...box.children] : [];
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+        e.preventDefault(); if (!l.length) return start();
+        at = (at + (e.key === "ArrowDown" ? 1 : l.length - (at < 0 ? 0 : 1))) % l.length;
+        l.forEach((b, i) => b.classList.toggle("is-hover", i === at)); l[at].scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter" && at >= 0) { e.preventDefault(); e.stopImmediatePropagation(); choose(l[at], true); }
+      else if (e.key === "Enter" || e.key === "Escape") close();
+    }, { capture: true });
+    on(document, "scroll", e => { if (box && !box.contains(e.target) && e.target !== input) close(); }, { capture: true }); on(window, "resize", close);
+    if (document.activeElement === input) start();
+    return () => { close(); own.abort(); };
+  }
   document.addEventListener("mousedown", e => { if (open && !open.box.contains(e.target) && !open.anchor.contains(e.target)) closePop(); });
   document.addEventListener("scroll", e => { if (open && !open.box.contains(e.target)) closePop(); }, true);
   addEventListener("resize", () => closePop());
@@ -340,5 +377,5 @@ const soykaUI = (() => {
       d.showModal();
     });
   }
-  return { icon, move, ease, less, springy, spring, shiftOf, hold, settle, track, toss, mark, level, pop, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
+  return { icon, move, ease, less, springy, spring, shiftOf, hold, settle, track, toss, mark, level, pop, suggest, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
 })();

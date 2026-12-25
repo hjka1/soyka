@@ -288,8 +288,6 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--surface3)}
 .voice .acts .s-ic{width:14px;height:14px}
 .voice.edit{grid-template-columns:32px minmax(0,1fr);cursor:default}
 .voice .s-input{height:38px;padding:0 12px;border-radius:14px;user-select:text}
-.known{position:absolute;z-index:8;left:50px;right:4px;top:52px;padding:5px;border-radius:18px;background:var(--opaque);box-shadow:var(--shade),inset 0 0 0 1px var(--border)}
-.known .s-opt{cursor:pointer}
 /* найти и заменить: окно не закрывает текст и не мешает его править, тянется за заголовок */
 .find.glass{position:fixed;z-index:40;top:140px;right:352px;width:396px;border-radius:24px;background:var(--popover)}
 .find header{display:flex;align-items:center;justify-content:space-between;padding:14px 14px 6px 22px;font-size:15px;font-weight:500;cursor:move;user-select:none}

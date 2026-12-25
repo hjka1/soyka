@@ -26,7 +26,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
     <section class="pane" id="t-queue" aria-label="Записи">
       <div class="list s-scroll" id="list"><div class="s-list" id="queue" hidden></div></div>
       <div class="veil"></div>
-      <div class="none" id="none" hidden><canvas id="hush"></canvas><h2 id="noneT">Перетащите сюда записи или папку</h2><p id="noneP">m4a, mp3, wav, mp4 и другие. Исходные файлы останутся на месте.</p><button class="s-btn lg primary" data-pick><i data-ic="plus"></i>Выбрать файлы</button></div>
+      <div class="none" id="none" hidden><canvas id="hush"></canvas><h2 id="noneT">Перетащите сюда аудио, видео или папку</h2><p id="noneP">m4a, mp3, wav, mp4 и другие</p><button class="s-btn lg primary" data-pick><i data-ic="plus"></i>Выбрать файлы</button></div>
       <div class="player lens" data-lens="8 90 30" id="player" data-dock aria-label="Прослушивание" hidden>
         <div><button class="s-play big" id="plPlay" data-tip="Слушать, пробел" aria-label="Слушать"><i data-ic="play solid"></i></button><button class="s-btn ghost sm skip" data-skip="-10" data-tip="Назад на 10 с">−10</button><button class="s-btn ghost sm skip" data-skip="10" data-tip="Вперёд на 10 с">+10</button></div>
         <div class="mid"><b class="s-name" id="plName"><span></span><span></span></b><div class="strip"><canvas id="lane"></canvas><input type="range" id="plSeek" min="0" max="0" step="0.1" value="0" aria-label="Место в записи"></div></div>
@@ -48,8 +48,8 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
         <div class="tape still" id="tape" aria-hidden="true"><i class="dots"></i><div class="past"><canvas></canvas></div><canvas class="tip"></canvas></div>
       </div>
       <div class="paper" id="paper">
-        <div class="s-empty" data-s="off"><i data-ic="file-text"></i><b>Текст появится после записи</b><p>Запись сама встанет в очередь.</p></div>
-        <div class="s-empty off" data-s="wait"><i data-ic="captions"></i><b>Текст появится, когда заговорят</b><p>После записи его заменит готовая расшифровка.</p></div>
+        <div class="s-empty" data-s="off"><i data-ic="file-text"></i><b>Расшифровка появится после записи</b><p>Запись автоматически добавится в очередь</p></div>
+        <div class="s-empty off" data-s="wait"><i data-ic="captions"></i><b>Здесь появится предварительный текст</b><p>После записи он заменится итоговой расшифровкой</p></div>
         <div class="words s-scroll off" data-s="text" id="words" tabindex="0" aria-label="Текст на ходу"><div id="liveFinals"></div><div id="liveDrafts"></div></div>
       </div>
     </section>
@@ -62,7 +62,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
         <button class="s-btn ghost icon" id="rvFlag" data-tip="К следующей помеченной реплике" aria-label="К следующей помеченной реплике"><i data-ic="flag"></i></button>
         <button class="s-btn ghost icon" id="rvHelp" data-tip="Справка" aria-label="Справка" popovertarget="help"><i data-ic="circle-question-mark"></i></button>
         <button class="s-btn ghost icon" id="rvMore" data-tip="Ещё" aria-label="Ещё" aria-haspopup="menu" aria-expanded="false"><i data-ic="ellipsis"></i></button>
-        <button class="s-btn primary" id="rvSave" data-tip="Пересобрать текст и запомнить голоса (Ctrl+S). Пока не применили, правки лежат черновиком: он сохраняется сам">Применить</button></div>
+        <button class="s-btn primary" id="rvSave" data-tip="Обновить расшифровку и образцы голосов, Ctrl+S">Применить</button></div>
       <div class="rv-eds" id="rvEditors"></div>
       <div id="rvPlayerSlot"></div>
     </section>
@@ -71,19 +71,18 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
   <aside class="side glass" id="side"><canvas class="bent" data-tone="dark"></canvas><canvas class="bent" data-tone="light"></canvas>
     <div class="side-in s-scroll" data-for="t-queue" role="group" aria-label="Распознавание">
       <div class="s-field"><span class="s-lab">Модель</span><div class="under"><button class="s-select" id="qModel" aria-label="Модель" disabled><span>…</span><i data-ic="chevron-down"></i></button><div class="need" data-need="model" hidden></div></div></div>
-      <div class="s-field"><span class="s-lab">Устройство</span><div class="under"><button class="s-select" id="qDev" aria-label="Устройство" disabled><span>Проверяю устройства…</span><i data-ic="chevron-down"></i></button><div class="need" data-need="device" hidden></div></div><div class="s-help side-note" id="devNote"></div></div>
+      <div class="s-field"><span class="s-lab">Устройство</span><div class="under"><button class="s-select" id="qDev" aria-label="Устройство" disabled><span>Проверяются устройства…</span><i data-ic="chevron-down"></i></button><div class="need" data-need="device" hidden></div></div><div class="s-help side-note" id="devNote"></div></div>
       <div class="s-field"><span class="s-lab">Язык записи</span><button class="s-select" id="qLang" aria-label="Язык записи" disabled><span>…</span><i data-ic="chevron-down"></i></button></div>
-      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="qRoles" aria-label="Спикеры"><div class="under"><span class="s-help">Делит текст по говорящим.</span><div class="need" data-need="speakers" hidden></div></div></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="qRoles" aria-label="Спикеры"><div class="under"><span class="s-help">Разделение текста по говорящим</span><div class="need" data-need="speakers" hidden></div></div></div>
     </div>
     <div class="side-in s-scroll" data-for="t-rec" role="group" aria-label="Запись" hidden>
-      <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="liveOn" aria-label="Текст на ходу"><div class="under"><span class="s-help">Показывает слова во время записи.</span><div class="s-help side-note" id="liveNote"></div><div class="need" data-need="live" hidden></div></div></div>
-      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="recSpeakers" aria-label="Спикеры"><div class="under"><span class="s-help">Делит готовый текст по говорящим.</span><div class="need" data-need="rec" hidden></div></div></div>
+      <div class="opt"><b>Текст на ходу</b><input type="checkbox" role="switch" class="s-switch" id="liveOn" aria-label="Текст на ходу"><div class="under"><span class="s-help">Предварительная расшифровка во время записи</span><div class="s-help side-note" id="liveNote"></div><div class="need" data-need="live" hidden></div></div></div>
+      <div class="opt"><b>Спикеры</b><input type="checkbox" role="switch" class="s-switch" id="recSpeakers" aria-label="Спикеры"><div class="under"><span class="s-help">Разделение текста по говорящим</span><div class="need" data-need="rec" hidden></div></div></div>
       <div class="pp" id="pp">
         <hr>
         <h2>Участники</h2>
-        <div class="s-input" style="flex:none"><i data-ic="user-plus"></i><input id="ppAdd" list="ppPeople" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
+        <div class="s-input" style="flex:none"><i data-ic="user-plus"></i><input id="ppAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
         <div class="chips" id="ppList"></div>
-        <datalist id="ppPeople"></datalist>
       </div>
     </div>
     <div class="side-in s-scroll" data-for="t-review" role="group" aria-label="Участники" hidden>
@@ -122,7 +121,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
   </nav>
   <div class="sheet"><button class="s-btn ghost icon" id="closeSet" data-tip="Закрыть, Esc" aria-label="Закрыть"><i data-ic="x"></i></button>
 
-    <section class="part" data-part="look" role="tabpanel" hidden><header><h2>Внешний вид и язык</h2><p>Тема, шрифт и язык программы.</p></header><div class="part-in s-scroll">
+    <section class="part" data-part="look" role="tabpanel" hidden><header><h2>Внешний вид и язык</h2><p>Тема, шрифт и язык программы</p></header><div class="part-in s-scroll">
       <div class="card"><ul>
         <li><div class="it solo"><div><b>Тема</b></div></div>
           <fieldset class="looks" id="looks" aria-label="Тема">
@@ -130,39 +129,39 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
             <label class="look"><input type="radio" name="look" value="dark"><span class="mini" aria-hidden="true"><i class="dk"><u></u><u></u></i></span><span>Тёмная</span></label>
             <label class="look"><input type="radio" name="look" value="auto"><span class="mini" aria-hidden="true"><i class="lt"><u></u><u></u></i><i class="dk"><u></u><u></u></i></span><span>Как в Windows</span></label>
           </fieldset></li>
-        <li><div class="it"><div><b>Стекло</b><div class="s-help">Просвечивающие панели. Без них программа меньше нагружает видеокарту.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="glassOn" aria-label="Стекло"></div></div></li>
-        <li><div class="it"><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="manrope" style="font-family:Manrope">Manrope</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
-        <li><div class="it"><div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
+        <li><div class="it"><div><b>Стекло</b><div class="s-help">Просвечивающие панели. Без них программа меньше нагружает видеокарту</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="glassOn" aria-label="Стекло"></div></div></li>
+        <li><div class="it"><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="manrope" style="font-family:Manrope">Manrope</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
+        <li><div class="it"><div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
       </ul></div>
       <div class="card"><ul>
-        <li><div class="it"><div><b>Язык программы</b><div class="s-help">Меню, кнопки и подсказки.</div></div><div class="ctl"><button class="s-select" data-single tabindex="-1" aria-label="Язык программы"><span>Русский</span></button></div></div></li>
+        <li><div class="it"><div><b>Язык программы</b><div class="s-help">Меню, кнопки и подсказки</div></div><div class="ctl"><button class="s-select" data-single tabindex="-1" aria-label="Язык программы"><span>Русский</span></button></div></div></li>
       </ul></div>
     </div></section>
 
-    <section class="part" data-part="dirs" role="tabpanel" hidden><header><h2>Папки</h2><p>Где хранятся записи и модели.</p></header><div class="part-in s-scroll">
+    <section class="part" data-part="dirs" role="tabpanel" hidden><header><h2>Папки</h2><p>Где хранятся записи и модели</p></header><div class="part-in s-scroll">
       <div class="card"><ul>
         <li><div class="it"><div><b>Записи диктофона</b><div class="s-help path" id="rdir"></div></div><div class="ctl"><button class="s-btn sm" id="chRec">Изменить…</button><button class="s-btn ghost icon sm" id="openRec" data-tip="Открыть папку" aria-label="Открыть папку записей"><i data-ic="folder-open"></i></button></div></div></li>
         <li><div class="it"><div><b>Модели</b><div class="s-help path" id="mdir"></div></div><div class="ctl"><button class="s-btn sm" id="chModels">Изменить…</button><button class="s-btn ghost icon sm" id="openModels" data-tip="Открыть папку" aria-label="Открыть папку моделей"><i data-ic="folder-open"></i></button></div></div></li>
-        <li id="logRow" hidden><div class="it"><div><b>Журнал ошибок</b><div class="s-help">Пригодится, если что-то пойдёт не так. Никуда не отправляется.</div></div><div class="ctl"><button class="s-btn ghost icon sm" id="openLog" data-tip="Показать в папке" aria-label="Показать журнал в папке"><i data-ic="folder-open"></i></button></div></div></li>
+        <li id="logRow" hidden><div class="it"><div><b>Журнал ошибок</b><div class="s-help">Пригодится, если что-то пойдёт не так. Никуда не отправляется</div></div><div class="ctl"><button class="s-btn ghost icon sm" id="openLog" data-tip="Показать в папке" aria-label="Показать журнал в папке"><i data-ic="folder-open"></i></button></div></div></li>
       </ul></div>
     </div></section>
 
-    <section class="part" data-part="models" role="tabpanel" hidden><header><h2>Модели</h2><p>Скачанные модели работают без интернета.</p></header><div class="part-in s-scroll" id="models">
-      <div class="card"><ul><li><div class="it"><div><b>Модель по умолчанию</b><div class="s-help" id="defNote">Подставляется при запуске программы.</div></div><div class="ctl"><button class="s-select" id="defModel" aria-label="Модель по умолчанию" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li></ul></div>
+    <section class="part" data-part="models" role="tabpanel" hidden><header><h2>Модели</h2><p>Скачанные модели работают без интернета</p></header><div class="part-in s-scroll" id="models">
+      <div class="card"><ul><li><div class="it"><div><b>Модель по умолчанию</b><div class="s-help" id="defNote">Подставляется при запуске программы</div></div><div class="ctl"><button class="s-select" id="defModel" aria-label="Модель по умолчанию" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li></ul></div>
       <div id="modList"></div>
     </div></section>
 
-    <section class="part" data-part="people" role="tabpanel" hidden><header><h2>Люди</h2><p>Голоса, которые программа узнаёт в записях.</p></header><div class="part-in s-scroll">
+    <section class="part" data-part="people" role="tabpanel" hidden><header><h2>Люди</h2><p>Голоса, которые программа узнаёт в записях</p></header><div class="part-in s-scroll">
       <div class="card"><ul id="voices"></ul></div>
     </div></section>
 
-    <section class="part" data-part="more" role="tabpanel" hidden><header><h2>Дополнительно</h2><p>Скорость и различение голосов.</p></header><div class="part-in s-scroll">
+    <section class="part" data-part="more" role="tabpanel" hidden><header><h2>Дополнительно</h2><p>Скорость и различение голосов</p></header><div class="part-in s-scroll">
       <div class="card"><h3>Скорость</h3><ul>
-        <li><div class="it"><div><b>Потоков процессора</b><div class="s-help" id="threadsSay">Обычно быстрее всего «Авто».</div></div><div class="ctl"><button class="s-select" id="threads" aria-label="Потоков процессора" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li>
+        <li><div class="it"><div><b>Потоков процессора</b><div class="s-help" id="threadsSay">Обычно быстрее всего «Авто»</div></div><div class="ctl"><button class="s-select" id="threads" aria-label="Потоков процессора" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li>
       </ul></div>
       <div class="card"><h3>Голоса</h3><ul>
-        <li><div class="it"><div><b>Порог голосов</b><div class="s-help">Увеличьте, если один человек записан как двое. Обычно 0,9.</div></div><div class="ctl"><input type="range" class="s-range" id="threshold" aria-label="Порог голосов" min="0.5" max="0.99" step="0.01" value="0.9"><output for="threshold"></output></div></div></li>
-        <li><div class="it"><div><b>Сходство с голосом</b><div class="s-help">Увеличьте, если программа путает людей. Обычно 0,6.</div></div><div class="ctl"><input type="range" class="s-range" id="voiceSim" aria-label="Сходство с голосом" min="0.3" max="0.95" step="0.01" value="0.6"><output for="voiceSim"></output></div></div></li>
+        <li><div class="it"><div><b>Порог голосов</b><div class="s-help">Увеличьте, если один человек записан как двое. Обычно 0,9</div></div><div class="ctl"><input type="range" class="s-range" id="threshold" aria-label="Порог голосов" min="0.5" max="0.99" step="0.01" value="0.9"><output for="threshold"></output></div></div></li>
+        <li><div class="it"><div><b>Сходство с голосом</b><div class="s-help">Увеличьте, если программа путает людей. Обычно 0,6</div></div><div class="ctl"><input type="range" class="s-range" id="voiceSim" aria-label="Сходство с голосом" min="0.3" max="0.95" step="0.01" value="0.6"><output for="voiceSim"></output></div></div></li>
       </ul></div>
     </div></section>
   </div>
@@ -179,14 +178,16 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
   <datalist id="fQl"></datalist><datalist id="fRl"></datalist>
 </div>
 <div class="help s-app" id="help" popover>
-  <p><b>Время</b> у реплики – прослушать её, <kbd class="s-kbd">Пробел</kbd> – пауза</p>
-  <p><b>Имя</b> человека – в карточке справа (настоящее – чтобы потом узнавать его по голосу), говорящий у реплики – в списке рядом со временем</p>
-  <p><b>Текст</b> правится как обычный: <kbd class="s-kbd">Enter</kbd> разрезает реплику у курсора, <kbd class="s-kbd">Backspace</kbd> в начале сливает с предыдущей, <kbd class="s-kbd">Delete</kbd> в конце – со следующей</p>
-  <p><kbd class="s-kbd">Ctrl+Z</kbd> / <kbd class="s-kbd">Ctrl+Y</kbd> – отменить / вернуть</p>
-  <p><b>Выделить реплики</b> – <kbd class="s-kbd">Ctrl</kbd> и щелчок (<kbd class="s-kbd">Shift</kbd> – подряд), цифра <span style="white-space:nowrap"><kbd class="s-kbd">1</kbd>–<kbd class="s-kbd">9</kbd></span> или кнопка в полосе «Выделено» – говорящий у выделенных</p>
-  <p><b>Карточку человека</b> перетащить на другую или стрелки в ней – все его реплики другому; на реплику – она (или выделенные) к этому человеку</p>
+  <p><kbd class="s-kbd">Пробел</kbd> – пауза</p>
+  <p><kbd class="s-kbd">Enter</kbd> – разрезать реплику у курсора</p>
+  <p><kbd class="s-kbd">Backspace</kbd> в начале реплики – слить с предыдущей</p>
+  <p><kbd class="s-kbd">Delete</kbd> в конце реплики – со следующей</p>
+  <p>Выделить реплики – <kbd class="s-kbd">Ctrl</kbd> или <kbd class="s-kbd">Shift</kbd></p>
+  <p><span style="white-space:nowrap"><kbd class="s-kbd">1</kbd>–<kbd class="s-kbd">9</kbd></span> для выделенных реплик – изменить говорящего</p>
+  <p>Перетащить карточку на другую – объединить участников</p>
   <p><kbd class="s-kbd">Ctrl+F</kbd> / <kbd class="s-kbd">Ctrl+H</kbd> – найти и заменить</p>
-  <p><b>Флажок</b> у реплики – пометить «проверить», флажок наверху – к следующей помеченной</p>
+  <p><kbd class="s-kbd">Ctrl+Z</kbd> / <kbd class="s-kbd">Ctrl+Y</kbd> – отменить / вернуть</p>
+  <p>Флажок у реплики – пометить «проверить», флажок наверху – к следующей помеченной</p>
 </div>
 
 <script>document.write(FILES.js.map(f => `<script src="${f + location.search}"><\/script>`).join(""))</script>
