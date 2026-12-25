@@ -71,7 +71,7 @@ venv\Scripts\python rust\installer.py    # сам собирает програ�
 ```
 
 Получается `target\release\bundle\nsis\Soyka_<версия>_x64-setup.exe`. Ставит в `%LOCALAPPDATA%\Soyka` без прав администратора:
-программа, библиотеки, среда C++ из Build Tools, FFmpeg (LGPL) и `Лицензии.txt` (собирает `licenses.py`; у чего лицензии нет – сборка встанет).
+программа, библиотеки, среда C++ из Build Tools, FFmpeg (LGPL) и `LICENSES.txt` (собирает `licenses.py`; у чего лицензии нет – сборка встанет).
 Моделей внутри нет. Язык окон установщика – как в Windows, русский или английский. Файл не подписан: SmartScreen предупредит
 о неизвестном издателе.
 

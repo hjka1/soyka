@@ -1,12 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-ru-light.png">
-    <img src="docs/media/banner-ru-dark.png" alt="Soyka: кто что сказал" width="100%">
+    <img src="docs/media/banner-ru-dark.png" alt="Soyka: расшифровка с ролями на вашем компьютере" width="100%">
   </picture>
 </p>
 
-<p align="center"><b>Кто что сказал.</b><br>
-Превращает записи встреч, созвонов, лекций и интервью в текст, разделённый по говорящим. Работает на вашем компьютере: без облака, регистрации и подписки.</p>
+<p align="center">Превращает записи встреч, созвонов, лекций и интервью в текст, разделённый по говорящим. Работает на вашем компьютере: без облака, регистрации и подписки.</p>
 
 <p align="center">
   <a href="https://github.com/hjka1/soyka/releases/latest"><b>Скачать для Windows</b></a> ·
@@ -56,7 +55,7 @@
 
 ## Модели
 
-| модель | языки | скачать | для чего |
+| Модель | Языки | Размер | Примечание |
 |---|---|---|---|
 | GigaAM v4 | русский и английский | 256 МБ | русская речь; самая быстрая |
 | GigaAM Multilingual-v2 | 21 язык, среди них русский, английский, казахский, немецкий, французский, испанский | 828 МБ | другие языки, быстрее Whisper |
@@ -64,9 +63,18 @@
 
 Распознавание идёт на процессоре или на видеокарте с поддержкой Vulkan: Intel, AMD или NVIDIA. Пока проверено на видеокарте Intel; напишите, как работает на AMD и NVIDIA.
 
-Семь минут встречи с тремя участниками GigaAM v4 расшифровывает за 52 секунды на процессоре и за 46 на встроенной видеокарте ноутбука (Intel Core i5-13500H, Iris Xe). Whisper medium тратит от 2 до 4 минут только на текст.
+### Скорость и точность
 
-Распознавание ошибается: имена, числа и всё важное сверяйте с записью. Когда люди говорят одновременно, слова достаются кому-то одному.
+Время расшифровки 30-минутной записи и доля верно распознанных слов. Замеры ещё идут, таблица заполняется.
+
+| Модель | Core i5-13500H | Core i5-13450HX | Ryzen 7 7800X3D | Iris Xe | RTX 5050 | RTX 4070 |
+|---|---|---|---|---|---|---|
+| GigaAM v4 |  |  |  |  |  |  |
+| GigaAM Multilingual-v2 |  |  |  |  |  |  |
+| Whisper small |  |  |  |  |  |  |
+| Whisper medium |  |  |  |  |  |  |
+| Whisper large-v3-turbo |  |  |  |  |  |  |
+| Whisper large-v3 |  |  |  |  |  |  |
 
 ## Где лежат файлы
 
@@ -104,12 +112,6 @@
 
 ## Лицензии
 
-Soyka – под [лицензией MIT](LICENSE). Модели и библиотеки принадлежат авторам: GigaAM (MIT, Сбер), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp и ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) ставится рядом с программой отдельными файлами. Полные тексты – в файле `Лицензии.txt` в папке программы.
-
-## Основана на voice-roles
-
-Soyka основана на [voice-roles](https://github.com/criocore/voice-roles) автора criocore (лицензия MIT). Коммиты оригинала сохранены в истории под именем автора.
-
-Если что-то здесь неверно или нарушает чьи-то права, создайте issue, и это будет исправлено.
+Soyka – под [лицензией MIT](LICENSE), выросла из проекта [voice-roles](https://github.com/criocore/voice-roles). Модели и библиотеки принадлежат авторам: GigaAM (MIT, Сбер), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp и ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) ставится рядом с программой отдельными файлами. Полные тексты – в файле `LICENSES.txt` в папке программы.
 
 <p align="center">Сделано с Claude Code · <a href="README.md">English version</a></p>

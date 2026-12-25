@@ -6,7 +6,7 @@
     "targets": ["nsis"],
     "publisher": "hjka1",
     "copyright": "MIT",
-    "shortDescription": "Расшифровка записей: кто что сказал",
+    "shortDescription": "Расшифровка с ролями на вашем компьютере",
     "icon": ["icons/icon.ico"],
     "resources": {
       "../target/release/ggml*.dll": "",
@@ -14,7 +14,7 @@
       "../target/release/soyka_whisper.dll": "soyka_whisper.dll",
       "../target/runtime/*.dll": "",
       "../target/ffmpeg/*": "ffmpeg/",
-      "../target/Лицензии.txt": "Лицензии.txt"
+      "../target/LICENSES.txt": "LICENSES.txt"
     },
     "windows": {
       "webviewInstallMode": {"type": "downloadBootstrapper", "silent": true},

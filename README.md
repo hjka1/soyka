@@ -1,12 +1,11 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: light)" srcset="docs/media/banner-en-light.png">
-    <img src="docs/media/banner-en-dark.png" alt="Soyka: who said what" width="100%">
+    <img src="docs/media/banner-en-dark.png" alt="Soyka: transcripts with speakers, on your own computer" width="100%">
   </picture>
 </p>
 
-<p align="center"><b>Who said what.</b><br>
-Turns recordings of meetings, calls, lectures and interviews into text split by speaker. Works on your own computer: no cloud, no account, no subscription.</p>
+<p align="center">Turns recordings of meetings, calls, lectures and interviews into text split by speaker. Works on your own computer: no cloud, no account, no subscription.</p>
 
 <p align="center">
   <a href="https://github.com/hjka1/soyka/releases/latest"><b>Download for Windows</b></a> ·
@@ -58,7 +57,7 @@ You need 64-bit Windows 10 or 11 and 1–2 GB of disk space for the program and 
 
 ## Models
 
-| model | languages | download | good for |
+| Model | Languages | Size | Notes |
 |---|---|---|---|
 | GigaAM v4 | Russian, English | 256 MB | Russian; the fastest |
 | GigaAM Multilingual-v2 | 21 languages, among them Russian, English, German, French, Spanish, Kazakh | 828 MB | other languages, faster than Whisper |
@@ -66,9 +65,18 @@ You need 64-bit Windows 10 or 11 and 1–2 GB of disk space for the program and 
 
 Recognition runs on the processor or on a graphics card with Vulkan support: Intel, AMD or NVIDIA. So far it has been run on Intel graphics; reports from AMD and NVIDIA cards are welcome.
 
-A 7-minute meeting with three speakers takes GigaAM v4 52 seconds on the processor and 46 seconds on the integrated graphics of a laptop (Intel Core i5-13500H, Iris Xe). Whisper medium needs 2 to 4 minutes for the text alone.
+### Speed and accuracy
 
-Recognition makes mistakes: check names, numbers and anything important against the recording. When people talk over each other, the words go to one of them.
+Time to transcribe a 30-minute recording and the share of words recognized correctly. Measurements are in progress, the table is being filled in.
+
+| Model | Core i5-13500H | Core i5-13450HX | Ryzen 7 7800X3D | Iris Xe | RTX 5050 | RTX 4070 |
+|---|---|---|---|---|---|---|
+| GigaAM v4 |  |  |  |  |  |  |
+| GigaAM Multilingual-v2 |  |  |  |  |  |  |
+| Whisper small |  |  |  |  |  |  |
+| Whisper medium |  |  |  |  |  |  |
+| Whisper large-v3-turbo |  |  |  |  |  |  |
+| Whisper large-v3 |  |  |  |  |  |  |
 
 ## Where the files are
 
@@ -106,12 +114,6 @@ The program is written in Rust, its window is HTML in Tauri. The steps are in [r
 
 ## Licenses
 
-Soyka is under the [MIT License](LICENSE). Models and libraries belong to their authors: GigaAM (MIT, Sber), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp and ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) is installed next to the program as separate files. The full texts are installed with the program, in `Лицензии.txt`.
-
-## Based on voice-roles
-
-Soyka is based on [voice-roles](https://github.com/criocore/voice-roles) by criocore (MIT License). The original commits are kept in the history under their author's name.
-
-If something here is wrong or hurts someone's rights, open an issue and it will be fixed.
+Soyka is under the [MIT License](LICENSE) and grew out of [voice-roles](https://github.com/criocore/voice-roles). Models and libraries belong to their authors: GigaAM (MIT, Sber), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp and ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) is installed next to the program as separate files. The full texts are installed with the program, in `LICENSES.txt`.
 
 <p align="center">Built with Claude Code · <a href="README.ru.md">Русская версия</a></p>
