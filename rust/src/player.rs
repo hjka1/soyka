@@ -1,4 +1,4 @@
-//! Звук записей для плеера окна: свой http-сервер на 127.0.0.1 с перемоткой и случайным адресом (player.py).
+//! Звук записей для плеера окна: свой http-сервер на 127.0.0.1 с перемоткой и случайным адресом.
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write};
 use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};

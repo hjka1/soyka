@@ -1,4 +1,4 @@
-//! Где лежат данные программы и её настройки (places.py). Папка данных: SOYKA_HOME, иначе %LOCALAPPDATA%\soyka-rust –
+//! Где лежат данные программы и её настройки. Папка данных: SOYKA_HOME, иначе %LOCALAPPDATA%\soyka-rust –
 //! своя, чтобы проба не трогала очередь и настройки нынешней программы.
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

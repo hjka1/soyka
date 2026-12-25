@@ -1,4 +1,4 @@
-//! Звук записи через ffmpeg и ffprobe (audio.py): рядом с программой, в её папке ffmpeg или в PATH.
+//! Звук записи через ffmpeg и ffprobe: рядом с программой, в её папке ffmpeg или в PATH.
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};

@@ -1,4 +1,4 @@
-//! Кто говорит (speakers.py): разметка голосов, слова -> реплики, имена, файлы «– спикеры.txt» и .auto.json.
+//! Кто говорит: разметка голосов, слова -> реплики, имена, файлы «– спикеры.txt» и .auto.json.
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;

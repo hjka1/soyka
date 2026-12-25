@@ -104,8 +104,6 @@ Installers are built by [GitHub Actions](.github/workflows/release.yml) from the
 
 The program is written in Rust, its window is HTML in Tauri. The steps are in [rust/README.md](rust/README.md) (in Russian). How to help: [CONTRIBUTING.md](CONTRIBUTING.md). What changed: [CHANGELOG.md](CHANGELOG.md).
 
-The earlier version in Python, with a command line and a benchmark, is still in this repository: [docs/python.md](docs/python.md).
-
 ## Licenses
 
 Soyka is under the [MIT License](LICENSE). Models and libraries belong to their authors: GigaAM (MIT, Sber), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp and ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) is installed next to the program as separate files. The full texts are installed with the program, in `Лицензии.txt`.

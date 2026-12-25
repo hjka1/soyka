@@ -1,5 +1,5 @@
 //! Whisper: движок в отдельной библиотеке soyka_whisper.dll рядом с программой (whisper/), процессор и любая видеокарта
-//! с Vulkan (asr/whisper.py).
+//! с Vulkan.
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;

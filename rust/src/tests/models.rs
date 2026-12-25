@@ -1,4 +1,4 @@
-//! Скачивание моделей и «Начать», которому их не хватает (test_app.py, test_catalog.py).
+//! Скачивание моделей и «Начать», которому их не хватает.
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 

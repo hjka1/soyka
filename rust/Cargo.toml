@@ -24,7 +24,7 @@ serde = "1"
 serde_json = { version = "1", features = ["preserve_order"] }
 sha1 = "0.10"
 sha2 = "0.10"
-# те же версии, что у Python (requirements.txt): результаты сравниваются
+# те же версии – в requirements.txt: оттуда библиотека transcribe.cpp и тексты лицензий
 sherpa-onnx = "=2.0.1"
 sherpa-onnx-sys = "=2.0.1"
 tar = { version = "0.4", default-features = false }

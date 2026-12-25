@@ -1,5 +1,4 @@
 //! Настройки, голоса, расшифровки, журналы, переименование и плеер: что лежит на диске и что с ним бывает
-//! (test_places.py, test_people.py, test_transcript.py, test_totals.py, test_rename.py, test_player.py, test_recorder.py).
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};

@@ -1,4 +1,4 @@
-//! Всё, что страница окна может попросить (Api в app.py): имя метода и его аргументы -> ответ. Само окно – в window/.
+//! Всё, что страница окна может попросить: имя метода и его аргументы -> ответ. Само окно – в window/.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;

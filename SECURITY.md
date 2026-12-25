@@ -11,8 +11,6 @@ Soyka works on your computer. There is no server, no account, no telemetry and n
 
 Installers are built by GitHub Actions from this repository. They are not signed yet, see the [code signing policy](README.md#code-signing-policy). GitHub shows the SHA-256 sum of each file on the release page.
 
-The earlier version in Python works the same way; it takes models from the addresses in `get_models.py` and `asr/`.
-
 ## Reporting a vulnerability
 
 Open a GitHub issue. If the problem exposes other people's recordings or voices, do not put the details there: write that you have found a vulnerability, or use the contact in the maintainer's GitHub profile, and give a few days before publishing it. Please include the version of Soyka, the version of Windows and the steps to reproduce.

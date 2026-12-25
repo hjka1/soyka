@@ -24,7 +24,7 @@ function whenText(sec) {   // «сегодня, 12:40», «вчера, 18:20», 
   return `${day}, ${time}`;
 }
 // сколько записи в работе уже сделано, 0–1: этапы – по тому, сколько обычно занимают; назад не идёт
-const WEIGHT = {"Подготовка аудио": 3, "Распознавание": 60, "Разметка голосов": 25, "Уточнение голосов": 12};   // названия – pipeline.py, speakers.py
+const WEIGHT = {"Подготовка аудио": 3, "Распознавание": 60, "Разметка голосов": 25, "Уточнение голосов": 12};   // названия этапов – от программы
 function share(it) {
   const l = live[it.id];
   if (!l) return 0;
@@ -406,7 +406,7 @@ $("queue").addEventListener("keydown", e => {
   e.target.focus({preventScroll: true}); row.scrollIntoView({block: "nearest"}); keepOrder(row.dataset.id);
 });
 
-// ---------------------------------------------------------------- новые записи: кнопкой или перетаскиванием (пути приходят в Python: app.py, _on_drop)
+// ---------------------------------------------------------------- новые записи: кнопкой или перетаскиванием (пути приходят в программу)
 let waitAdd = 0;
 function adding() { clearTimeout(waitAdd); waitAdd = setTimeout(() => toast(T("Добавляются записи…")), 1200); }   // большие файлы копируются в свою папку не сразу
 document.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { await api.pick_files(); refresh(); });   // что добавилось – событием queue

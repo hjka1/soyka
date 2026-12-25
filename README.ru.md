@@ -102,8 +102,6 @@
 
 Программа написана на Rust, окно – HTML в Tauri. Как собрать – [rust/README.md](rust/README.md). Чем помочь – [CONTRIBUTING.md](CONTRIBUTING.md), что изменилось – [CHANGELOG.md](CHANGELOG.md) (оба на английском).
 
-Прежняя версия на Python, с командной строкой и бенчмарком, тоже лежит здесь: [docs/python.ru.md](docs/python.ru.md).
-
 ## Лицензии
 
 Soyka – под [лицензией MIT](LICENSE). Модели и библиотеки принадлежат авторам: GigaAM (MIT, Сбер), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp и ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) ставится рядом с программой отдельными файлами. Полные тексты – в файле `Лицензии.txt` в папке программы.

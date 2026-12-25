@@ -2,7 +2,7 @@
 
     venv\\Scripts\\python rust\\prebuilt.py [transcribe | ggml]    # без слова – обе
 
-- target\\transcribe (TRANSCRIBE_DIR): transcribe.cpp из пакета Python – те же dll, что у программы на Python.
+- target\\transcribe (TRANSCRIBE_DIR): transcribe.cpp из пакета Python.
   Нужны dumpbin и lib из Visual Studio с C++ (ищутся сами).
 - target\\ggml: ggml для движка Whisper (whisper/), 21 МБ с GitHub, сборка из проекта vibe.
 """

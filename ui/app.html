@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8">
 <title>Soyka</title>
-<script>{   // вид до первого показа: окно не мигает чужой темой; theme, calm, glass и язык – из настроек, в адресе от app.py
+<script>{   // вид до первого показа: окно не мигает чужой темой; theme, calm, glass и язык – из настроек, в адресе от программы
   const q = new URLSearchParams(location.search), r = document.documentElement, theme = q.get("theme") || "auto";
   r.dataset.look = theme; r.dataset.theme = theme === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
   r.lang = q.get("lang") === "en" ? "en" : "ru"; r.dataset.calm = q.get("calm") === "1" ? "1" : ""; r.toggleAttribute("data-solid", q.get("glass") === "0"); r.dataset.screen = "t-queue";
 }
-// ?v=… от app.py: после обновления программы окно берёт новые файлы, а не из кэша
+// ?v=… от программы: после обновления программы окно берёт новые файлы, а не из кэша
 const FILES = {css: ["soyka-ui.css", "app.css"], js: ["i18n.js", ...(document.documentElement.lang === "en" ? ["en.js"] : []), "motion.js", "soyka-ui.js", "icons.js", "glass.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
 // Manrope – сразу, раньше стилей: иначе окно раскладывается запасным шрифтом, а когда придёт Manrope, надписи становятся шире и вкладки отъезжают
 document.write(["cyrillic", "latin"].map(f => `<link rel="preload" href="fonts/manrope-${f}.woff2" as="font" type="font/woff2" crossorigin>`).join(""));

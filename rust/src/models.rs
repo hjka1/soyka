@@ -1,4 +1,4 @@
-//! Модели: что есть, скачать, удалить, устройства этой машины (catalog.py, modelstore.py, asr/download.py).
+//! Модели: что есть, скачать, удалить, устройства этой машины.
 //! Модели текста: GigaAM v4, GigaAM Multilingual-v2 и Whisper; ещё модели разметки голосов.
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -57,7 +57,7 @@ const ROLE_FILES: [File; 2] = [
            sha256: "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e" },
 ];
 
-/// Модель текста (catalog.py). Ключ – он же метка в именах результатов.
+/// Модель текста. Ключ – он же метка в именах результатов.
 pub struct Model {
     pub key: &'static str,
     pub asr: &'static str,
@@ -104,7 +104,7 @@ impl Model {
     }
 }
 
-/// Скорость модели относительно GigaAM v4 RNN-T: для оценки времени по чужим прогонам (catalog.py).
+/// Скорость модели относительно GigaAM v4 RNN-T: для оценки времени по чужим прогонам.
 pub fn speed(key: &str) -> Option<f64> {
     Some(match key {
         "gigaam-v4-rnnt" => 1.0,

@@ -1,5 +1,5 @@
 """Значок программы «Два голоса»: плашка разрезана буквой S, коралловая и мятная реплики входят друг в друга.
-python icon.py -> icons/icon.ico (окно, exe, установщик, Python-версия), icons/icon.png и icons/icon.svg"""
+python icon.py -> icons/icon.ico (окно, exe, установщик), icons/icon.png и icons/icon.svg"""
 import struct
 import zlib
 from concurrent.futures import ProcessPoolExecutor

@@ -39,7 +39,7 @@ navs.forEach((b, i) => {
 setDlg.querySelectorAll(".part-in").forEach(p => p.addEventListener("scroll", () => p.parentNode.classList.toggle("rolled", p.scrollTop > 0)));
 
 // ---------------------------------------------------------------- внешний вид: тема, стекло, язык, меньше движения
-// всё сохраняется в settings.json (app.py, set_look), а при запуске приходит в адресе страницы: вид ставится до первого показа
+// всё сохраняется в settings.json (set_look), а при запуске приходит в адресе страницы: вид ставится до первого показа
 const page = document.documentElement, night = matchMedia("(prefers-color-scheme: dark)");
 const look = {theme: page.dataset.look || "auto", lang: LANG, calm: page.dataset.calm === "1", glass: !page.hasAttribute("data-solid")};
 const tone = v => v === "auto" ? (night.matches ? "dark" : "light") : v;

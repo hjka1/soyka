@@ -19,12 +19,10 @@ def test_ui_holds_the_current_design_files():
         assert (UI / name).read_bytes().replace(b"\r\n", b"\n") == body.replace(b"\r\n", b"\n"), f"{name}: запустите {BUILD.name}"
 
 
-def test_page_files_exist_and_go_into_the_build():
-    page, spec = (UI / "app.html").read_text(encoding="utf-8"), (ROOT / "soyka.spec").read_text(encoding="utf-8")
+def test_page_files_exist():
+    page = (UI / "app.html").read_text(encoding="utf-8")
     names = re.findall(r"[\w-]+\.(?:css|js)\b", re.search(r"const FILES = (.+?);", page, re.S)[1])
     assert names and all((UI / n).exists() for n in names)
-    for n in ["app.html", *names]:
-        assert f"ui/{n}" in spec
 
 
 def test_icons_used_by_the_window_exist():
@@ -41,7 +39,5 @@ def test_window_frame_has_the_background_of_the_theme():
     css = (UI / "soyka-ui.css").read_text(encoding="utf-8")
     light, dark = re.findall(r"--background:(#\w{6})", css)[:2]
     rust = (UI.parent / "rust/window/src/main.rs").read_text(encoding="utf-8")
-    py = (UI.parent / "app.py").read_text(encoding="utf-8")
-    assert f'DARK, LIGHT = "{dark}", "{light}"' in py
     for name, c in (("BACK_DARK", dark), ("BACK_LIGHT", light)):
         assert f"{name}: (u8, u8, u8) = {tuple(bytes.fromhex(c[1:]))};" in rust

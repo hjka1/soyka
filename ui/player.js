@@ -1,5 +1,5 @@
 "use strict";
-// Плеер внизу: слушать запись из очереди и реплику в правках. Звук отдаёт player.py по http (Range – перемотка);
+// Плеер внизу: слушать запись из очереди и реплику в правках. Звук отдаёт программа по http (Range – перемотка);
 // не заиграл формат – просим перекодированный.
 const audioEl = $("audio"), plBox = $("player");
 const noPl = {id: null, name: "", converted: false, seeking: false, stopAt: null, byReview: false};   // byReview – открыт правками, его не слушали
@@ -49,7 +49,7 @@ async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true
   cutName($("plName"), convert ? T("Готовится звук…") : it.name);
   $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start;
   audioEl.removeAttribute("src"); audioEl.load(); playButtons();
-  drawLane();   // в правках – сразу, до ответа Python: иначе мелькнёт крестик и время справа дёрнется
+  drawLane();   // в правках – сразу, до ответа программы: иначе мелькнёт крестик и время справа дёрнется
   const mine = pl, r = await api.play_source(it.id, convert);
   if (pl !== mine) return;   // пока готовился, выбрали другую запись
   cutName($("plName"), pl.name);

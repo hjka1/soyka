@@ -1,5 +1,4 @@
 //! Диктофон: дорожки, текст на ходу, участники и передача записи в очередь, закрытие окна посреди записи
-//! (test_recorder.py и диктофон из test_app.py).
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;

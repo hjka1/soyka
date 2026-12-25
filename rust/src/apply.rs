@@ -1,4 +1,4 @@
-//! Применить правки (.review.json): пересобрать «– спикеры.txt» и пополнить голоса (apply_review.py).
+//! Применить правки (.review.json): пересобрать «– спикеры.txt» и пополнить голоса.
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
