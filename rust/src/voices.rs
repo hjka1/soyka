@@ -68,7 +68,7 @@ impl Voices {
     pub fn call_mode(&self) {
         let mut s = self.state();
         if s.at(ME).is_none() {
-            let name = if s.me.is_empty() { "Я".into() } else { s.me.clone() };
+            let name = if s.me.is_empty() { crate::places::word("Я", "Me").into() } else { s.me.clone() };
             s.voices.push(Voice { id: ME, name, me: true, user: true, ..Default::default() });
         }
         s.call = !s.me.is_empty();
@@ -217,7 +217,7 @@ impl State {
     }
 
     fn label(&self, id: usize) -> String {
-        self.at(self.resolve(id)).map(|i| &self.voices[i]).map_or(String::new(), |v| if v.name.is_empty() { format!("Спикер {}", v.num) } else { v.name.clone() })
+        self.at(self.resolve(id)).map(|i| &self.voices[i]).map_or(String::new(), |v| if v.name.is_empty() { crate::speakers::nameless(v.num) } else { v.name.clone() })
     }
 
     fn sorted(&self) -> impl Iterator<Item = &Voice> {

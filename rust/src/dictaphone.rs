@@ -261,7 +261,7 @@ impl Dictaphone {
         });
         let name = places::me();
         let live = engine.start(Setup {
-            emit, recording: s.recording.clone(), me: if name.is_empty() { "Я".into() } else { name },
+            emit, recording: s.recording.clone(), me: if name.is_empty() { places::word("Я", "Me").into() } else { name },
             call: self.rec.state()["missing"].as_object().is_some_and(|m| m.is_empty()), // открылись оба источника
             prior: s.prior.clone(),
             voices: s.by_voice.then(|| self.voices(&mut s)),

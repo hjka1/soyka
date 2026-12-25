@@ -3,15 +3,15 @@
 <head>
 <meta charset="utf-8">
 <title>Soyka</title>
-<script>{   // вид до первого показа: окно не мигает чужой темой; theme, font, calm и glass – из настроек, в адресе от app.py
+<script>{   // вид до первого показа: окно не мигает чужой темой; theme, calm, glass и язык – из настроек, в адресе от app.py
   const q = new URLSearchParams(location.search), r = document.documentElement, theme = q.get("theme") || "auto";
   r.dataset.look = theme; r.dataset.theme = theme === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
-  r.dataset.font = q.get("font") === "segoe" ? "segoe" : "manrope"; r.dataset.calm = q.get("calm") === "1" ? "1" : ""; r.toggleAttribute("data-solid", q.get("glass") === "0"); r.dataset.screen = "t-queue";
+  r.lang = q.get("lang") === "en" ? "en" : "ru"; r.dataset.calm = q.get("calm") === "1" ? "1" : ""; r.toggleAttribute("data-solid", q.get("glass") === "0"); r.dataset.screen = "t-queue";
 }
 // ?v=… от app.py: после обновления программы окно берёт новые файлы, а не из кэша
-const FILES = {css: ["soyka-ui.css", "app.css"], js: ["motion.js", "soyka-ui.js", "icons.js", "glass.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
+const FILES = {css: ["soyka-ui.css", "app.css"], js: ["i18n.js", ...(document.documentElement.lang === "en" ? ["en.js"] : []), "motion.js", "soyka-ui.js", "icons.js", "glass.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
 // Manrope – сразу, раньше стилей: иначе окно раскладывается запасным шрифтом, а когда придёт Manrope, надписи становятся шире и вкладки отъезжают
-if (document.documentElement.dataset.font === "manrope") document.write(["cyrillic", "latin"].map(f => `<link rel="preload" href="fonts/manrope-${f}.woff2" as="font" type="font/woff2" crossorigin>`).join(""));
+document.write(["cyrillic", "latin"].map(f => `<link rel="preload" href="fonts/manrope-${f}.woff2" as="font" type="font/woff2" crossorigin>`).join(""));
 document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.search}">`).join(""));</script>
 </head>
 <body class="s-app">
@@ -57,7 +57,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
     <!-- ================= Правки: вкладка на каждую открытую расшифровку, участники в боковой колонке, плеер внизу ================= -->
     <section class="pane rev" id="t-review" aria-label="Правки" hidden>
       <div class="rhead"><div class="rname"><div class="s-meta" id="rvLine"><span class="md" id="rvModel"></span><span id="rvSay" role="status"></span></div></div>
-        <div class="pair"><button class="s-btn ghost icon" id="rvUndo" data-tip="Отменить, Ctrl+Z" aria-label="Отменить"><i data-ic="undo-2"></i></button><button class="s-btn ghost icon" id="rvRedo" data-tip="Вернуть, Ctrl+Y" aria-label="Вернуть"><i data-ic="redo-2"></i></button></div>
+        <div class="pair"><button class="s-btn ghost icon" id="rvUndo" data-tip="Отменить, Ctrl+Z" aria-label="Отменить"><i data-ic="undo-2"></i></button><button class="s-btn ghost icon" id="rvRedo" data-tip="Вернуть, Ctrl+Y" aria-label="Вернуть, Ctrl+Y"><i data-ic="redo-2"></i></button></div>
         <button class="s-btn ghost icon" id="rvFind" data-tip="Найти и заменить, Ctrl+F" aria-label="Найти и заменить"><i data-ic="search"></i></button>
         <button class="s-btn ghost icon" id="rvFlag" data-tip="К следующей помеченной реплике" aria-label="К следующей помеченной реплике"><i data-ic="flag"></i></button>
         <button class="s-btn ghost icon" id="rvHelp" data-tip="Справка" aria-label="Справка" popovertarget="help"><i data-ic="circle-question-mark"></i></button>
@@ -130,11 +130,11 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
             <label class="look"><input type="radio" name="look" value="auto"><span class="mini" aria-hidden="true"><i class="lt"><u></u><u></u></i><i class="dk"><u></u><u></u></i></span><span>Как в Windows</span></label>
           </fieldset></li>
         <li><div class="it"><div><b>Стекло</b><div class="s-help">Просвечивающие панели. Без них программа меньше нагружает видеокарту</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="glassOn" aria-label="Стекло"></div></div></li>
-        <li><div class="it"><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="manrope" style="font-family:Manrope">Manrope</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
+        <li><div class="it"><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок</div></div><div class="ctl"><button class="s-select" data-single tabindex="-1" aria-label="Шрифт"><span>Manrope</span></button></div></div></li>
         <li><div class="it"><div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
       </ul></div>
       <div class="card"><ul>
-        <li><div class="it"><div><b>Язык программы</b><div class="s-help">Меню, кнопки и подсказки</div></div><div class="ctl"><button class="s-select" data-single tabindex="-1" aria-label="Язык программы"><span>Русский</span></button></div></div></li>
+        <li><div class="it"><div><b>Язык программы</b><div class="s-help">Меню, кнопки и подсказки</div></div><div class="ctl"><button class="s-select" id="progLang" aria-label="Язык программы" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li>
       </ul></div>
     </div></section>
 

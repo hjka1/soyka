@@ -211,7 +211,7 @@ pub fn available() -> Value {
 
 /// «Диктофон 2026-12-05 14-30\Диктофон 2026-12-05 14-30.m4a»; такая папка уже есть – « (2)».
 fn new_name(folder: &Path) -> PathBuf {
-    let base = chrono::Local::now().format("Диктофон %Y-%m-%d %H-%M").to_string();
+    let base = format!("{} {}", crate::places::word("Диктофон", "Recording"), chrono::Local::now().format("%Y-%m-%d %H-%M"));
     let stem = (1..).map(|n| if n == 1 { base.clone() } else { format!("{base} ({n})") }).find(|s| !folder.join(s).exists()).unwrap();
     folder.join(&stem).join(format!("{stem}.m4a"))
 }

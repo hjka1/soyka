@@ -1,5 +1,6 @@
 // soyka-ui: поведение элементов без библиотек. Списки, меню, вкладки, подсказки, сообщения, вопрос, движение.
 const soykaUI = (() => {
+  const words = { done: "Готово", undo: "Вернуть", close: "Закрыть", cancel: "Отмена" };   // свои надписи: программа на другом языке их меняет
   // иконка целиком внутри страницы, а не <use>: её части двигает CSS
   const icon = (n, cls = "") => `<svg class="s-ic i-${n} ${cls}" viewBox="0 0 24 24" aria-hidden="true">${document.getElementById("i-" + n).innerHTML}</svg>`;
   const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
@@ -174,7 +175,7 @@ const soykaUI = (() => {
   }
 
   // «готово»: галочка рисуется, вокруг разлетаются точки. Один раз на запись
-  function done(state, text = "Готово") {
+  function done(state, text = words.done) {
     state.className = "s-state ok"; state.innerHTML = icon("circle-check", "s-draw") + esc(text);
     if (calm.matches) return;
     const r = state.firstChild.getBoundingClientRect(), col = getComputedStyle(state).color;
@@ -358,8 +359,8 @@ const soykaUI = (() => {
     paint(t, from); t.setAttribute("role", error ? "alert" : "status");
     let h = 0; const off = () => { clearTimeout(h); if (t.isConnected && !t.classList.contains("out")) { t.classList.add("out"); setTimeout(() => flip(stack, () => t.remove()), 180); } };
     const arm = () => { if (!error) h = setTimeout(off, undo ? 6000 : 4000); };
-    if (undo) { const b = el("button", "s-btn ghost sm", "Вернуть"); b.onclick = () => { off(); undo(); }; t.append(b); }
-    if (error) { const b = el("button", "s-btn ghost icon sm", icon("x")); b.setAttribute("aria-label", "Закрыть"); b.onclick = off; t.append(b); }
+    if (undo) { const b = el("button", "s-btn ghost sm", words.undo); b.onclick = () => { off(); undo(); }; t.append(b); }
+    if (error) { const b = el("button", "s-btn ghost icon sm", icon("x")); b.setAttribute("aria-label", words.close); b.onclick = off; t.append(b); }
     t.onmouseenter = () => clearTimeout(h); t.onmouseleave = arm;
     flip(stack, () => { stack.append(t); while (stack.children.length > 3) stack.firstChild.remove(); }); arm(); return off;
   }
@@ -370,12 +371,12 @@ const soykaUI = (() => {
   // ---- вопрос: фокус на «Отмена», опасное действие красное
   function ask(title, text, yes, { danger = true, from } = {}) {
     return new Promise(res => {
-      const d = el("dialog", "s-dialog s-app", `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
+      const d = el("dialog", "s-dialog s-app", `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">${words.cancel}</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
       paint(d, from); document.body.append(d);
       d.addEventListener("click", e => { const b = e.target.closest("button"); if (b) d.close(b.value); else if (e.target === d) d.close(""); });
       d.addEventListener("close", () => { res(d.returnValue === "1"); setTimeout(() => d.remove(), 220); });
       d.showModal();
     });
   }
-  return { icon, move, ease, less, springy, spring, shiftOf, hold, settle, track, toss, mark, level, pop, suggest, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
+  return { words, icon, move, ease, less, springy, spring, shiftOf, hold, settle, track, toss, mark, level, pop, suggest, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
 })();

@@ -89,7 +89,7 @@ window.SoykaReview = (() => {
     const rows = new Map(), cards = [];
     root.classList.add("rv-ed");
     const onScreen = () => !root.hidden && !root.closest(".pane[hidden]");
-    root.innerHTML = `<div class="s-note rv-note" hidden>${I("info")}<p></p><button class="s-btn ghost icon sm" data-tip="Закрыть" aria-label="Закрыть">${I("x")}</button></div>`
+    root.innerHTML = `<div class="s-note rv-note" hidden>${I("info")}<p></p><button class="s-btn ghost icon sm" data-tip="${T`Закрыть`}" aria-label="${T`Закрыть`}">${I("x")}</button></div>`
       + `<div class="turns s-scroll"></div><div class="bulk lens" data-lens="7 90 24" hidden></div>`;
     const note = root.querySelector(".rv-note"), box = root.querySelector(".turns"), bulk = root.querySelector(".bulk");
     glass.watch(bulk);
@@ -110,7 +110,7 @@ window.SoykaReview = (() => {
       if (d && d.turns && d.speakers) {
         edits = d.edits || 0;
         data = strip(clone(d)); delete data.edits; delete data.when;
-        note.querySelector("p").textContent = `Подхвачен черновик правок${d.when ? " от " + d.when : ""}. «Сбросить правки» вернёт исходную расшифровку`;
+        note.querySelector("p").textContent = T`Подхвачен черновик правок${d.when ? T(" от ") + d.when : ""}. «Сбросить правки» вернёт исходную расшифровку`;
         note.hidden = false;
       } else { edits = 0; note.hidden = true; }
       before = applied; dirty = sig() !== applied;
@@ -119,8 +119,8 @@ window.SoykaReview = (() => {
     function persist() {
       edits++;
       dirty = sig() !== applied;
-      host.saveDraft({...bare(), edits, when: new Date().toLocaleString("ru")});
-      host.status(`правок: ${edits}`);
+      host.saveDraft({...bare(), edits, when: new Date().toLocaleString(LOCALE)});
+      host.status(T`правок: ${edits}`);
     }
 
     // ---------- изменения: каждое – шаг отмены
@@ -183,26 +183,26 @@ window.SoykaReview = (() => {
       data.turns.splice(i - 1, 2, {...a, words: a.words.concat(b.words), end: b.end, note: a.note || b.note});
       return true;
     }
-    const newSpeaker = name => { data.speakers = [...data.speakers, {name: name || `Спикер ${data.speakers.length + 1}`}]; return data.speakers.length - 1; };
+    const newSpeaker = name => { data.speakers = [...data.speakers, {name: name || T`Спикер ${data.speakers.length + 1}`}]; return data.speakers.length - 1; };
 
     function mergeTo(src, dst) {   // все реплики src – к dst
       const a = data.speakers[src] && data.speakers[src].name, b = data.speakers[dst] && data.speakers[dst].name;
-      if (change(() => mergeSpeakers(src, dst))) host.status(`Реплики «${a}» → «${b}», номера спикеров обновлены`);
+      if (change(() => mergeSpeakers(src, dst))) host.status(T`Реплики «${a}» → «${b}», номера спикеров обновлены`);
     }
     function give(ids, k) {   // реплики (id) – человеку k
       const name = data.speakers[k].name, n = ids.length;
       const done = change(() => setSpeaker(ids.map(at).filter(i => i >= 0), k));
-      host.status(done ? `${n === 1 ? "Реплика" : `Реплики (${n})`} → «${name}»` : `${n === 1 ? "Реплика уже" : "Реплики уже"} у «${name}»`);
+      host.status(done ? `${n === 1 ? T("Реплика") : T`Реплики (${n})`} → «${name}»` : T`${n === 1 ? T("Реплика уже") : T("Реплики уже")} у «${name}»`);
     }
 
     // ---------- реплики: строка живёт, пока жива реплика; меняются только её части
     const op = (k, icon, tip, name) => `<button class="s-btn ghost icon sm" data-op="${k}" data-tip="${tip}" aria-label="${name}">${I(icon)}</button>`;
-    const OPS = `<div class="s-ops">${op("up", "arrow-up-to-line", "Слить с предыдущей репликой (говорящий остаётся от предыдущей)", "Слить с предыдущей")}`
-      + `${op("flag", "flag", "Пометить: нужно проверить", "Пометить")}${op("cut", "trash-2", "Удалить реплику (шум, не речь)", "Удалить реплику")}</div>`;
+    const OPS = `<div class="s-ops">${op("up", "arrow-up-to-line", T("Слить с предыдущей репликой (говорящий остаётся от предыдущей)"), T("Слить с предыдущей"))}`
+      + `${op("flag", "flag", T("Пометить: нужно проверить"), T("Пометить"))}${op("cut", "trash-2", T("Удалить реплику (шум, не речь)"), T("Удалить реплику"))}</div>`;
     const model = document.createElement("div");   // образец строки: копировать его быстрее, чем каждый раз разбирать разметку
     model.className = "s-turn";
-    model.innerHTML = `<button class="s-time" aria-label="Слушать реплику"></button><button class="s-who" aria-haspopup="listbox"><i></i><span data-full></span></button>`
-      + `<p class="s-say" spellcheck="false" role="textbox" aria-label="Текст реплики"></p>${OPS}`;
+    model.innerHTML = `<button class="s-time" aria-label="${T`Слушать реплику`}"></button><button class="s-who" aria-haspopup="listbox"><i></i><span data-full></span></button>`
+      + `<p class="s-say" spellcheck="false" role="textbox" aria-label="${T`Текст реплики`}"></p>${OPS}`;
     try { model.children[2].contentEditable = "plaintext-only"; } catch (x) { model.children[2].contentEditable = "true"; }
     function rowOf(t) { const e = model.cloneNode(true); e.dataset.id = t.id; return e; }
     const PACK = 10;
@@ -254,8 +254,8 @@ window.SoykaReview = (() => {
       if (!n) { bulk.hidden = true; bulk._key = ""; return; }
       if (bulk._key !== key) {
         bulk._key = key;
-        bulk.innerHTML = `<b>Выделено: <span></span></b>${data.speakers.slice(0, 9).map((s, k) => `<button class="s-btn ghost sm" data-to="${k}" style="--v:var(--v${k % 8})"><i class="dot"></i><span>${h(s.name)}</span><kbd class="s-kbd">${k + 1}</kbd></button>`).join("")}`
-          + `<button class="s-btn ghost icon sm" data-to="more" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">Снять</button>`;
+        bulk.innerHTML = `<b>${T`Выделено:`} <span></span></b>${data.speakers.slice(0, 9).map((s, k) => `<button class="s-btn ghost sm" data-to="${k}" style="--v:var(--v${k % 8})"><i class="dot"></i><span>${h(s.name)}</span><kbd class="s-kbd">${k + 1}</kbd></button>`).join("")}`
+          + `<button class="s-btn ghost icon sm" data-to="more" data-tip="${T`Ещё`}" aria-label="${T`Ещё`}">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">${T`Снять`}</button>`;
         const more = bulk.querySelector("[data-to=more]"), l = [...bulk.querySelectorAll("[style]")], over = () => bulk.scrollWidth > bulk.clientWidth;
         more.style.display = "none";   // кто не поместился – под «…»
         if (data.speakers.length > 9 || over()) { more.style.display = ""; while (l.length && over()) l.pop().remove(); }
@@ -274,11 +274,11 @@ window.SoykaReview = (() => {
     }
     // список «кто говорит»: люди этой расшифровки и «новый человек»
     const whoList = (value, done) => [data.speakers.map((s, k) => ({text: s.name, dot: k % 8, key: k < 9 ? k + 1 : "", k}))
-      .concat("-", {icon: "user-plus", text: "новый человек", k: -1}), {role: "listbox", value, pick: (t, it) => done(it.k)}];
+      .concat("-", {icon: "user-plus", text: T("новый человек"), k: -1}), {role: "listbox", value, pick: (t, it) => done(it.k)}];
     const giveNew = ids => {   // реплики – новому человеку: одним шагом отмены
-      const name = `Спикер ${data.speakers.length + 1}`;
+      const name = T`Спикер ${data.speakers.length + 1}`;
       if (change(() => { const k = newSpeaker(name); setSpeaker(ids.map(at).filter(i => i >= 0), k); return true; }))
-        host.status(`${ids.length === 1 ? "Реплика" : `Реплики (${ids.length})`} → «${name}»`);
+        host.status(`${ids.length === 1 ? T("Реплика") : T`Реплики (${ids.length})`} → «${name}»`);
     };
     const toWho = (ids, k) => k < 0 ? giveNew(ids) : give(ids, k);
 
@@ -317,7 +317,7 @@ window.SoykaReview = (() => {
         else {
           const t = data.turns[i], who = data.speakers[t.spk].name, n0 = data.speakers.length;
           change(() => { data.turns.splice(at(id), 1); return true; });
-          soykaUI.toast("Реплика удалена", {undo: () => { if (alive && at(t.id) < 0) change(() => {
+          soykaUI.toast(T("Реплика удалена"), {undo: () => { if (alive && at(t.id) < 0) change(() => {
             const j = data.turns.findIndex(x => x.start > t.start);
             let k = data.speakers.findIndex(s => s.name === who);   // номера могли сдвинуться после слияния – ищем по имени
             if (k < 0) k = data.speakers.length === n0 ? t.spk : newSpeaker(who);   // переименовали – тот же номер; слили с другим – вернуть человека
@@ -396,9 +396,9 @@ window.SoykaReview = (() => {
         const edit = nameEdit === k, key = `${s.name}|${edit}|${data.speakers.length > 1}`;
         if (e._html !== key) {
           e._html = key; e.classList.toggle("edit", edit);
-          e.innerHTML = `<span class="num"></span>` + (edit ? `<div class="s-input"><input value="${h(s.name)}" aria-label="Имя" maxlength="200" spellcheck="false"></div>`
-            : `<div style="min-width:0"><div class="nm" data-full>${h(s.name)}</div><span class="s-meta"></span></div><div class="acts"><button class="s-btn ghost icon" data-v-ren data-tip="Переименовать" aria-label="Переименовать ${h(s.name)}">${I("pencil")}</button>`
-              + (data.speakers.length > 1 ? `<button class="s-btn ghost icon" data-v-give data-tip="Все реплики – другому человеку" aria-label="Все реплики – другому человеку">${I("arrow-right-left")}</button>` : "") + `</div>`);
+          e.innerHTML = `<span class="num"></span>` + (edit ? `<div class="s-input"><input value="${h(s.name)}" aria-label="${T`Имя`}" maxlength="200" spellcheck="false"></div>`
+            : `<div style="min-width:0"><div class="nm" data-full>${h(s.name)}</div><span class="s-meta"></span></div><div class="acts"><button class="s-btn ghost icon" data-v-ren data-tip="${T`Переименовать`}" aria-label="${T`Переименовать ${h(s.name)}`}">${I("pencil")}</button>`
+              + (data.speakers.length > 1 ? `<button class="s-btn ghost icon" data-v-give data-tip="${T`Все реплики – другому человеку`}" aria-label="${T`Все реплики – другому человеку`}">${I("arrow-right-left")}</button>` : "") + `</div>`);
         }
         e.querySelector(".num").textContent = k < 9 ? k + 1 : "";
         const m = e.querySelector(".s-meta"); if (m) m.textContent = clockOf(total[k] || 0);
@@ -412,7 +412,7 @@ window.SoykaReview = (() => {
       f.focus(); f.select();
       const end = (ok, v = f.value) => {
         if (over) return;
-        over = true; nameEdit = -1; hide(); v = v.trim() || `Спикер ${k + 1}`;
+        over = true; nameEdit = -1; hide(); v = v.trim() || T`Спикер ${k + 1}`;
         if (!(ok && data.speakers[k] && v !== data.speakers[k].name && change(() => { data.speakers = data.speakers.map((s, j) => j === k ? {...s, name: v} : s); return true; }))) drawVoices();
         host.changed();
       };
@@ -458,8 +458,8 @@ window.SoykaReview = (() => {
       const to = card && side.contains(card) ? (+card.dataset.k === hold.k ? null : card) : row && box.contains(row) ? row : null;
       if (hold.to !== to) { if (hold.to) hold.to.classList.remove("aim"); hold.to = to; if (to) to.classList.add("aim"); }
       const name = data.speakers[hold.k].name;
-      hold.el.lastChild.textContent = !to ? name : to === card ? `Все реплики «${name}» → «${data.speakers[+to.dataset.k].name}»`
-        : picked.has(+to.dataset.id) && picked.size > 1 ? `Выделенные (${picked.size}) → «${name}»` : `Реплика → «${name}»`;
+      hold.el.lastChild.textContent = !to ? name : to === card ? T`Все реплики «${name}» → «${data.speakers[+to.dataset.k].name}»`
+        : picked.has(+to.dataset.id) && picked.size > 1 ? T`Выделенные (${picked.size}) → «${name}»` : T`Реплика → «${name}»`;
       hold.at = [Math.min(e.clientX + 14, innerWidth - hold.el.offsetWidth - 8), e.clientY + 10]; hold.el.style.transform = `translate(${hold.at[0]}px,${hold.at[1]}px)`;
       const r = box.getBoundingClientRect();
       if (to === row && row) { if (e.clientY < r.top + 40) box.scrollTop -= 12; else if (e.clientY > r.bottom - 110) box.scrollTop += 12; }
@@ -531,13 +531,13 @@ window.SoykaReview = (() => {
     // ---------- к следующей помеченной реплике: после прошлой помеченной, иначе после выделенной или первой видимой
     function nextFlag() {
       const all = data.turns.filter(t => t.note);
-      if (!all.length) return host.status("Помеченных реплик нет");
+      if (!all.length) return host.status(T("Помеченных реплик нет"));
       const from = at(lastFlag) >= 0 ? at(lastFlag) : picked.size === 1 ? at([...picked][0]) : topIndex() - 1;
       const t = all.find(x => at(x.id) > from) || all[0], e = rows.get(t.id);
       lastFlag = t.id;
       reach(e);
       if (!calm()) e.animate({backgroundColor: ["var(--warning-bg)", "var(--warning-bg)", "transparent"]}, {duration: 1400, easing: "ease-out"});
-      host.status(`⚑ ${all.indexOf(t) + 1} из ${all.length}`);
+      host.status(T`⚑ ${all.indexOf(t) + 1} из ${all.length}`);
     }
 
     // ---------- найти и заменить (Ctrl+F / Ctrl+H): окно как в Word, текст за ним правится
@@ -581,7 +581,7 @@ window.SoykaReview = (() => {
       hit = keep ? hits.findIndex(m => m.id === keep.id && m.a === keep.a) : -1;
       if (hit < 0) keep = null;
       paint();
-      tell(!re ? "" : !hits.length ? "Не найдено" : hit < 0 ? `Найдено: ${hits.length}` : `Найдено: ${hit + 1} из ${hits.length}`);
+      tell(!re ? "" : !hits.length ? T("Не найдено") : hit < 0 ? T`Найдено: ${hits.length}` : T`Найдено: ${hit + 1} из ${hits.length}`);
     }
     function findSoon() { if (fOn() && !fSoon) fSoon = requestAnimationFrame(() => { fSoon = 0; findRun(); }); }
     function showHit(k, note2) {
@@ -591,7 +591,7 @@ window.SoykaReview = (() => {
       const r = e.getBoundingClientRect(), f = fnd.getBoundingClientRect();   // окно поиска не закрывает найденное
       if (r.bottom > f.top && r.top < f.bottom && r.right > f.left && r.left < f.right)
         box.scrollTop += r.top - (box.getBoundingClientRect().bottom - f.bottom > r.height + 24 ? f.bottom + 12 : f.top - r.height - 12);
-      tell(`Найдено: ${k + 1} из ${hits.length}` + (note2 ? ` · ${note2}` : ""));
+      tell(T`Найдено: ${k + 1} из ${hits.length}` + (note2 ? ` · ${note2}` : ""));
     }
     function findNext(d = 1) {
       remember("q", F("fQ").value);
@@ -606,8 +606,8 @@ window.SoykaReview = (() => {
         k = d > 0 ? hits.findIndex(m => at(m.id) >= from) : hits.findLastIndex(m => at(m.id) < from);
         if (k < 0) k = d > 0 ? n : -1;
       }
-      if (k >= n) { k = 0; note2 = "дошли до конца, продолжили с начала"; }
-      if (k < 0) { k = n - 1; note2 = "дошли до начала, продолжили с конца"; }
+      if (k >= n) { k = 0; note2 = T("дошли до конца, продолжили с начала"); }
+      if (k < 0) { k = n - 1; note2 = T("дошли до начала, продолжили с конца"); }
       showHit(k, note2);
     }
     const caseLike = (found, rep) => F("fC").checked || !rep || found[0] === found[0].toLowerCase() || rep[0] !== rep[0].toLowerCase() ? rep : rep[0].toUpperCase() + rep.slice(1);   // «Привет» -> «Здравствуйте»
@@ -618,10 +618,10 @@ window.SoykaReview = (() => {
       const m = hits[hit], t = textOf(m.id), rep = caseLike(t.slice(m.a, m.b), norm(F("fR").value)), i = at(m.id);
       change(() => setText(i, t.slice(0, m.a) + rep + t.slice(m.b)));
       keep = null; findRun();
-      if (!hits.length) return tell("Заменено. Больше не найдено");
+      if (!hits.length) return tell(T("Заменено. Больше не найдено"));
       const gone = at(m.id) < 0, from = rep ? m.a + rep.length : Math.max(m.a - 1, 0);
       const k = hits.findIndex(x => gone ? at(x.id) >= i : at(x.id) > i || (x.id === m.id && x.a >= from));
-      showHit(k < 0 ? 0 : k, k < 0 ? "заменено, дошли до конца, продолжили с начала" : "заменено");
+      showHit(k < 0 ? 0 : k, k < 0 ? T("заменено, дошли до конца, продолжили с начала") : T("заменено"));
     }
     function replaceAll() {
       remember("q", F("fQ").value); remember("r", F("fR").value);
@@ -638,7 +638,7 @@ window.SoykaReview = (() => {
         return n > 0;
       });
       keep = null; findRun();
-      tell(n ? `Заменено: ${n} в ${k} ${k % 10 === 1 && k % 100 !== 11 ? "реплике" : "репликах"} (Ctrl+Z – вернуть)` : "Не найдено");
+      tell(n ? T`Заменено: ${n} в ${k} ${plural(k, T("реплике"), T("репликах"), T("репликах"))} (Ctrl+Z – вернуть)` : T("Не найдено"));
     }
     function findTab(t) {
       fnd.classList.toggle("rep", t === "rep");
@@ -717,7 +717,7 @@ window.SoykaReview = (() => {
 
     load();
     sync(true);
-    if (edits) host.status(`правок: ${edits}, черновик`);
+    if (edits) host.status(T`правок: ${edits}, черновик`);
 
     return {
       get edits() { return edits; },
@@ -740,7 +740,7 @@ window.SoykaReview = (() => {
       applied() { before = applied; applied = sent; dirty = sig() !== applied; host.changed(); },   // применилось то, что отдали
       failed() { applied = before; dirty = sig() !== applied; host.changed(); },                   // не применилось
       reset() { host.saveDraft(null); host.draft = null; load(); box.innerHTML = ""; rows.clear(); cards.forEach(e => e.remove()); cards.length = 0; box.scrollTop = 0; sync(true); host.status(""); },
-      keepDraft() { host.saveDraft({...bare(), edits, when: new Date().toLocaleString("ru")}); },   // черновик – как сейчас
+      keepDraft() { host.saveDraft({...bare(), edits, when: new Date().toLocaleString(LOCALE)}); },   // черновик – как сейчас
       // тёзки: «другой человек» получает новое имя (в файле правок оно уже есть)
       rename(answers) {
         const fix = list => list.map(s => answers[s.name] ? {...s, name: answers[s.name]} : s);

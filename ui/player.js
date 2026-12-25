@@ -4,7 +4,7 @@
 const audioEl = $("audio"), plBox = $("player");
 const noPl = {id: null, name: "", converted: false, seeking: false, stopAt: null, byReview: false};   // byReview – открыт правками, его не слушали
 let pl = {...noPl};
-const rateText = r => String(+(+r).toFixed(2)).replace(".", ",") + "×";
+const rateText = r => String(+(+r).toFixed(2)).replace(".", LANG === "en" ? "." : ",") + "×";
 const plFill = k => k.style.setProperty("--p", (k.max > 0 ? k.value / k.max * 100 : 0) + "%");
 
 // ---------------------------------------------------------------- скорость и громкость: запоминаются
@@ -19,7 +19,7 @@ $("plRate").onclick = e => {   // список частых скоростей, 
   soykaUI.pop(b, [.5, .75, 1, 1.25, 1.5, 1.75, 2].map(r => ({text: rateText(r), rate: r})), {role: "listbox", value: rateText(rate), pick: (t, o) => setRate(o.rate)});
   if (b.getAttribute("aria-expanded") !== "true") return;
   const box = [...document.querySelectorAll(".s-pop:not(.out)")].at(-1), top = document.createElement("div"), h = box.offsetHeight;
-  top.className = "rate-top"; top.innerHTML = `<input type="range" class="s-range" min="0.5" max="2" step="0.05" value="${rate}" aria-label="Скорость точно"><output></output>`;
+  top.className = "rate-top"; top.innerHTML = `<input type="range" class="s-range" min="0.5" max="2" step="0.05" value="${rate}" aria-label="${T`Скорость точно`}"><output></output>`;
   box.prepend(top); box.style.width = "176px"; box.style.maxHeight = "none"; box.style.top = parseFloat(box.style.top) - (box.offsetHeight - h) + "px";
   box.style.left = Math.min(parseFloat(box.style.left), b.getBoundingClientRect().right - box.offsetWidth) + "px";
   const k = top.firstChild, show = () => { k.style.setProperty("--p", (k.value - .5) / 1.5 * 100 + "%"); top.lastChild.textContent = rateText(k.value); };
@@ -33,7 +33,7 @@ function setVol(v, save = true) {
   v = Math.max(0, Math.min(1, +v));
   audioEl.volume = v; audioEl.muted = v === 0; if (v) loud = v;
   const k = $("plVol"), b = $("plMute"); k.value = v; plFill(k);
-  soykaUI.swap(b, v ? "volume-2" : "volume-x"); b.dataset.tip = v ? "Выключить звук" : "Включить звук"; b.setAttribute("aria-label", b.dataset.tip);
+  soykaUI.swap(b, v ? "volume-2" : "volume-x"); b.dataset.tip = v ? T("Выключить звук") : T("Включить звук"); b.setAttribute("aria-label", b.dataset.tip);
   if (save) localStorage.setItem("soyka-vol", String(v));
 }
 $("plVol").oninput = e => setVol(e.target.value);
@@ -46,7 +46,7 @@ async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true
   pl = {...noPl, id: it.id, name: it.name, converted: convert, start, stopAt, autoplay};
   plBox.classList.add("loading");
   plSlide(true);
-  cutName($("plName"), convert ? "Готовится звук…" : it.name);
+  cutName($("plName"), convert ? T("Готовится звук…") : it.name);
   $("plPos").textContent = ms(start); $("plDur").textContent = ms(it.duration || 0); $("plSeek").max = it.duration || 0; $("plSeek").value = start;
   audioEl.removeAttribute("src"); audioEl.load(); playButtons();
   drawLane();   // в правках – сразу, до ответа Python: иначе мелькнёт крестик и время справа дёрнется
@@ -63,7 +63,7 @@ async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true
 function togglePlay() { if (!pl.id) return; pl.stopAt = null; pl.byReview = false; audioEl.paused ? audioEl.play().catch(() => {}) : audioEl.pause(); }
 async function playRange(id, a, b) {   // правки: реплика записи с a по b секунд
   const it = snap && snap.items.find(x => x.id === id);
-  if (!it) return toast("Записи больше нет в очереди");
+  if (!it) return toast(T("Записи больше нет в очереди"));
   if (pl.id === id && audioEl.getAttribute("src") && !plBox.classList.contains("loading")) {
     pl.stopAt = b; audioEl.currentTime = a; audioEl.play().catch(() => {}); return;
   }
@@ -96,11 +96,11 @@ function markPlay(b, me, still) {   // кнопка у записи: still – �
   const on = me && playing(), name = on ? "pause" : "play";
   b.classList.toggle("on", me);
   if (still) b.innerHTML = I(name, "solid"); else soykaUI.swap(b, name, "solid");
-  b.dataset.tip = on ? "Пауза" : "Слушать";
+  b.dataset.tip = on ? T("Пауза") : T("Слушать");
 }
 function playButtons() {
   const on = playing(), b = $("plPlay");
-  soykaUI.swap(b, on ? "pause" : "play", "solid"); b.dataset.tip = on ? "Пауза, пробел" : "Слушать, пробел"; b.setAttribute("aria-label", on ? "Пауза" : "Слушать");
+  soykaUI.swap(b, on ? "pause" : "play", "solid"); b.dataset.tip = on ? T("Пауза, пробел") : T("Слушать, пробел"); b.setAttribute("aria-label", on ? T("Пауза") : T("Слушать"));
   for (const [id, e] of rows) { const p = e.querySelector("[data-do=play]"); if (p) markPlay(p, id === pl.id); }
 }
 function syncPlayer() {   // запись убрали или файла не стало – плеер закрывается; переименовали – новое имя
@@ -126,7 +126,7 @@ audioEl.addEventListener("error", () => {
   if (!pl.id || !audioEl.getAttribute("src")) return;
   const it = snap.items.find(x => x.id === pl.id);
   if (it && !pl.converted) { const by = pl.byReview; loadSource(it, true, pl.start, pl.stopAt, pl.autoplay !== false); pl.byReview = by; }   // кодек внутри файла окну незнаком – через ffmpeg
-  else { toast("Запись не воспроизводится", true); closePlayer(); }
+  else { toast(T("Запись не воспроизводится"), true); closePlayer(); }
 });
 const seekTo = sec => { if (pl.id && isFinite(audioEl.duration)) { pl.stopAt = null; audioEl.currentTime = Math.max(0, Math.min(audioEl.duration, sec)); drawPos(audioEl.currentTime); } };
 $("plSeek").addEventListener("input", e => { pl.seeking = true; sayPos(+e.target.value); drawStrip(); });

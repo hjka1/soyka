@@ -147,12 +147,12 @@ def test_saving_from_several_threads_keeps_every_setting():
     def save(k):
         go.wait()
         for _ in range(20):
-            places.save_settings(theme=("light", "dark")[k % 2], font="segoe")
+            places.save_settings(theme=("light", "dark")[k % 2], lang="en")
     ts = [threading.Thread(target=save, args=(k,)) for k in range(8)]
     for t in ts:
         t.start()
     for t in ts:
         t.join()
     s = places.settings()
-    assert s["models_dir"] == "D:/m" and s["me"] == "Анна" and s["font"] == "segoe"
+    assert s["models_dir"] == "D:/m" and s["me"] == "Анна" and s["lang"] == "en"
     assert not (places.HOME / "settings.json.tmp").exists()

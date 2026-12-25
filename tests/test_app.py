@@ -970,11 +970,22 @@ def test_dropping_what_is_not_a_file_says_so(api):
 def test_look_is_saved_and_a_broken_value_falls_back(api):
     a, tmp = api
     assert a.settings()["theme"] == "auto" and a.settings()["calm"] is False
-    assert a.set_look({"theme": "dark", "font": "segoe", "calm": True, "glass": False}) == {"theme": "dark", "font": "segoe", "calm": True, "glass": False}
+    assert a.set_look({"theme": "dark", "lang": "en", "calm": True, "glass": False}) == {"theme": "dark", "lang": "en", "calm": True, "glass": False}
     assert "theme" in a.set_look({"theme": "pink"})["error"] and "calm" in a.set_look({"calm": 1})["error"] and "glass" in a.set_look({"glass": 0})["error"]
     app.places.save_settings(theme="pink", calm="да")  # руками в settings.json
-    assert app.places.look() == {"theme": "auto", "font": "segoe", "calm": False, "glass": False}
+    assert app.places.look() == {"theme": "auto", "lang": "en", "calm": False, "glass": False}
     assert app._background("dark") == "#060b18" and app._background("light") == "#dfe8f6"
+
+
+def test_english_program_names_people_and_recordings_in_english(api):
+    import recorder
+    import speakers
+
+    a, tmp = api
+    assert speakers.nameless(2) == "Спикер 2" and recorder.new_name(tmp).stem.startswith("Диктофон ")
+    a.set_look({"lang": "en"})
+    assert speakers.nameless(2) == "Speaker 2" and recorder.new_name(tmp).stem.startswith("Recording ")
+    assert all(speakers.GENERIC.match(n) for n in ("Спикер 2", "Speaker 2"))  # записи на обоих языках: имени ещё нет
 
 
 def test_live_text_asks_for_the_model_the_queue_uses(api, monkeypatch):

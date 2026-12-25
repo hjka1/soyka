@@ -73,7 +73,6 @@ body{margin:0}
   <label>Движение</label>
   <div class="s-seg" data-set="speed"><i class="s-mark"></i><button aria-pressed="true" data-v="1">Обычно</button><button aria-pressed="false" data-v="0.2">Медленно</button></div>
   <label>Шрифт</label>
-  <div class="s-seg" data-set="font"><i class="s-mark"></i><button aria-pressed="true" data-v="manrope">Manrope</button><button aria-pressed="false" data-v="segoe">Segoe UI</button></div>
   <label>Тема</label>
   <div class="s-seg" data-set="theme"><i class="s-mark"></i><button aria-pressed="false" data-v="light">[[sun]]Светлая</button><button aria-pressed="true" data-v="dark">[[moon]]Тёмная</button><button aria-pressed="false" data-v="both">Рядом</button></div>
 </header>
@@ -150,7 +149,7 @@ body{margin:0}
 <p class="p-sub">Восемь цветов одной яркости. Первый – сиреневый, чтобы первый говорящий не выглядел кнопкой. Рядом всегда имя.</p>
 <div class="duo"><div class="canvas"><div class="line" data-voices></div></div></div>
 <h3 id="base-type">Шрифт</h3>
-<p class="p-sub">Manrope лежит в программе двумя файлами, 37 КБ, интернет не нужен. Сравните с Segoe UI переключателем вверху.</p>
+<p class="p-sub">Manrope лежит в программе двумя файлами, 37 КБ, интернет не нужен.</p>
 <div class="duo"><div class="canvas"><div class="ty">
   <span class="cap">40 / 500</span><span class="s-clock">1:02:05</span>
   <span class="cap">18 / 600</span><span style="font-size:18px;line-height:26px;font-weight:600">Модели распознавания</span>
@@ -283,12 +282,11 @@ function setTheme(v) {
   $$('[data-set="theme"] button').forEach(b => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
   $$(".duo").forEach(d => [...d.children].forEach(c => c.style.display = v === "both" || c.dataset.theme === v ? "" : "none")); placeAll(); $$(".turns").filter(t => t.offsetWidth && t._word).slice(0, 1).forEach(t => soykaUI.hear(t._word));
 }
-function setFont(v) { document.documentElement.style.setProperty("--font-sans", v === "segoe" ? '"Segoe UI",system-ui,sans-serif' : '"Manrope","Segoe UI",system-ui,sans-serif'); placeAll(); }
 const items = s => s.split("|").map(x => { if (x === "-") return x; const danger = x[0] === "!", p = (danger ? x.slice(1) : x).split(":"); return p.length > 1 ? { icon: p[0], text: p[1], danger } : { text: p[0] }; });
 document.addEventListener("click", e => {
   const t = s => e.target.closest(s); let b;
   if ((b = t("[data-set] button"))) { const s = b.closest("[data-set]").dataset.set, v = b.dataset.v;
-    if (s === "theme") { if (v !== page) soykaUI.theme(() => setTheme(v), e); } else { soykaUI.choose(b); s === "font" ? setFont(v) : setSpeed(+v); } }
+    if (s === "theme") { if (v !== page) soykaUI.theme(() => setTheme(v), e); } else { soykaUI.choose(b); setSpeed(+v); } }
   else if ((b = t("[data-flip-theme]"))) soykaUI.theme(() => setTheme((page === "both" ? b.closest(".canvas").dataset.theme : page) === "dark" ? "light" : "dark"), e);
   else if ((b = t("[data-theme-to]"))) { const v = b.dataset.themeTo, to = v === "auto" ? (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : v;
     const mark = () => $$(`[data-theme-to="${v}"]`).forEach(x => soykaUI.choose(x)); mark(); if (to !== page) soykaUI.theme(() => setTheme(to), e); }
@@ -345,8 +343,8 @@ function setSpeed(v) { speed = v; if (v === 1) document.getAnimations().forEach(
 document.addEventListener("input", e => { if (e.target.matches(".s-range")) e.target.style.setProperty("--p", e.target.value + "%"); });
 document.addEventListener("click", e => { const r = (e.ctrlKey || e.metaKey) && e.target.closest(".s-turn"); if (r) r.classList.toggle("sel"); });
 $$("[data-dropzone]").forEach(z => { z.ondragover = e => { e.preventDefault(); z.classList.add("over"); }; z.ondragleave = z.ondrop = e => { e.preventDefault(); z.classList.remove("over"); }; });
-const q = new URLSearchParams(location.search); // ?theme=dark&font=segoe
-setFont(q.get("font") || "manrope"); setTheme(q.get("theme") || "dark");
+const q = new URLSearchParams(location.search); // ?theme=dark
+setTheme(q.get("theme") || "dark");
 document.fonts.ready.then(placeAll); addEventListener("resize", placeAll);
 </script>
 </body></html>

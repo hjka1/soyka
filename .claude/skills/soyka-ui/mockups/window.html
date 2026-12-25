@@ -26,8 +26,6 @@
   --spring-soft:linear(0,0.046,0.148,0.269,0.39,0.501,0.598,0.679,0.746,0.801,0.844,0.879,0.906,0.928,0.944,0.957,0.967,0.975,1);
   --t-press:100ms;--t-glide:120ms;--t-mark:280ms;--t-fast:150ms;--t-leave:180ms;--t-move:350ms;--t-pop:400ms;--t-soft:500ms;--t-icon:300ms;--t-theme:620ms;
 }
-/* второй шрифт на выбор, системный: в Windows 11 – Variable, в Windows 10 – обычный Segoe UI */
-:root[data-font="segoe"]{--font-sans:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 :root,[data-theme="light"]{
   color-scheme:light;
   --background:#dfe8f6;
@@ -879,7 +877,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
             <label class="look"><input type="radio" name="look" value="dark"><span class="mini" aria-hidden="true"><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span><svg class="s-ic i-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401" /></svg>Тёмная</span></label>
             <label class="look"><input type="radio" name="look" value="auto" checked><span class="mini" aria-hidden="true"><i data-theme="light"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span><svg class="s-ic i-monitor" viewBox="0 0 24 24" aria-hidden="true"><rect width="20" height="14" x="2" y="3" rx="2" /><line x1="8" x2="16" y1="21" y2="21" /><line x1="12" x2="12" y1="17" y2="21" /></svg>Как в Windows</span></label>
           </fieldset></li>
-        <li><div class="it"><svg class="s-ic i-type" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16" /><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" /><path d="M9 20h6" /></svg><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="manrope" style="font-family:Manrope">Manrope</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
+        <li><div class="it"><svg class="s-ic i-type" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16" /><path d="M4 7V5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v2" /><path d="M9 20h6" /></svg><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><button class="s-select" data-single aria-label="Шрифт"><span>Manrope</span></button></div></div></li>
         <li><div class="it"><svg class="s-ic i-hand" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 11V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2" /><path d="M14 10V4a2 2 0 0 0-2-2 2 2 0 0 0-2 2v2" /><path d="M10 10.5V6a2 2 0 0 0-2-2 2 2 0 0 0-2 2v8" /><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15" /></svg><div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
       </ul></div>
       <div class="card"><ul>
@@ -917,6 +915,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
 <script>
 // soyka-ui: поведение элементов без библиотек. Списки, меню, вкладки, подсказки, сообщения, вопрос, движение.
 const soykaUI = (() => {
+  const words = { done: "Готово", undo: "Вернуть", close: "Закрыть", cancel: "Отмена" };   // свои надписи: программа на другом языке их меняет
   // иконка целиком внутри страницы, а не <use>: её части двигает CSS
   const icon = (n, cls = "") => `<svg class="s-ic i-${n} ${cls}" viewBox="0 0 24 24" aria-hidden="true">${document.getElementById("i-" + n).innerHTML}</svg>`;
   const el = (tag, cls, html = "") => { const e = document.createElement(tag); e.className = cls; e.innerHTML = html; return e; };
@@ -1091,7 +1090,7 @@ const soykaUI = (() => {
   }
 
   // «готово»: галочка рисуется, вокруг разлетаются точки. Один раз на запись
-  function done(state, text = "Готово") {
+  function done(state, text = words.done) {
     state.className = "s-state ok"; state.innerHTML = icon("circle-check", "s-draw") + esc(text);
     if (calm.matches) return;
     const r = state.firstChild.getBoundingClientRect(), col = getComputedStyle(state).color;
@@ -1275,8 +1274,8 @@ const soykaUI = (() => {
     paint(t, from); t.setAttribute("role", error ? "alert" : "status");
     let h = 0; const off = () => { clearTimeout(h); if (t.isConnected && !t.classList.contains("out")) { t.classList.add("out"); setTimeout(() => flip(stack, () => t.remove()), 180); } };
     const arm = () => { if (!error) h = setTimeout(off, undo ? 6000 : 4000); };
-    if (undo) { const b = el("button", "s-btn ghost sm", "Вернуть"); b.onclick = () => { off(); undo(); }; t.append(b); }
-    if (error) { const b = el("button", "s-btn ghost icon sm", icon("x")); b.setAttribute("aria-label", "Закрыть"); b.onclick = off; t.append(b); }
+    if (undo) { const b = el("button", "s-btn ghost sm", words.undo); b.onclick = () => { off(); undo(); }; t.append(b); }
+    if (error) { const b = el("button", "s-btn ghost icon sm", icon("x")); b.setAttribute("aria-label", words.close); b.onclick = off; t.append(b); }
     t.onmouseenter = () => clearTimeout(h); t.onmouseleave = arm;
     flip(stack, () => { stack.append(t); while (stack.children.length > 3) stack.firstChild.remove(); }); arm(); return off;
   }
@@ -1287,14 +1286,14 @@ const soykaUI = (() => {
   // ---- вопрос: фокус на «Отмена», опасное действие красное
   function ask(title, text, yes, { danger = true, from } = {}) {
     return new Promise(res => {
-      const d = el("dialog", "s-dialog s-app", `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
+      const d = el("dialog", "s-dialog s-app", `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer><button class="s-btn" autofocus value="">${words.cancel}</button><button class="s-btn ${danger ? "danger" : "primary"}" value="1">${esc(yes)}</button></footer>`);
       paint(d, from); document.body.append(d);
       d.addEventListener("click", e => { const b = e.target.closest("button"); if (b) d.close(b.value); else if (e.target === d) d.close(""); });
       d.addEventListener("close", () => { res(d.returnValue === "1"); setTimeout(() => d.remove(), 220); });
       d.showModal();
     });
   }
-  return { icon, move, ease, less, springy, spring, shiftOf, hold, settle, track, toss, mark, level, pop, suggest, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
+  return { words, icon, move, ease, less, springy, spring, shiftOf, hold, settle, track, toss, mark, level, pop, suggest, place, choose, toast, ask, theme, swap, roll, leave, back, flip, say, hear, slide, done };
 })();
 
 // ---- макет: данные вымышленные, файлы и модели не трогаются
@@ -1632,7 +1631,6 @@ $(".looks").onchange = e => {
 };
 night.addEventListener("change", () => setTone(tone(look())));
 // шрифт: ширина слов другая, метку вкладок переставить
-$$("#font button").forEach(b => b.onclick = () => { root.dataset.font = b.dataset.v; soykaUI.choose(b); soykaUI.place($("#tabs"), true); });
 // «Меньше движения»: если эффекты выключены в самой Windows, движения уже нет, и включить его отсюда нельзя
 const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("#calm"), calmText = $("#calmSay").textContent; let wish = false;
 const showCalm = () => { calm.checked = still.matches || wish; calm.disabled = still.matches; $("#calmSay").textContent = still.matches ? "Анимация отключена в настройках Windows." : calmText; soykaUI.less(wish); };

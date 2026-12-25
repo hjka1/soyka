@@ -442,11 +442,11 @@ impl Runner {
         let ask = speakers::Ask {
             title: &base, media: &media, models: &self.models_dir, clusters: job.clusters, threshold: self.opts.threshold,
             voice_sim: self.opts.voice_sim, threads: self.opts.threads as i32, people: &job.people, voices: &voices,
-            split: split.as_ref().map(|s| (&s.0[..], &s.1[..], if me.is_empty() { "Я" } else { &me })), hints: &hints,
+            split: split.as_ref().map(|s| (&s.0[..], &s.1[..], if me.is_empty() { places::word("Я", "Me") } else { &me })), hints: &hints,
             params: json!({"asr": self.opts.asr, "model": self.opts.model, "device": self.opts.device, "names_given": false, "text_sec": text_sec.round()}),
         };
         let r = self.tools.roles(samples, &words, ask, report, stop)?;
-        for (name, e) in r.learn.iter().filter(|l| l.0 != "Я" || me == "Я") {
+        for (name, e) in r.learn.iter().filter(|l| !["Я", "Me"].contains(&l.0.as_str()) || me == l.0) {
             report.note(&format!("Голос {name}: {}", people::learn(name, e, false).unwrap_or_else(|e| e)));
         }
         Ok(Some(r))

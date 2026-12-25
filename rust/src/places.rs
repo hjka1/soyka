@@ -248,13 +248,18 @@ pub fn queue() -> PathBuf {
 pub fn look() -> Value {
     let s = settings().unwrap_or_default();
     let pick = |k: &str| look_values(k).into_iter().find(|v| s.get(k) == Some(v)).unwrap_or_else(|| look_values(k).remove(0));
-    json!({"theme": pick("theme"), "font": pick("font"), "calm": pick("calm"), "glass": pick("glass")})
+    json!({"theme": pick("theme"), "lang": pick("lang"), "calm": pick("calm"), "glass": pick("glass")})
+}
+
+/// Слово на языке программы – для имён, что попадают в расшифровки, и окон Windows. Надписи и сообщения переводит страница (ui/en.js).
+pub fn word<'a>(ru: &'a str, en: &'a str) -> &'a str {
+    if look()["lang"] == "en" { en } else { ru }
 }
 
 pub fn look_values(key: &str) -> Vec<Value> {
     match key {
         "theme" => vec![json!("auto"), json!("light"), json!("dark")],
-        "font" => vec![json!("manrope"), json!("segoe")],
+        "lang" => vec![json!("ru"), json!("en")],
         "calm" => vec![json!(false), json!(true)],
         "glass" => vec![json!(true), json!(false)],
         _ => vec![],

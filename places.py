@@ -10,7 +10,7 @@
   путь без диска считается от папки данных.
 - Записи диктофона – в «Документы\\Записи Soyka», папку тоже можно сменить: {"recordings_dir": ...}.
 - Имя пользователя («Я») – {"me": "Имя"}: им подписывается микрофон; "" – спросили, но пропустил.
-- Вид окна – {"theme": "auto"|"light"|"dark", "font": "manrope"|"segoe", "calm": true – меньше движения, "glass": false – без стекла}.
+- Вид окна – {"theme": "auto"|"light"|"dark", "lang": "ru"|"en", "calm": true – меньше движения, "glass": false – без стекла}.
 """
 from __future__ import annotations
 
@@ -88,17 +88,23 @@ def default_model() -> str:
     return settings().get("default_model") or ""
 
 
-LOOK = {"theme": ("auto", "light", "dark"), "font": ("manrope", "segoe"), "calm": (False, True), "glass": (True, False)}  # первое – по умолчанию
+LOOK = {"theme": ("auto", "light", "dark"), "lang": ("ru", "en"), "calm": (False, True), "glass": (True, False)}  # первое – по умолчанию
 
 
 def look() -> dict:
-    """Вид окна: тема, шрифт, меньше движения, стекло. Непонятное значение или испорченный файл – по умолчанию:
+    """Вид окна: тема, язык, меньше движения, стекло. Непонятное значение или испорченный файл – по умолчанию:
     из-за вида окно не должно не открыться."""
     try:
         s = settings()
     except SoykaError:
         s = {}
     return {k: s[k] if s.get(k) in v and type(s.get(k)) is type(v[0]) else v[0] for k, v in LOOK.items()}
+
+
+def word(ru: str, en: str) -> str:
+    """Слово на языке программы – для имён, что попадают в расшифровки, и окон Windows. Надписи и сообщения
+    переводит страница (ui/en.js)."""
+    return en if look()["lang"] == "en" else ru
 
 
 def me() -> str | None:

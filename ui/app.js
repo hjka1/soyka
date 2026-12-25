@@ -2,11 +2,11 @@
 // Каркас окна: события из Python, вкладки, вопросы и сообщения, диктофон и вкладки правок.
 // Экран «Записи» – queue.js, боковая колонка – side.js, плеер – player.js, редактор правок – review.js.
 const $ = id => document.getElementById(id);
-const LANG_NAMES = {auto: "Определится сам", ru: "Русский", en: "Английский", uk: "Украинский", be: "Белорусский",
-  kk: "Казахский", ky: "Киргизский", uz: "Узбекский", tg: "Таджикский", tk: "Туркменский", az: "Азербайджанский",
-  hy: "Армянский", ka: "Грузинский", tt: "Татарский", ba: "Башкирский", de: "Немецкий", fr: "Французский",
-  es: "Испанский", it: "Итальянский", pt: "Португальский", nl: "Нидерландский", pl: "Польский", ro: "Румынский",
-  cs: "Чешский", tr: "Турецкий", he: "Иврит", ar: "Арабский", zh: "Китайский", ja: "Японский", ko: "Корейский"};
+const LANG_NAMES = {auto: T("Определится сам"), ru: T("Русский"), en: T("Английский"), uk: T("Украинский"), be: T("Белорусский"),
+  kk: T("Казахский"), ky: T("Киргизский"), uz: T("Узбекский"), tg: T("Таджикский"), tk: T("Туркменский"), az: T("Азербайджанский"),
+  hy: T("Армянский"), ka: T("Грузинский"), tt: T("Татарский"), ba: T("Башкирский"), de: T("Немецкий"), fr: T("Французский"),
+  es: T("Испанский"), it: T("Итальянский"), pt: T("Португальский"), nl: T("Нидерландский"), pl: T("Польский"), ro: T("Румынский"),
+  cs: T("Чешский"), tr: T("Турецкий"), he: T("Иврит"), ar: T("Арабский"), zh: T("Китайский"), ja: T("Японский"), ko: T("Корейский")};
 
 let api = null, info = null, snap = null, voices = [], modelRows = [];
 let live = {};             // id -> {stages, index, frac, what, top}: прогресс записи в работе; top – доля, ниже которой она не опускается
@@ -14,18 +14,19 @@ let statusText = "";       // последнее сообщение status.py: �
 let fatalOff = () => {};   // убрать сообщение, почему очередь не пошла
 let shownSettingsError = "";
 
+for (const k in soykaUI.words) soykaUI.words[k] = T(soykaUI.words[k]);
 const I = soykaUI.icon;
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const hms = s => { s = Math.max(0, Math.round(s || 0)); return [s / 3600 | 0, (s % 3600) / 60 | 0, s % 60].map(v => String(v).padStart(2, "0")).join(":"); };
 const ms = s => { s = Math.max(0, Math.round(s || 0)); return s >= 3600 ? hms(s) : `${s / 60 | 0}:${String(s % 60).padStart(2, "0")}`; };
-function plural(n, a, b, c) { n = Math.abs(n) % 100; if (n > 10 && n < 20) return c; n %= 10; return n === 1 ? a : n >= 2 && n <= 4 ? b : c; }
-const toast = (msg, error = false) => { if (msg) soykaUI.toast(msg, {error}); };
-const ask = (title, yes, text = "", danger = true) => soykaUI.ask(title, text, yes, {danger});   // -> Promise: согласились ли
+function plural(n, a, b, c) { if (LANG === "en") return n === 1 ? a : c; n = Math.abs(n) % 100; if (n > 10 && n < 20) return c; n %= 10; return n === 1 ? a : n >= 2 && n <= 4 ? b : c; }
+const toast = (msg, error = false) => { if (msg) soykaUI.toast(tr(msg), {error}); };   // и по-русски от программы
+const ask = (title, yes, text = "", danger = true) => soykaUI.ask(tr(title), text, yes, {danger});   // -> Promise: согласились ли
 function ask3(title, text, mid, yes) {   // -> Promise: "" (отмена), "mid" или "yes"
   return new Promise(resolve => {
     const d = document.createElement("dialog");
     d.className = "s-dialog s-app";
-    d.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><footer class="three"><button class="s-btn" autofocus value="">Отмена</button><button class="s-btn" value="mid">${esc(mid)}</button><button class="s-btn primary" value="yes">${esc(yes)}</button></footer>`;
+    d.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><footer class="three"><button class="s-btn" autofocus value="">${T`Отмена`}</button><button class="s-btn" value="mid">${esc(mid)}</button><button class="s-btn primary" value="yes">${esc(yes)}</button></footer>`;
     document.body.append(d);
     d.onclick = e => { const b = e.target.closest("button"); if (b) d.close(b.value); else if (e.target === d) d.close(""); };
     d.onclose = () => { resolve(d.returnValue); setTimeout(() => d.remove(), 220); };
@@ -47,13 +48,13 @@ window.soyka = {
       case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
       case "wave": { const it = snap && itemOf(id); if (it) { it.wave = e.wave; drawBig(calmNow() ? 0 : performance.now()); } break; }   // звук прочитан: волна поднимается
       case "status": setStatus(e.text); break;
-      case "loading": fatalOff(); setStatus("Модель загружается в память…"); refresh(); break;
+      case "loading": fatalOff(); setStatus(T("Модель загружается в память…")); refresh(); break;
       case "loaded": setStatus(""); break;
       case "done":   // распознавание могло пополнить голоса; минуты – до списка, чтобы счётчик не сходил назад
         Promise.all([loadTotals(id), loadPeople()]).then(() => { delete live[id]; return refresh(); }).then(() => cheer(id)); break;
       case "skipped": delete live[id]; refresh(); break;
       case "stopped": delete live[id]; refresh(); break;
-      case "error": delete live[id]; if (tabNow !== "t-queue") toast("Ошибка: " + e.text); refresh(); break;
+      case "error": delete live[id]; if (tabNow !== "t-queue") toast(T("Ошибка: ") + tr(e.text)); refresh(); break;
       case "fatal": setStatus(""); fatalOff(); fatalOff = soykaUI.toast(e.text, {error: true}); refresh(); break;
       case "rename_error": toast(e.text); refresh(); break;
       case "queue": clearTimeout(waitAdd); toast(e.message); refresh(); break;
@@ -76,7 +77,7 @@ window.addEventListener("pywebviewready", async () => {
   api.review_close();   // окно перезагрузилось: вкладки правок нет
   await Promise.all([loadModels(), loadPeople(), loadSettings(true), loadTotals()]);   // до списка записей: в нём названия моделей, цвета людей и минуты
   await refresh();
-  loadRec();
+  loadRec(); comeBack();
   const me = await api.me();
   if (!me.asked) askMe(true);   // первый запуск: «Как вас зовут?»
   info = await api.info();   // проверка видеокарт – несколько секунд
@@ -152,7 +153,7 @@ function onAir(on) {   // идёт запись: точка и время на �
   const b = document.querySelector('#tabs [data-tab="t-rec"]');
   if (b.classList.contains("on-air") === on) return;
   b.classList.toggle("on-air", on); put("recT", on ? hm(0) : "");
-  on ? b.setAttribute("aria-label", "Диктофон, идёт запись") : b.removeAttribute("aria-label");
+  on ? b.setAttribute("aria-label", T("Диктофон, идёт запись")) : b.removeAttribute("aria-label");
   $("deck").classList.toggle("on", on); placeTabs();
 }
 const put = (id, text) => { const e = $(id), was = e.textContent.length; if (e.textContent !== text) e.textContent = text; return was !== text.length; };   // -> поменялась ли длина
@@ -163,7 +164,7 @@ function renderRec() {
   document.querySelectorAll(".src [data-src]").forEach(b => {
     const s = b.dataset.src, can = recCan(s), on = !!rec.on[s] && can;
     b.setAttribute("aria-pressed", String(on)); b.disabled = !can;
-    b.dataset.tip = (on ? "Выключить " : "Включить ") + b.getAttribute("aria-label").toLowerCase();
+    b.dataset.tip = (on ? T("Выключить ") : T("Включить ")) + b.getAttribute("aria-label").toLowerCase();
     if (can) delete b.parentNode.dataset.tip; else b.parentNode.dataset.tip = rec.available[s] || rec.missing[s];   // недоступная кнопка мышь не ловит – причина у строки
     soykaUI.swap(b, b.dataset.icons.split("|")[on ? 0 : 1]);
     soykaUI.level($("m-" + s), rec.recording && on ? meter(rec.levels[s] || 0) : 0);
@@ -172,10 +173,10 @@ function renderRec() {
   put("clock", hm(on ? rec.sec : recLast));
   onAir(on); if (on && put("recT", hm(rec.sec)) && tabNow !== "t-rec") placeTabs();
   b.setAttribute("aria-pressed", String(on));
-  b.setAttribute("aria-label", recBusy ? (on ? "Сохраняется" : "Запускается") : on ? "Остановить" : "Запись");
-  const text = none ? (on ? "Оба источника выключены" : "Включите микрофон или звук компьютера")
-    : on ? "Идёт запись" : recSaved ? "Сохранено" : "Готов к записи";
-  b.dataset.tip = on ? "Остановить" : none ? text : "Записать";   // недоступна – подсказка говорит почему
+  b.setAttribute("aria-label", recBusy ? (on ? T("Сохраняется") : T("Запускается")) : on ? T("Остановить") : T("Запись"));
+  const text = none ? (on ? T("Оба источника выключены") : T("Включите микрофон или звук компьютера"))
+    : on ? T("Идёт запись") : recSaved ? T("Сохранено") : T("Готов к записи");
+  b.dataset.tip = on ? T("Остановить") : none ? text : T("Записать");   // недоступна – подсказка говорит почему
   b.setAttribute("aria-busy", String(recBusy));
   b.setAttribute("aria-disabled", String(none && !on));
   if (say.textContent !== text) say.textContent = text;
@@ -189,12 +190,12 @@ async function loadRec() {
 async function pollRec() {
   const a = rec.available, was = rec.missing || {};
   rec = {...await api.rec_state(), available: a};
-  for (const s in rec.missing) if (!was[s]) toast((s === "sys" ? "Звук компьютера" : "Микрофон") + " отключился: " + rec.missing[s]);
+  for (const s in rec.missing) if (!was[s]) toast((s === "sys" ? T("Звук компьютера") : T("Микрофон")) + T(" отключился: ") + tr(rec.missing[s]));
   renderRec();
 }
 document.querySelectorAll(".src [data-src]").forEach(b => b.onclick = async () => {
   const a = rec.available; rec = {...await api.rec_source(b.dataset.src, !rec.on[b.dataset.src]), available: a}; renderRec();
-  if (rec.recording && recNone()) toast("Оба источника выключены");
+  if (rec.recording && recNone()) toast(T("Оба источника выключены"));
 });
 $("recBtn").onclick = async () => {
   if (recBusy || (recNone() && !rec.recording)) return;   // с текстом на ходу запуск ждёт загрузки модели
@@ -205,9 +206,9 @@ $("recBtn").onclick = async () => {
       if (r.error) return toast(r.error, true);
       rec = {...r, available: rec.available};
       recSaved = false; recLast = 0; recJob = ""; recFinal = ""; glass.rewind(); clearLive(); loadPP();
-      if (r.live_error) liveOff(r.live_error + ". Запись идёт без текста на ходу");
+      if (r.live_error) liveOff(tr(r.live_error) + T(". Запись идёт без текста на ходу"));
       const lost = Object.values(rec.missing);
-      if (lost.length) toast("Пишется без: " + lost.join("; "));
+      if (lost.length) toast(T("Пишется без: ") + lost.map(tr).join("; "));
       recTimer = setInterval(pollRec, 100);
     } else {
       clearInterval(recTimer); recTimer = null; recLast = rec.sec;
@@ -215,7 +216,7 @@ $("recBtn").onclick = async () => {
       if (r.error) toast(r.error, true);
       else {
         dropDrafts(); recJob = r.id; recSaved = true;
-        if (!r.id) toast(`Сохранено в ${r.path}, но в очередь запись не встала`, true);   // файл не скопировался в свою папку
+        if (!r.id) toast(T`Сохранено в ${r.path}, но в очередь запись не встала`, true);   // файл не скопировался в свою папку
         else toast(r.message);
         refresh();
         loadPP();   // следующая запись – со своими участниками
@@ -241,7 +242,7 @@ async function setLive(on, quiet = false) {
   if (!on) liveHidden = true; else if (r.on) liveHidden = false;
   localStorage.setItem("soyka-live", r.on ? "1" : "0");
   liveNeed = r.need ? r.need.replace("row-", "") : "";   // модели нет: под переключателем – «Скачать»
-  $("liveNote").textContent = r.need ? r.error : quiet ? "" : r.error || ""; drawNeeds();
+  $("liveNote").textContent = tr(r.need ? r.error : quiet ? "" : r.error || ""); drawNeeds();
   if (!r.on && !r.need && quiet) localStorage.setItem("soyka-live", "0");
   renderLiveMode();
 }
@@ -303,7 +304,7 @@ function liveEvent(e) {
 }
 function liveOff(why) {   // текст на ходу выключился сам: модель не загрузилась, сломался, не успевает
   $("liveOn").checked = false; localStorage.setItem("soyka-live", "0");
-  $("liveNote").textContent = why; dropDrafts(); renderLiveMode();
+  $("liveNote").textContent = tr(why); dropDrafts(); renderLiveMode();
 }
 function clearLive() { liveHidden = false; $("liveFinals").innerHTML = ""; dropDrafts(); renderLiveMode(); }
 function dropDrafts() { $("liveDrafts").innerHTML = ""; }
@@ -320,14 +321,14 @@ function applyPP(r) {
   if (r.labels) setVoices(r);
   renderPP();
 }
-const PP_TIP = "Двойной щелчок – переименовать, перетащить на другого – объединить";
+const PP_TIP = T("Двойной щелчок – переименовать, перетащить на другого – объединить");
 function renderPP() {
   const box = $("ppList");
   $("pp").hidden = !ppOn;
   if (box.contains(document.activeElement) && document.activeElement.tagName === "INPUT") return;   // правят имя
   box.innerHTML = ppRows.map(r => `<span class="s-person${r.named ? "" : " unnamed"}${r.fixed ? " fixed" : ""}" style="--v:var(--v${r.id % 8})" data-id="${r.id}"`
       + `${r.fixed ? "" : ` draggable="true" data-tip="${PP_TIP}"`}><i></i><span${r.fixed ? " data-full" : ""}>${esc(r.label)}</span>`
-      + `${r.me ? '<span class="s-help">вы</span>' : ""}${!r.fixed && !r.phrases ? `<button data-tip="Убрать" aria-label="Убрать ${esc(r.label)}">${I("x")}</button>` : ""}</span>`).join("");
+      + `${r.me ? `<span class="s-help">${T`вы`}</span>` : ""}${!r.fixed && !r.phrases ? `<button data-tip="${T`Убрать`}" aria-label="${T`Убрать ${esc(r.label)}`}">${I("x")}</button>` : ""}</span>`).join("");
 }
 const ppKnown = () => (voices || []).map(p => p.name).filter(n => !ppRows.some(r => r.label === n));   // сохранённые голоса, которых здесь ещё нет
 soykaUI.suggest($("ppAdd"), ppKnown, async name => { $("ppAdd").value = ""; applyPP(await api.live_add(name)); });
@@ -345,7 +346,7 @@ $("ppList").addEventListener("dblclick", e => {
   if (!chip || chip.classList.contains("fixed") || e.target.closest("button")) return;
   const r = ppRows.find(r => r.id === +chip.dataset.id), nm = chip.querySelector("span:not(.s-help)");
   chip.draggable = false; delete chip.dataset.tip;
-  nm.innerHTML = `<input maxlength="200" spellcheck="false" aria-label="Имя участника">`;
+  nm.innerHTML = `<input maxlength="200" spellcheck="false" aria-label="${T`Имя участника`}">`;
   const inp = nm.querySelector("input");
   inp.value = r && r.named ? r.label : ""; inp.focus(); inp.select();
   let done = false;
@@ -397,23 +398,23 @@ function setVoices(e) {
 let meFirst = false, meDone = false;
 function askMe(first) {   // first – первый запуск: «Пропустить»; потом – из «Людей», «Отмена»
   meFirst = first; meDone = false;
-  $("helloT").textContent = first ? "Как вас зовут?" : "Ваше имя";
-  $("helloNo").textContent = first ? "Пропустить" : "Отмена";
+  $("helloT").textContent = first ? T("Как вас зовут?") : T("Ваше имя");
+  $("helloNo").textContent = first ? T("Пропустить") : T("Отмена");
   $("helloIn").value = ""; helloBad("");
   $("hello").showModal(); $("helloIn").focus();
 }
-function helloBad(text) { $("helloErr").textContent = text; $("helloIn").parentNode.classList.toggle("bad", !!text); if (text) $("helloIn").focus(); }
+function helloBad(text) { $("helloErr").textContent = tr(text); $("helloIn").parentNode.classList.toggle("bad", !!text); if (text) $("helloIn").focus(); }
 async function saveMe(name, sure = false) {
   const r = await api.set_me(name, sure);
   if (r.confirm) {   // вопрос вместо окна, а не поверх него
     meDone = true; $("hello").close();
-    if (await ask(r.confirm, "Да, мой", "", false)) return saveMe(name, true);
-    meDone = false; $("hello").showModal(); helloBad("Выберите другое имя"); $("helloIn").select(); return;
+    if (await ask(r.confirm, T("Да, мой"), "", false)) return saveMe(name, true);
+    meDone = false; $("hello").showModal(); helloBad(T("Выберите другое имя")); $("helloIn").select(); return;
   }
   if (r.error) { if (!$("hello").open) $("hello").showModal(); meDone = false; return helloBad(r.error); }
   meDone = true; $("hello").close(); setPeople(r.people); refresh();
 }
-$("helloOk").onclick = () => { const v = $("helloIn").value.trim(); v ? saveMe(v) : helloBad("Введите имя"); };
+$("helloOk").onclick = () => { const v = $("helloIn").value.trim(); v ? saveMe(v) : helloBad(T("Введите имя")); };
 $("helloNo").onclick = () => $("hello").close();
 $("helloIn").oninput = () => helloBad("");
 $("helloIn").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); $("helloOk").click(); } };
@@ -431,7 +432,7 @@ function draftOp(id, body) {   // запись и удаление чернов�
   return op;   // -> записалось ли
 }
 const rvDirty = x => !!x.ed && (x.ed.dirty || x.ed.typed);
-const rvTime = () => new Date().toLocaleTimeString("ru", {hour: "2-digit", minute: "2-digit"});
+const rvTime = () => new Date().toLocaleTimeString(LOCALE, {hour: "2-digit", minute: "2-digit"});
 async function openReview(it, tag) {
   const open = [...rvs.values()].find(x => x.rec === it.id && x.tag === tag);
   if (open) return showReview(open.id);
@@ -443,7 +444,7 @@ async function openReview(it, tag) {
   x.el.hidden = x.side.hidden = true;
   $("rvEditors").append(x.el); $("rvVoices").append(x.side);
   x.tab.className = "etab s-cell";
-  x.tab.innerHTML = `<button role="tab" aria-selected="false"><span data-full>${esc((it.reviews || []).length > 1 ? x.title : r.title)}</span></button><button class="s-tab-x" data-tip="Закрыть правки" aria-label="Закрыть правки">${I("x")}</button>`;
+  x.tab.innerHTML = `<button role="tab" aria-selected="false"><span data-full>${esc((it.reviews || []).length > 1 ? x.title : r.title)}</span></button><button class="s-tab-x" data-tip="${T`Закрыть правки`}" aria-label="${T`Закрыть правки`}">${I("x")}</button>`;
   x.tab.firstChild.onclick = () => showReview(x.id);
   x.tab.lastChild.onclick = () => closeReview(x.id);
   x.tab.onauxclick = e => { if (e.button === 1) closeReview(x.id); };   // средней кнопкой, как в браузере
@@ -472,7 +473,7 @@ function mountReview(x, r) {
   if (shown) { x.ed.show(true); drawRvBar(); }
 }
 function rvStatus(x, t) {   // строка над текстом: модель · что сейчас
-  x.status = t;
+  x.status = t = tr(t);
   if (rv !== x) return;
   $("rvModel").textContent = modelTitle(x.tag) + (t ? " · " : ""); $("rvSay").textContent = t;
 }
@@ -495,7 +496,7 @@ function showReview(id) {
   if (rv && rv !== x && here) rv.ed.show(false);
   rv = x;
   for (const y of rvs.values()) { y.el.hidden = y !== rv; y.side.hidden = y !== rv; }
-  $("t-review").setAttribute("aria-label", "Правки: " + x.name);
+  $("t-review").setAttribute("aria-label", T("Правки: ") + x.name);
   rvStatus(x, x.status);
   showTab("t-review");
   x.ed.show(true); drawRvBar();
@@ -521,7 +522,7 @@ function flushDraft(x) {
   const n = x.ed.edits;
   return draftOp(x.id, body).then(ok => {   // видно, что правки не пропадут, хоть их ещё не применили
     // только поверх счётчика правок: «Реплика → …», «⚑ 1 из 3» и сообщение о применении не затирать
-    if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && /^правок: /.test(x.status)) rvStatus(x, `правок: ${n} · черновик сохранён ${rvTime()}`);
+    if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && x.status.startsWith(T`правок: ${""}`)) rvStatus(x, T`правок: ${n} · черновик сохранён ${rvTime()}`);
   });
 }
 async function leaving() {   // окно закрывается и ждёт: правки, набранные только что, – в черновики
@@ -537,13 +538,13 @@ async function saveReview(x = rv) {
   if (!x.ed.dirty) return true;   // дописанный текст вернул всё как было
   x.saving = true; drawRvBar();
   b.style.minWidth = b.offsetWidth + "px";   // со значком вместо надписи кнопка уже – соседние не должны съезжать
-  b.innerHTML = I("loader-circle", "s-spin"); b.setAttribute("aria-label", "Применяются правки"); rvStatus(x, "Применяются правки…");
+  b.innerHTML = I("loader-circle", "s-spin"); b.setAttribute("aria-label", T("Применяются правки")); rvStatus(x, T("Применяются правки…"));
   let r;
   try {
     await flushDraft(x);
     r = await api.review_save(x.id, JSON.stringify(out, null, 1));
   } catch (e) { r = {ok: false, text: String(e.message || e)}; }
-  finally { x.saving = false; b.textContent = "Применить"; b.removeAttribute("aria-label"); b.style.minWidth = ""; }
+  finally { x.saving = false; b.textContent = T("Применить"); b.removeAttribute("aria-label"); b.style.minWidth = ""; }
   x.applyMsg = true;   // сообщения о применении не затирать временем черновика
   if (!r.ok) { rvStatus(x, r.text); drawRvBar(); return false; }
   x.savedEdits = n; x.ed.applied();
@@ -575,7 +576,7 @@ async function closeReview(id) {   // -> true, если закрыли
   if (!x) return true;
   if (rvDirty(x)) {
     if (rv !== x || tabNow !== "t-review") showReview(id);   // спрашивают про эту – её и видно
-    const how = await ask3("Применить правки?", "Черновик подхватится, когда снова откроете запись", "Оставить черновиком", "Применить");
+    const how = await ask3(T("Применить правки?"), T("Черновик подхватится, когда снова откроете запись"), T("Оставить черновиком"), T("Применить"));
     if (!how || (how === "yes" && !await saveReview(x))) return false;
     if (how === "mid") x.ed.payload();   // недописанный текст – в черновик
   }
@@ -600,9 +601,9 @@ $("rvFlag").onclick = () => { if (rv) rv.ed.nextFlag(); };
 $("rvMore").onclick = e => {
   const x = rv;
   if (!x) return;
-  soykaUI.pop(e.currentTarget, [{icon: "folder-open", text: "Открыть папку", id: "folder"}, "-", {icon: "rotate-ccw", text: "Сбросить правки", danger: true, id: "reset"}], {pick: async (t, o) => {
+  soykaUI.pop(e.currentTarget, [{icon: "folder-open", text: T("Открыть папку"), id: "folder"}, "-", {icon: "rotate-ccw", text: T("Сбросить правки"), danger: true, id: "reset"}], {pick: async (t, o) => {
     if (o.id === "folder") return toast(await api.open_folder(x.rec, x.tag), true);
-    if (await soykaUI.ask("Сбросить все правки?", "Расшифровка станет такой, как была до них", "Сбросить") && rvs.get(x.id) === x) x.ed.reset();
+    if (await soykaUI.ask(T("Сбросить все правки?"), T("Расшифровка станет такой, как была до них"), T("Сбросить")) && rvs.get(x.id) === x) x.ed.reset();
   }});
 };
 $("help").addEventListener("beforetoggle", e => {   // справка – под «?», правым краем к ней
@@ -639,10 +640,10 @@ function askNamesakes(list, id) {
   document.querySelectorAll("dialog.same-ask").forEach(d => d.close());
   const d = document.createElement("dialog");
   d.className = "s-dialog s-app same-ask";
-  d.innerHTML = `<h2>Кто это?</h2>` + list.map((u, i) => `<div class="same" data-name="${esc(u.name)}"><p>Голос «${esc(u.name)}» не похож на сохранённый голос с этим именем</p>`
-      + `<div class="s-seg" role="group" aria-label="Кто это"><i class="s-mark" style="opacity:0"></i><button aria-pressed="false" data-a="same">Тот же человек</button><button aria-pressed="false" data-a="other">Другой человек</button></div>`
-      + `<div class="s-input" hidden><input placeholder="Имя" aria-label="Новое имя для «${esc(u.name)}»" maxlength="200" spellcheck="false"></div></div>`).join("")
-    + `<div class="s-help err" role="alert"></div><footer><button class="s-btn" data-x>Позже</button><button class="s-btn primary" data-ok>Готово</button></footer>`;
+  d.innerHTML = `<h2>${T`Кто это?`}</h2>` + list.map((u, i) => `<div class="same" data-name="${esc(u.name)}"><p>${T`Голос «${esc(u.name)}» не похож на сохранённый голос с этим именем`}</p>`
+      + `<div class="s-seg" role="group" aria-label="${T`Кто это`}"><i class="s-mark" style="opacity:0"></i><button aria-pressed="false" data-a="same">${T`Тот же человек`}</button><button aria-pressed="false" data-a="other">${T`Другой человек`}</button></div>`
+      + `<div class="s-input" hidden><input placeholder="${T`Имя`}" aria-label="${T`Новое имя для «${esc(u.name)}»`}" maxlength="200" spellcheck="false"></div></div>`).join("")
+    + `<div class="s-help err" role="alert"></div><footer><button class="s-btn" data-x>${T`Позже`}</button><button class="s-btn primary" data-ok>${T`Готово`}</button></footer>`;
   document.body.append(d);
   const err = d.querySelector(".err");
   d.onclick = async e => {
@@ -659,12 +660,12 @@ function askNamesakes(list, id) {
     const answers = {};
     for (const s of d.querySelectorAll(".same")) {
       const name = s.dataset.name, v = s.querySelector("input").value.trim();
-      if (!s.dataset.a) { err.textContent = `«${name}»: тот же человек или другой?`; return; }
-      if (s.dataset.a === "other" && (!v || v === name)) { err.textContent = `Другое имя для «${name}»`; return; }
+      if (!s.dataset.a) { err.textContent = T`«${name}»: тот же человек или другой?`; return; }
+      if (s.dataset.a === "other" && (!v || v === name)) { err.textContent = T`Другое имя для «${name}»`; return; }
       answers[name] = s.dataset.a === "other" ? v : "";
     }
     const r = await api.review_namesakes(id, answers);
-    if (!r.ok) { err.textContent = r.text; return; }
+    if (!r.ok) { err.textContent = tr(r.text); return; }
     d.close();
     const x = rvs.get(id);
     if (x) { x.ed.rename(answers); rvStatus(x, r.text); }   // имена уже в файле правок

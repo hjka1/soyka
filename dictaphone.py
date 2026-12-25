@@ -178,7 +178,7 @@ class Dictaphone:
         with self.lock:
             if self.session or not self.rec.recording or not self.model:
                 return
-            me = self.me() or "Я"
+            me = self.me() or places.word("Я", "Me")
             both = not self.rec.state()["missing"]  # открылись оба источника: подписывать, кто говорит
 
             def emit(e: dict) -> None:
@@ -187,7 +187,7 @@ class Dictaphone:
                     self.live_on = False
                     threading.Thread(target=self.live_stop, daemon=True).start()
 
-            self.session = live.Live(self.model, self.vad, {"mic": me, "sys": "Собеседники"}, emit,
+            self.session = live.Live(self.model, self.vad, {"mic": me, "sys": places.word("Собеседники", "Others")}, emit,
                                      self.path, labels=both, prior=self.prev,
                                      voices=self.voices_get() if self.embed else None, embed=self.embed,
                                      model=self.model_key)

@@ -24,6 +24,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+import places
+
 JOIN = 0.55  # сходство со средним голосом участника: тот же человек (0,5 – на краю: см. замер)
 NAME_SIM = 0.6  # сходство с сохранённым голосом: подписать именем из «Людей»
 MIN_SEC = 1.5  # с: короче – голос не определяется
@@ -71,7 +73,7 @@ class Voices:
         """Созвон: микрофон – пользователь (номер ME), по голосу – только собеседники."""
         with self.lock:
             if ME not in self.voices:
-                self.voices[ME] = Voice(ME, self.me or "Я", me=True, user=True)
+                self.voices[ME] = Voice(ME, self.me or places.word("Я", "Me"), me=True, user=True)
             if self.me:
                 self.exclude.add(self.me.lower())
 
@@ -185,7 +187,7 @@ class Voices:
             v = self.voices.get(self.resolve(vid)) if vid is not None else None
             if v is None:
                 return ""
-            return v.name or f"Спикер {v.num}"
+            return v.name or f"{places.word('Спикер', 'Speaker')} {v.num}"
 
     def rows(self) -> list[dict]:
         """Участники для панели окна (пользователь – первым) и подписи всех номеров, объединённых тоже."""

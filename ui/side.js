@@ -18,7 +18,7 @@ const tip = (e, text) => { if (!e) return; if (text) e.dataset.tip = text; else 
 const curModel = () => info.models.find(m => m.key === snap.model_key) || info.models[0];
 
 function drawOptions() {
-  const o = snap.options, off = snap.busy ? "Меняется, когда очередь стоит" : "";
+  const o = snap.options, off = snap.busy ? T("Меняется, когда очередь стоит") : "";
   $("qRoles").checked = o.speakers; $("qRoles").disabled = snap.busy; tip($("qRoles").closest(".opt"), off);
   if (info) {
     const m = curModel();
@@ -26,10 +26,10 @@ function drawOptions() {
     // устройство и язык под модель подбирает catalog.fit_options – то же правило, что у модели по умолчанию
     choice("qModel", models, m.key, {off, pick: async key => { toast(await api.choose_model(key)); refresh(); }});
     // недоступных в списке нет; выбранное раньше и пропавшее (вынули видеокарту) остаётся, чтобы было видно, что выбрано
-    choice("qDev", m.devices.filter(d => d.ok || d.setup || d.key === o.device).map(d => ({id: d.key, text: d.title + (d.ok || d.setup ? "" : " – недоступна")})),
+    choice("qDev", m.devices.filter(d => d.ok || d.setup || d.key === o.device).map(d => ({id: d.key, text: tr(d.title) + (d.ok || d.setup ? "" : T(" – недоступна"))})),
       o.device, {off, pick: device => setOptions({device})});
     const dev = m.devices.find(d => d.key === o.device);
-    $("devNote").textContent = dev && dev.note && !lack("device") ? dev.note : "";
+    $("devNote").textContent = dev && dev.note && !lack("device") ? tr(dev.note) : "";
     tip($("qDev").closest(".s-field"), off || dev && dev.full);   // полное имя видеокарты: в списке – короткое
     const langs = langOrder(m.languages || Object.keys(LANG_NAMES));
     choice("qLang", langs.map(c => ({id: c, text: LANG_NAMES[c] || c})), langs.includes(o.lang) ? o.lang : langs[0], {off, pick: lang => setOptions({lang})});
@@ -39,7 +39,7 @@ function drawOptions() {
 // «Определится сам», русский, английский, дальше по алфавиту
 function langOrder(codes) {
   const top = ["auto", "ru", "en"].filter(c => codes.includes(c)), name = c => LANG_NAMES[c] || c;
-  return [...top, ...codes.filter(c => !top.includes(c)).sort((a, b) => name(a).localeCompare(name(b), "ru"))];
+  return [...top, ...codes.filter(c => !top.includes(c)).sort((a, b) => name(a).localeCompare(name(b), LOCALE))];
 }
 async function setOptions(changes) { toast(await api.set_options(changes)); refresh(); }
 $("qRoles").onchange = async e => {   // плашки с числом участников у ждущих записей появляются и уходят вместе с переключателем
@@ -62,11 +62,11 @@ const WANT = {   // место -> {key, mb} или ничего
   live: () => liveNeed && rowNeed(liveNeed),
   rec: () => $("recSpeakers").checked && rowNeed("roles"),   // «Спикеры» после записи считает очередь: сказать до записи, а не после «Стоп»
 };
-const NEED_WHAT = {device: x => x.what, speakers: () => "модели голоса", rec: () => "модели голоса", live: x => x.title};
-const nopeBtn = key => `<button class="s-btn ghost icon sm" data-nope="${esc(key)}" data-tip="Отменить" aria-label="Отменить скачивание">${I("x")}</button>`;
+const NEED_WHAT = {device: x => tr(x.what), speakers: () => T("модели голоса"), rec: () => T("модели голоса"), live: x => tr(x.title)};
+const nopeBtn = key => `<button class="s-btn ghost icon sm" data-nope="${esc(key)}" data-tip="${T`Отменить скачивание`}" aria-label="${T`Отменить скачивание`}">${I("x")}</button>`;
 function loadHtml(key) {
   return dl.jobs[0] === key ? `<div class="load"><div class="s-bar live"><i></i></div><span data-pct></span>${nopeBtn(key)}</div>`
-    : `<div class="load wait"><span>Ждёт</span>${nopeBtn(key)}</div>`;
+    : `<div class="load wait"><span>${T`Ждёт`}</span>${nopeBtn(key)}</div>`;
 }
 function drawNeeds() {   // строки появляются и уходят сами, меняются только при смене состояния
   document.querySelectorAll(".need").forEach(e => {
@@ -76,11 +76,11 @@ function drawNeeds() {   // строки появляются и уходят с
     const ready = !x && got && was === "load|" + got, held = e.contains(document.activeElement);
     e.dataset.k = now; clearTimeout(e._t);
     if (ready) {
-      e.innerHTML = `<span class="s-state"></span>`; soykaUI.done(e.firstChild, "Скачано");
+      e.innerHTML = `<span class="s-state"></span>`; soykaUI.done(e.firstChild, T("Скачано"));
       e._t = setTimeout(() => { if (!e.dataset.k) fold(e, false); }, 1500); return;
     }
     if (!kind) return fold(e, false);
-    e.innerHTML = kind === "get" ? `<button class="s-btn sm" data-get="${esc(x.key)}">${I("download")}Скачать${NEED_WHAT[e.dataset.need] ? " " + esc(NEED_WHAT[e.dataset.need](x)) : ""}<span class="mb">${sizeText(x.mb)}</span></button>` : loadHtml(x.key);
+    e.innerHTML = kind === "get" ? `<button class="s-btn sm" data-get="${esc(x.key)}">${I("download")}${T`Скачать${NEED_WHAT[e.dataset.need] ? " " + esc(NEED_WHAT[e.dataset.need](x)) : ""}`}<span class="mb">${sizeText(x.mb)}</span></button>` : loadHtml(x.key);
     if (held) e.querySelector("button").focus();
     if (!was) fold(e, true);
   });
@@ -99,7 +99,7 @@ function fold(e, on) {   // высота вместе с отступом: то,
 }
 function drawPct() {
   document.querySelectorAll("[data-pct]").forEach(s => {
-    s.closest(".load").querySelector(".s-bar i").style.transform = `scaleX(${dl.pct / 100})`; soykaUI.roll(s, dl.pct + " %");
+    s.closest(".load").querySelector(".s-bar i").style.transform = `scaleX(${dl.pct / 100})`; soykaUI.roll(s, dl.pct + (LANG === "en" ? "%" : " %"));
   });
 }
 async function getModel(key) { const msg = await api.download_model(key); if (msg) { toast(msg); loadModels(); } }
@@ -118,15 +118,15 @@ function setDownloads(d) {   // событие download или snapshot: одн�
 // пока запись в работе, минуты прибавляются на глазах: к готовым – прослушанная часть начатых
 const total = $("total"), sum = $("sum"), tide = $("tide"), DAYS = 56;
 let byDay = {}, hot = -1, shownMin = -1;   // день -> секунд; день под мышью; сколько минут написано
-const span = m => `${m / 60 | 0} ч ${String(m % 60).padStart(2, "0")} мин`;
+const span = m => T`${m / 60 | 0} ч ${String(m % 60).padStart(2, "0")} мин`;
 const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const dayAt = i => { const d = new Date(); d.setDate(d.getDate() - DAYS + 1 + i); return d; };
-const dayName = i => i === DAYS - 1 ? "сегодня" : dayAt(i).toLocaleDateString("ru", {day: "numeric", month: "long"});
+const dayName = i => i === DAYS - 1 ? T("сегодня") : dayAt(i).toLocaleDateString(LOCALE, {day: "numeric", month: "long"});
 let ended = "";   // дораспознанная запись: её минуты уже в byDay, а список ещё прежний
 const partSec = () => !snap ? 0 : snap.items.reduce((s, x) => s + (x.id === ended ? 0 : x.duration || 0) * (x.state === "running" ? share(x) : x.state === "paused" && x.total ? x.pos / x.total : 0), 0);
 const allMin = () => (Object.values(byDay).reduce((s, v) => s + v, 0) + partSec()) / 60 | 0;
 const dayMin = i => ((byDay[iso(dayAt(i))] || 0) + (i === DAYS - 1 ? partSec() : 0)) / 60 | 0;
-const big = m => { $("sumNow").innerHTML = `${m / 60 | 0}<small>ч</small>${String((m | 0) % 60).padStart(2, "0")}<small>мин</small>`; };   // единицы мельче цифр
+const big = m => { $("sumNow").innerHTML = `${m / 60 | 0}<small>${T`ч`}</small>${String((m | 0) % 60).padStart(2, "0")}<small>${T`мин`}</small>`; };   // единицы мельче цифр
 const calmNow = () => document.documentElement.dataset.motion === "less";
 async function loadTotals(id) { const t = await api.totals(); byDay = t; if (id) ended = id; }
 function drawTotal() {
@@ -134,7 +134,7 @@ function drawTotal() {
   total.classList.toggle("busy", busy);
   if (m === shownMin) return;
   const step = shownMin >= 0 && m > shownMin, hour = step && m % 60 === 0; shownMin = m;
-  soykaUI.roll($("totalNow"), span(m)); total.setAttribute("aria-label", `Распознано за всё время: ${span(m)}`);
+  soykaUI.roll($("totalNow"), span(m)); total.setAttribute("aria-label", T`Распознано за всё время: ${span(m)}`);
   if (busy && step) { total.classList.remove("beat"); total.offsetWidth; total.classList.add("beat"); }
   const shown = sum.matches(":popover-open");
   if (shown) { tideH(); if (hot < 0) big(m); else if (hot === DAYS - 1) big(dayMin(hot)); }
@@ -150,7 +150,7 @@ function showDay(i) {   // день под мышью: большое число
   if (i === hot) return;
   if (count) count.stop();
   hot = i; tide.classList.toggle("hot", i >= 0); [...tide.children].forEach((e, k) => e.classList.toggle("hot", k === i));
-  big(i < 0 ? allMin() : dayMin(i)); $("sumSay").textContent = i < 0 ? "распознано за всё время" : dayName(i);
+  big(i < 0 ? allMin() : dayMin(i)); $("sumSay").textContent = i < 0 ? T("распознано за всё время") : dayName(i);
 }
 tide.addEventListener("pointermove", e => { const r = tide.getBoundingClientRect(); showDay(Math.max(0, Math.min(DAYS - 1, (e.clientX - r.left) / r.width * DAYS | 0))); });
 tide.addEventListener("pointerleave", () => showDay(-1));
@@ -166,7 +166,7 @@ sum.addEventListener("beforetoggle", e => {
   const back = +getComputedStyle(sum).opacity > .05;   // открыли, пока гасла: число и столбики уже на месте – не набегать заново
   const r = total.getBoundingClientRect(), all = allMin();
   sum.style.right = Math.max(8, innerWidth - r.right - 2) + "px"; sum.style.bottom = innerHeight - r.top + 14 + "px";
-  hot = -1; tide.classList.remove("hot"); $("sumSay").textContent = "распознано за всё время"; $("sumFrom").textContent = dayName(0); tideH();
+  hot = -1; tide.classList.remove("hot"); $("sumSay").textContent = T("распознано за всё время"); $("sumFrom").textContent = dayName(0); tideH();
   // число набегает до итога, волна проходит слева направо
   big(all);
   if (!soykaUI.springy() || back) return;

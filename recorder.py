@@ -27,6 +27,7 @@ from typing import Callable
 import numpy as np
 
 import audio
+import places
 
 SR = 48000
 BLOCK = SR // 10  # 100 мс
@@ -196,7 +197,7 @@ def new_name(folder: Path, now: dt.datetime | None = None) -> Path:
     """Запись в своей папке (results.py): «Диктофон 2026-12-05 14-30\Диктофон 2026-12-05 14-30.m4a»,
     а если такая папка уже есть – « (2)», « (3)»."""
     now = now or dt.datetime.now()
-    base = f"Диктофон {now:%Y-%m-%d %H-%M}"
+    base = f"{places.word('Диктофон', 'Recording')} {now:%Y-%m-%d %H-%M}"
     stem, n = base, 2
     while (folder / stem).exists():
         stem, n = f"{base} ({n})", n + 1

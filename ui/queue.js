@@ -15,12 +15,12 @@ const doneOf = it => it.state === "running" ? share(it) : it.total ? it.pos / it
 const modelTitle = t => ((info && info.models.find(m => m.key === t)) || modelRows.find(r => r.key === t) || {}).title || t;
 
 // ---------------------------------------------------------------- слова
-const long = n => { n = Math.round(n); const h = n / 3600 | 0, m = Math.round(n % 3600 / 60); return n < 60 ? `${n} с` : m === 60 ? `${h + 1} ч 0 мин` : (h ? `${h} ч ` : "") + `${m} мин`; };
+const long = n => { n = Math.round(n); const h = n / 3600 | 0, m = Math.round(n % 3600 / 60); return n < 60 ? T`${n} с` : m === 60 ? T`${h + 1} ч 0 мин` : (h ? T`${h} ч ` : "") + T`${m} мин`; };
 function whenText(sec) {   // «сегодня, 12:40», «вчера, 18:20», «12 декабря, 9:15»
   const d = new Date(sec * 1000), now = new Date(), was = new Date(); was.setDate(now.getDate() - 1);
-  const time = d.toLocaleTimeString("ru", {hour: "numeric", minute: "2-digit"});
-  const day = iso(d) === iso(now) ? "сегодня" : iso(d) === iso(was) ? "вчера"
-    : d.toLocaleDateString("ru", {day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : {year: "numeric"})}).replace(/\sг\.$/, "");
+  const time = d.toLocaleTimeString(LOCALE, {hour: "numeric", minute: "2-digit"});
+  const day = iso(d) === iso(now) ? T("сегодня") : iso(d) === iso(was) ? T("вчера")
+    : d.toLocaleDateString(LOCALE, {day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : {year: "numeric"})}).replace(/\sг\.$/, "");
   return `${day}, ${time}`;
 }
 // сколько записи в работе уже сделано, 0–1: этапы – по тому, сколько обычно занимают; назад не идёт
@@ -37,14 +37,14 @@ function share(it) {
 const state = (cls, icon, text) => `<span class="s-state ${cls}">${icon}<span>${text}</span></span>`;
 function stateHtml(it) {
   const s = it.state, l = live[it.id];
-  if (s === "running") return snap.stopping ? state("warn", I("loader-circle", "s-spin"), "Останавливается…")
-    : snap.paused ? state("warn", I("pause"), "На паузе") : state("run", "<i></i>", l && l.stages.length ? "Распознаётся" : "Запуск…");
-  if (s === "paused") return state("warn", I("pause"), "На паузе");
-  if (s === "missing") return state("warn", I("triangle-alert"), "Нет файла");
-  if (s === "error") return state("err", I("circle-x"), "Ошибка");
-  if (s === "done") return state("ok", I("circle-check"), "Готово");
-  if (s === "unknown") return state("warn", I("triangle-alert"), "Ошибка настроек");
-  return state("", I("clock"), "В очереди");
+  if (s === "running") return snap.stopping ? state("warn", I("loader-circle", "s-spin"), T("Останавливается…"))
+    : snap.paused ? state("warn", I("pause"), T("На паузе")) : state("run", "<i></i>", l && l.stages.length ? T("Распознаётся") : T("Запуск…"));
+  if (s === "paused") return state("warn", I("pause"), T("На паузе"));
+  if (s === "missing") return state("warn", I("triangle-alert"), T("Нет файла"));
+  if (s === "error") return state("err", I("circle-x"), T("Ошибка"));
+  if (s === "done") return state("ok", I("circle-check"), T("Готово"));
+  if (s === "unknown") return state("warn", I("triangle-alert"), T("Ошибка настроек"));
+  return state("", I("clock"), T("В очереди"));
 }
 // у кого есть имя – цвет свой, без имени – серая точка
 function chip(name, more = "") {
@@ -53,34 +53,34 @@ function chip(name, more = "") {
 }
 // готовая – кто говорит в расшифровке; ждущая – сколько участников (меняется здесь же) и кого отметили в диктофоне
 function crowd(it) {
-  if (it.state === "done") return (it.found || []).map(n => chip(n)).join("") + (it.lost || []).map(n => chip(n, " · не найден")).join("");
+  if (it.state === "done") return (it.found || []).map(n => chip(n)).join("") + (it.lost || []).map(n => chip(n, T(" · не найден"))).join("");
   if (it.state === "missing" || it.state === "unknown" || !it.uses_speakers) return "";
   const n = it.clusters > 0 ? it.clusters : 0, can = !it.people_block;
-  return (can ? `<button class="s-person num" data-do="num" data-tip="Участников" aria-haspopup="listbox" aria-expanded="false" aria-label="Участников: ${n || "авто"}">${I("users")}${n || "Авто"}</button>`
-    : n ? `<span class="s-person num" data-tip="Участников">${I("users")}${n}</span>` : "")
-    + it.people.map(p => can ? chip(p).replace(/<\/span>$/, `<button data-do="unperson" data-name="${esc(p)}" data-tip="Убрать" aria-label="Убрать: ${esc(p)}">${I("x")}</button></span>`) : chip(p)).join("");
+  return (can ? `<button class="s-person num" data-do="num" data-tip="${T`Участников`}" aria-haspopup="listbox" aria-expanded="false" aria-label="${T`Участников: ${n || T("авто")}`}">${I("users")}${n || T("Авто")}</button>`
+    : n ? `<span class="s-person num" data-tip="${T`Участников`}">${I("users")}${n}</span>` : "")
+    + it.people.map(p => can ? chip(p).replace(/<\/span>$/, `<button data-do="unperson" data-name="${esc(p)}" data-tip="${T`Убрать`}" aria-label="${T`Убрать: ${esc(p)}`}">${I("x")}</button></span>`) : chip(p)).join("");
 }
-const openBtn = (it, v, ghost) => v.review ? `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="open" data-tag="${esc(v.tag)}">Открыть</button>`
-  : `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="folder" data-tag="${esc(v.tag)}" data-tip="Распознана без спикеров: править нечего, текст – в папке">Папка</button>`;
-const menuBtn = `<button class="s-btn ghost icon" data-do="menu" data-tip="Ещё" aria-label="Ещё">${I("ellipsis")}</button>`;
-const titleHtml = it => `<div class="title"><div class="s-name" data-name="${esc(it.name)}"><span>${esc(it.name)}</span><span></span></div>${it.state === "missing" ? "" : `<button class="pen" data-do="pen" data-tip="Переименовать" aria-label="Переименовать ${esc(it.name)}">${I("pencil")}</button>`}</div>`;
+const openBtn = (it, v, ghost) => v.review ? `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="open" data-tag="${esc(v.tag)}">${T`Открыть`}</button>`
+  : `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="folder" data-tag="${esc(v.tag)}" data-tip="${T`Распознана без спикеров: править нечего, текст – в папке`}">${T`Папка`}</button>`;
+const menuBtn = `<button class="s-btn ghost icon" data-do="menu" data-tip="${T`Ещё`}" aria-label="${T`Ещё`}">${I("ellipsis")}</button>`;
+const titleHtml = it => `<div class="title"><div class="s-name" data-name="${esc(it.name)}"><span>${esc(it.name)}</span><span></span></div>${it.state === "missing" ? "" : `<button class="pen" data-do="pen" data-tip="${T`Переименовать`}" aria-label="${T`Переименовать ${esc(it.name)}`}">${I("pencil")}</button>`}</div>`;
 const timeHtml = it => it.duration ? `<span class="s-meta">${long(it.duration)}</span>` : "";
 const WAITS = ["queued", "paused", "error"];   // ещё распознавать: только у них порядок что-то значит. Запись в работе не двигают
-const gripHtml = it => WAITS.includes(it.state) ? `<button class="grip" data-do="grip" aria-label="Порядок: ${esc(it.name)}, стрелки вверх и вниз">${I("grip-vertical")}</button>` : "";
+const gripHtml = it => WAITS.includes(it.state) ? `<button class="grip" data-do="grip" aria-label="${T`Порядок: ${esc(it.name)}, стрелки вверх и вниз`}">${I("grip-vertical")}</button>` : "";
 function bigHtml(it) {   // запись в работе: проценты и волна, которая заполняется слева направо (громкость записи; пока звук не прочитан – ровная)
   return gripHtml(it) + `<div class="now-top"><div style="min-width:0">${titleHtml(it)}<div class="about">${stateHtml(it)}${timeHtml(it)}${crowd(it)}`
-    + `<button class="s-btn ghost icon sm" data-do="play" aria-label="Слушать ${esc(it.name)}">${I("play")}</button>${menuBtn.replace("icon", "icon sm")}</div></div>`
+    + `<button class="s-btn ghost icon sm" data-do="play" aria-label="${T`Слушать ${esc(it.name)}`}">${I("play")}</button>${menuBtn.replace("icon", "icon sm")}</div></div>`
     + `<div class="pct"><span data-done></span><small>%</small></div></div><canvas class="wave" aria-hidden="true"></canvas><div class="ends"><span data-at></span><span>${it.duration ? hm(it.duration) : ""}</span></div>` + notes(it);
 }
 function rowHtml(it) {
   const s = it.state, all = it.versions || [], work = s === "running" || s === "paused", done = s === "done";
   const top = done ? all.find(v => v.tag === it.result) || all[0] : null, rest = work ? [] : all.filter(v => v !== top);   // top – какую расшифровку открывает «Открыть»
   const by = top && (all.length > 1 || top.tag !== snap.model_key) ? `<div class="by" data-full>${esc(modelTitle(top.tag))}</div>` : "";
-  const fan = rest.length ? `<button class="s-btn ghost icon fan" data-do="fan" aria-expanded="false" data-tip="Есть и в ${esc(rest.map(v => modelTitle(v.tag)).join(", "))}" aria-label="Другие расшифровки">${I("chevron-down")}</button>` : "";
-  const vers = rest.length ? `<ul class="vers">${all.map((v, k) => `<li style="--i:${k}"><b>${esc(modelTitle(v.tag))}${v.tag === snap.model_key ? '<span class="s-tag">выбрана</span>' : ""}</b><span class="s-meta">${whenText(v.when)}</span><span class="s-row-end">${openBtn(it, v, true)}<button class="s-btn ghost icon sm" data-do="ver" data-tag="${esc(v.tag)}" data-tip="Ещё" aria-label="Ещё, ${esc(modelTitle(v.tag))}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
+  const fan = rest.length ? `<button class="s-btn ghost icon fan" data-do="fan" aria-expanded="false" data-tip="${T`Есть и в ${esc(rest.map(v => modelTitle(v.tag)).join(", "))}`}" aria-label="${T`Другие расшифровки`}">${I("chevron-down")}</button>` : "";
+  const vers = rest.length ? `<ul class="vers">${all.map((v, k) => `<li style="--i:${k}"><b>${esc(modelTitle(v.tag))}${v.tag === snap.model_key ? `<span class="s-tag">${T`выбрана`}</span>` : ""}</b><span class="s-meta">${whenText(v.when)}</span><span class="s-row-end">${openBtn(it, v, true)}<button class="s-btn ghost icon sm" data-do="ver" data-tag="${esc(v.tag)}" data-tip="${T`Ещё`}" aria-label="${T`Ещё, ${esc(modelTitle(v.tag))}`}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
   const inside = work ? `<div class="s-bar warn"><i data-bar></i></div>` : vers;
   return `<div class="s-row-main">${gripHtml(it)}`
-    + `<button class="s-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="Слушать ${esc(it.name)}">${I("play", "solid")}</button>`
+    + `<button class="s-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="${T`Слушать ${esc(it.name)}`}">${I("play", "solid")}</button>`
     + `<div style="min-width:0">${titleHtml(it)}<div class="about">${timeHtml(it)}${crowd(it)}</div></div>`
     + `<div style="min-width:0">${stateHtml(it)}${by}</div>`
     + `<div class="s-row-end">${fan}${top ? openBtn(it, top) : ""}${menuBtn}</div></div>`
@@ -88,9 +88,9 @@ function rowHtml(it) {
 }
 function notes(it) {   // под строкой: почему не распознана и что с именем
   const err = renameErr[it.id] || (it.rename_error ? {msg: it.rename_error, busy: !!it.pending_name} : null), btn = (act, text) => `<button class="s-btn sm" data-do="${act}">${text}</button>`;
-  return (it.state === "error" ? `<div class="say-row err"><span>${esc(it.error)}</span>${btn("retry", "Повторить")}</div>` : "")
-    + (it.pending_name && !it.rename_error && !renameErr[it.id] ? `<div class="say-row"><span>Станет «${esc(it.pending_name)}» после окончания или остановки распознавания</span>${btn("rename-cancel", "Не переименовывать")}</div>` : "")
-    + (err ? `<div class="say-row err"><span>${esc(err.msg)}</span>${err.busy ? btn("rename-retry", "Повторить") : ""}${btn("rename-cancel", "Не переименовывать")}</div>` : "");
+  return (it.state === "error" ? `<div class="say-row err"><span>${esc(tr(it.error))}</span>${btn("retry", T("Повторить"))}</div>` : "")
+    + (it.pending_name && !it.rename_error && !renameErr[it.id] ? `<div class="say-row"><span>${T`Станет «${esc(it.pending_name)}» после окончания или остановки распознавания`}</span>${btn("rename-cancel", T("Не переименовывать"))}</div>` : "")
+    + (err ? `<div class="say-row err"><span>${esc(tr(err.msg))}</span>${err.busy ? btn("rename-retry", T("Повторить")) : ""}${btn("rename-cancel", T("Не переименовывать"))}</div>` : "");
 }
 function drawRow(it) {
   let e = rows.get(it.id);
@@ -176,8 +176,8 @@ function empty() {
   if (show) { n.classList.remove("off"); if (n.hidden) { n.hidden = false; soykaUI.move(n, {opacity: [0, 1]}, {duration: 180, easing: "ease-out"}); } }
   else { if (!n.hidden) { n.classList.add("off"); noneT = setTimeout(() => { n.hidden = true; }, 200); } return; }
   n.classList.toggle("over", over > 0); n.classList.toggle("lay", over > 0 && !no);
-  $("noneT").textContent = over > 1 ? `Отпустите, чтобы добавить ${over} ${plural(over, "файл", "файла", "файлов")}` : over ? "Отпустите, чтобы добавить" : "Перетащите сюда аудио, видео или папку";
-  $("noneP").textContent = over ? "Файлы встанут в конец очереди" : "m4a, mp3, wav, mp4 и другие";
+  $("noneT").textContent = over > 1 ? T`Отпустите, чтобы добавить ${over} ${plural(over, T("файл"), T("файла"), T("файлов"))}` : over ? T("Отпустите, чтобы добавить") : T("Перетащите сюда аудио, видео или папку");
+  $("noneP").textContent = over ? T("Файлы встанут в конец очереди") : T("m4a, mp3, wav, mp4 и другие");
   drawHush(0);
 }
 const drawHush = t => glass.hush($("hush"), rise, aimX, calmNow() ? 0 : t);
@@ -246,7 +246,7 @@ $("queue").addEventListener("click", e => {
   if (it && DO[b.dataset.do]) DO[b.dataset.do](it, b);
 });
 $("queue").addEventListener("dblclick", e => { const n = e.target.closest(".s-name"), it = n && itemOf(n.closest(".s-row").dataset.id); if (it && it.state !== "missing") rename(it); });
-const FOLDER = {icon: "folder-open", text: "Открыть папку", id: "folder"}, BIN = {icon: "trash-2", danger: true};
+const FOLDER = {icon: "folder-open", text: T("Открыть папку"), id: "folder"}, BIN = {icon: "trash-2", danger: true};
 const DO = {
   play: it => playItem(it),
   pen: it => rename(it),
@@ -254,16 +254,16 @@ const DO = {
   folder: async (it, b) => toast(await api.open_folder(it.id, b.dataset.tag)),
   retry: async it => { await api.retry(it.id); refresh(); },
   fan: it => { opened.has(it.id) ? opened.delete(it.id) : opened.add(it.id); drawRow(it); },
-  num: (it, b) => soykaUI.pop(b, [{text: "Авто", id: -1}, ...Array.from({length: 10}, (_, k) => ({text: String(k + 1), id: k + 1})).filter(o => o.id >= it.people.length)],
-    {role: "listbox", value: it.clusters > 0 ? String(it.clusters) : "Авто", pick: async (t, o) => { toast(await api.set_clusters(it.id, o.id)); await refresh(); focusOn(it.id, "num"); }}),
+  num: (it, b) => soykaUI.pop(b, [{text: T("Авто"), id: -1}, ...Array.from({length: 10}, (_, k) => ({text: String(k + 1), id: k + 1})).filter(o => o.id >= it.people.length)],
+    {role: "listbox", value: it.clusters > 0 ? String(it.clusters) : T("Авто"), pick: async (t, o) => { toast(await api.set_clusters(it.id, o.id)); await refresh(); focusOn(it.id, "num"); }}),
   unperson: async (it, b) => { toast(await api.remove_person(it.id, b.dataset.name)); refresh(); },
   "rename-retry": (it) => { const name = (renameErr[it.id] || {}).name || it.pending_name; delete renameErr[it.id]; doRename(it, name); },
   "rename-cancel": async it => { delete renameErr[it.id]; await api.cancel_rename(it.id); refresh(); },
   ver: (it, b) => {
     const tag = b.dataset.tag, title = modelTitle(tag);
-    soykaUI.pop(b, [FOLDER, "-", {...BIN, text: "Удалить расшифровку", id: "delete"}], {pick: async (t, o) => {
+    soykaUI.pop(b, [FOLDER, "-", {...BIN, text: T("Удалить расшифровку"), id: "delete"}], {pick: async (t, o) => {
       if (o.id === "folder") return toast(await api.open_folder(it.id, tag));
-      if (!await ask(`Удалить расшифровку ${title}?`, "Удалить", "Запись и расшифровки других моделей останутся")) return;
+      if (!await ask(T`Удалить расшифровку ${title}?`, T("Удалить"), T("Запись и расшифровки других моделей останутся"))) return;
       const err = await api.delete_result(it.id, tag);
       if (err) return toast(err, true);
       if ((it.versions || []).length < 3) opened.delete(it.id);
@@ -273,9 +273,9 @@ const DO = {
   menu: (it, b) => {
     const s = it.state, all = it.versions || [], busy = s === "running";
     // у записи на паузе и с ошибкой прежние расшифровки открываются отсюда
-    const old = s === "paused" ? all.filter(v => v.review).map(v => ({icon: "file-text", text: `Открыть ${modelTitle(v.tag)}`, id: "open", tag: v.tag})) : [];
-    soykaUI.pop(b, [FOLDER, ...old, ...(!busy && s !== "missing" && (all.length || s === "paused" || s === "error") ? [{icon: "rotate-ccw", text: "Распознать заново", id: "again"}] : []),
-      ...(busy ? [] : ["-", {...BIN, text: "Убрать из списка", id: "remove"}])], {pick: async (t, o) => {
+    const old = s === "paused" ? all.filter(v => v.review).map(v => ({icon: "file-text", text: T`Открыть ${modelTitle(v.tag)}`, id: "open", tag: v.tag})) : [];
+    soykaUI.pop(b, [FOLDER, ...old, ...(!busy && s !== "missing" && (all.length || s === "paused" || s === "error") ? [{icon: "rotate-ccw", text: T("Распознать заново"), id: "again"}] : []),
+      ...(busy ? [] : ["-", {...BIN, text: T("Убрать из списка"), id: "remove"}])], {pick: async (t, o) => {
       if (o.id === "folder") toast(await api.open_folder(it.id));
       else if (o.id === "open") openReview(it, o.tag);
       else if (o.id === "again") { await api.restart(it.id); opened.delete(it.id); refresh(); }
@@ -290,7 +290,7 @@ function rename(it) {
   if (editing) return;
   editing = it.id; delete renameErr[it.id];
   const e = rows.get(it.id), [stem, ext] = split(it.name);
-  e.querySelector(".title").innerHTML = `<div class="s-input"><input value="${esc(stem)}" aria-label="Имя записи" maxlength="200" spellcheck="false" autocomplete="off"><span>${esc(ext)}</span></div>`;
+  e.querySelector(".title").innerHTML = `<div class="s-input"><input value="${esc(stem)}" aria-label="${T`Имя записи`}" maxlength="200" spellcheck="false" autocomplete="off"><span>${esc(ext)}</span></div>`;
   const f = e.querySelector(".title input");
   f.focus(); f.select();
   let over = false;
@@ -322,7 +322,7 @@ function takeOff(it) {
   (to ? to.querySelector("[data-do=menu]") : document.querySelector("[data-pick]")).focus({preventScroll: true});
   if (pl.id === it.id) closePlayer();
   soykaUI.leave(e).then(ok => { if (ok && e._gone) { e.remove(); rows.delete(it.id); opened.delete(it.id); empty(); } });
-  const x = {id: it.id, hush: soykaUI.toast("Запись убрана из списка", {undo: () => putBack(x)})};
+  const x = {id: it.id, hush: soykaUI.toast(T("Запись убрана из списка"), {undo: () => putBack(x)})};
   off.push(x);
   x.out = api.remove(it.id).then(refresh);
 }
@@ -406,7 +406,7 @@ $("queue").addEventListener("keydown", e => {
 
 // ---------------------------------------------------------------- новые записи: кнопкой или перетаскиванием (пути приходят в Python: app.py, _on_drop)
 let waitAdd = 0;
-function adding() { clearTimeout(waitAdd); waitAdd = setTimeout(() => toast("Добавляются записи…"), 1200); }   // большие файлы копируются в свою папку не сразу
+function adding() { clearTimeout(waitAdd); waitAdd = setTimeout(() => toast(T("Добавляются записи…")), 1200); }   // большие файлы копируются в свою папку не сразу
 document.querySelectorAll("[data-pick]").forEach(b => b.onclick = async () => { await api.pick_files(); refresh(); });   // что добавилось – событием queue
 function arrive(list) {
   if (tabNow !== "t-queue") return;
@@ -456,13 +456,13 @@ function footMode() {
 function drawFoot() {
   const f = $("foot"), mode = footMode(), btn = (act, icon, text, cls = " ghost", more = "") => `<button class="s-btn${cls}" data-foot="${act}"${more}>${I(icon)}${text}</button>`;
   if (f.dataset.k !== mode) {
-    const had = f.contains(document.activeElement), [, next, get] = mode.split(" "), stop = btn("stop", "square", "Стоп", " ghost", ` data-tip="Распознанное сохранится, продолжится с этого места"`);
+    const had = f.contains(document.activeElement), [, next, get] = mode.split(" "), stop = btn("stop", "square", T("Стоп"), " ghost", ` data-tip="${T`Распознанное сохранится, продолжится с этого места`}"`);
     f.dataset.k = mode; f.hidden = !mode;
-    f.innerHTML = (mode.startsWith("run") ? btn("hold", "pause", "Пауза", " ghost", ` data-tip="Модель остаётся в памяти"`)
-        + btn("last", snap.stop_after ? "check" : "skip-forward", "Остановить после текущей", " ghost", ` aria-pressed="${!!snap.stop_after}" data-tip="Следующие записи не начнутся"`) + stop
-      : mode === "held" ? btn("go-on", "play", "Продолжить", " primary") + stop
-      : mode === "auto" ? btn("stop", "square", "Стоп")
-      : mode.startsWith("idle") ? btn("go", get ? "download" : "play", (get ? "Скачать и " : "") + (next === "paused" ? (get ? "продолжить" : "Продолжить") : get ? "начать" : "Начать"), " primary") : "")
+    f.innerHTML = (mode.startsWith("run") ? btn("hold", "pause", T("Пауза"), " ghost", ` data-tip="${T`Модель остаётся в памяти`}"`)
+        + btn("last", snap.stop_after ? "check" : "skip-forward", T("Остановить после текущей"), " ghost", ` aria-pressed="${!!snap.stop_after}" data-tip="${T`Следующие записи не начнутся`}"`) + stop
+      : mode === "held" ? btn("go-on", "play", T("Продолжить"), " primary") + stop
+      : mode === "auto" ? btn("stop", "square", T("Стоп"))
+      : mode.startsWith("idle") ? btn("go", get ? "download" : "play", (get ? T("Скачать и ") : "") + (next === "paused" ? (get ? T("продолжить") : T("Продолжить")) : get ? T("начать") : T("Начать")), " primary") : "")
       + `<span class="s-meta" role="status"></span>`;
     if (had) (f.querySelector("button") || document.body).focus();
   }
@@ -470,14 +470,14 @@ function drawFoot() {
 }
 function leftText() {   // сколько осталось всей очереди: ждущие и остаток той, что в работе
   const it = itemOf(snap.running), sec = snap.eta_total + (it && it.eta ? it.eta * (1 - share(it)) : 0);
-  return !it || !sec ? "" : sec < 60 ? "Осталось меньше минуты" : `Осталось около ${long(Math.ceil(sec / 60) * 60)}`;
+  return !it || !sec ? "" : sec < 60 ? T("Осталось меньше минуты") : T`Осталось около ${long(Math.ceil(sec / 60) * 60)}`;
 }
 function drawFootText() {
   const e = $("foot").querySelector(".s-meta");
   if (!e) return;
   const running = itemOf(snap.running);
-  const text = snap.busy ? (snap.stopping ? "Останавливается…" : snap.user_paused ? "" : snap.paused ? "Очередь ждёт, пока идёт текст на ходу"
-    : running ? leftText() : statusText || "Модель загружается в память…") : dl.auto ? "Скачивается модель" : "";
+  const text = snap.busy ? (snap.stopping ? T("Останавливается…") : snap.user_paused ? "" : snap.paused ? T("Очередь ждёт, пока идёт текст на ходу")
+    : running ? leftText() : tr(statusText) || T("Модель загружается в память…")) : dl.auto ? T("Скачивается модель") : "";
   if (e.textContent !== text) e.textContent = text;
 }
 $("foot").onclick = async e => {

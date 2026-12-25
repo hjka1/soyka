@@ -504,7 +504,7 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--hover);color:
             <label class="look"><input type="radio" name="look" value="dark"><span class="mini" aria-hidden="true"><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span>[[moon]]Тёмная</span></label>
             <label class="look"><input type="radio" name="look" value="auto" checked><span class="mini" aria-hidden="true"><i data-theme="light"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i><i data-theme="dark"><u class="a"></u><u class="b"><u></u><u></u><u></u></u><u class="c"></u></i></span><span>[[monitor]]Как в Windows</span></label>
           </fieldset></li>
-        <li><div class="it">[[type]]<div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><div class="s-seg" id="font" role="group" aria-label="Шрифт"><i class="s-mark"></i><button aria-pressed="true" data-v="manrope" style="font-family:Manrope">Manrope</button><button aria-pressed="false" data-v="segoe" style="font-family:'Segoe UI Variable Text','Segoe UI'">Segoe UI</button></div></div></div></li>
+        <li><div class="it">[[type]]<div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок.</div></div><div class="ctl"><button class="s-select" data-single aria-label="Шрифт"><span>Manrope</span></button></div></div></li>
         <li><div class="it">[[hand]]<div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок.</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
       </ul></div>
       <div class="card"><ul>
@@ -876,7 +876,6 @@ $(".looks").onchange = e => {
 };
 night.addEventListener("change", () => setTone(tone(look())));
 // шрифт: ширина слов другая, метку вкладок переставить
-$$("#font button").forEach(b => b.onclick = () => { root.dataset.font = b.dataset.v; soykaUI.choose(b); soykaUI.place($("#tabs"), true); });
 // «Меньше движения»: если эффекты выключены в самой Windows, движения уже нет, и включить его отсюда нельзя
 const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("#calm"), calmText = $("#calmSay").textContent; let wish = false;
 const showCalm = () => { calm.checked = still.matches || wish; calm.disabled = still.matches; $("#calmSay").textContent = still.matches ? "Анимация отключена в настройках Windows." : calmText; soykaUI.less(wish); };

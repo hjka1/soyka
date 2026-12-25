@@ -266,7 +266,7 @@ def _me(named_only: bool = False) -> str:
         name = places.me() or ""
     except SoykaError:
         name = ""
-    return name if name or named_only else "Я"
+    return name if name or named_only else places.word("Я", "Me")
 
 
 class Runner:

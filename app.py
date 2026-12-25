@@ -312,7 +312,7 @@ class Api:
             return {"error": str(e)}
 
     def set_look(self, changes: dict) -> dict:
-        """Тема, шрифт, «Меньше движения», «Стекло» – в настройки: при следующем запуске окно сразу такое."""
+        """Тема, язык, «Меньше движения», «Стекло» – в настройки: при следующем запуске окно сразу такое."""
         bad = [k for k, v in changes.items() if k not in places.LOOK or v not in places.LOOK[k]
                or type(v) is not type(places.LOOK[k][0])]
         if bad:
@@ -390,7 +390,7 @@ class Api:
     def pick_files(self) -> dict:
         got = self._window.create_file_dialog(
             webview.FileDialog.OPEN, allow_multiple=True,
-            file_types=("Записи (*.m4a;*.mp3;*.wav;*.ogg;*.flac;*.aac;*.mp4;*.mkv;*.mov;*.avi;*.webm)", "Все файлы (*.*)"))
+            file_types=(places.word("Записи", "Recordings") + " (*.m4a;*.mp3;*.wav;*.ogg;*.flac;*.aac;*.mp4;*.mkv;*.mov;*.avi;*.webm)", places.word("Все файлы", "All files") + " (*.*)"))
         return self.add_paths(list(got or []))
 
     def remove(self, id: str) -> None:
@@ -855,7 +855,7 @@ def main() -> int:
     ui = places.resource("ui")
     ver = max(int(f.stat().st_mtime) for f in [*ui.glob("*.css"), *ui.glob("*.js"), ui / "app.html"])  # иначе WebView2 – прежние из кэша
     look = places.look()  # вид – в адресе: страница ставит его до первого показа, мост к Python ещё не готов
-    query = f"v={ver}&theme={look['theme']}&font={look['font']}&calm={int(look['calm'])}&glass={int(look['glass'])}"
+    query = f"v={ver}&theme={look['theme']}&lang={look['lang']}&calm={int(look['calm'])}&glass={int(look['glass'])}"
     window = webview.create_window("Soyka", url=f"{ui / 'app.html'}?{query}", js_api=api,
                                    width=1320, height=820, min_size=(1040, 620), background_color=_background(look["theme"]))
     api._bind(window)

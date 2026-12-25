@@ -75,9 +75,14 @@ pub fn stages(clusters: i64) -> Vec<String> {
     }
 }
 
-/// «Спикер 2» – имени ещё нет.
+/// Человек без имени: «Спикер 2», в английской программе – «Speaker 2».
+pub fn nameless(n: usize) -> String {
+    format!("{} {n}", crate::places::word("Спикер", "Speaker"))
+}
+
+/// «Спикер 2» или «Speaker 2» – имени ещё нет.
 pub fn generic(name: &str) -> bool {
-    name.strip_prefix("Спикер ").is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
+    name.strip_prefix("Спикер ").or_else(|| name.strip_prefix("Speaker ")).is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
 // ---------------------------------------------------------------- голос -> вектор
@@ -374,7 +379,7 @@ fn hint_names(segs: &[Seg], hints: &[&Hint], skip: Option<usize>) -> BTreeMap<us
 }
 
 pub fn label(names: &[String], k: usize) -> String {
-    names.get(k).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| format!("Спикер {}", k + 1))
+    names.get(k).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| nameless(k + 1))
 }
 
 // ---------------------------------------------------------------- слова -> реплики
@@ -634,6 +639,6 @@ mod tests {
         let t = vec![Turn { spk: 0, start: 0.0, end: 1.0, words: vec![Said { word: Word { start: 0.0, end: 1.0, text: " Да".into() }, spk: 0, sure: false }] }];
         let (turns, names) = import(&export(&t, &["Анна".into()], "В", "В.m4a", json!({}))).unwrap();
         assert_eq!(render(&turns, &names, "В"), "# В\n\n- Анна: 00:00:01 речи\n\n[00:00:00] Анна: Да\n");
-        assert!(!turns[0].words[0].sure && generic("Спикер 12") && !generic("Спикер А"));
+        assert!(!turns[0].words[0].sure && generic("Спикер 12") && generic("Speaker 2") && !generic("Спикер А"));
     }
 }

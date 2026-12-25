@@ -47,7 +47,7 @@ impl Pick {
 impl Dialogs for Pick {
     fn files(&self) -> Vec<PathBuf> {
         let kinds: Vec<&str> = results::MEDIA.to_vec();
-        self.dialog().add_filter("Записи", &kinds).add_filter("Все файлы", &["*"]).pick_files().unwrap_or_default()
+        self.dialog().add_filter(places::word("Записи", "Recordings"), &kinds).add_filter(places::word("Все файлы", "All files"), &["*"]).pick_files().unwrap_or_default()
     }
     fn folder(&self, from: &Path) -> Option<PathBuf> {
         let d = self.dialog();
@@ -179,7 +179,7 @@ fn only_one() -> Option<Option<places::Claim>> {
             }
             Ok(None) if show_other() => return None,
             Ok(None) if t.elapsed() > OTHER_WAIT => {
-                rfd::MessageDialog::new().set_title("Soyka").set_description("Soyka уже открыта и ещё заканчивает работу. Откройте её чуть позже").show();
+                rfd::MessageDialog::new().set_title("Soyka").set_description(places::word("Soyka уже открыта и ещё заканчивает работу. Откройте её чуть позже", "Soyka is already open and still finishing its work. Open it a bit later")).show();
                 return None;
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(200)),
@@ -204,14 +204,14 @@ fn main() {
         Ok(a) => a,
         Err(e) => {
             journal::write(&format!("ОШИБКА, не запустилось: {e:#}"));
-            rfd::MessageDialog::new().set_title("Soyka").set_description(format!("Не запустилось: {e:#}")).show();
+            rfd::MessageDialog::new().set_title("Soyka").set_description(format!("{}: {e:#}", places::word("Не запустилось", "Couldn't start"))).show();
             return;
         }
     };
     let app = tauri::Builder::default().manage(api.clone()).invoke_handler(tauri::generate_handler![call]).setup(move |app| {
         let look = places::look(); // вид – в адресе: страница ставит его до первого показа
-        let url = format!("app.html?v={}&theme={}&font={}&calm={}&glass={}", env!("CARGO_PKG_VERSION"), look["theme"].as_str().unwrap_or("auto"),
-                          look["font"].as_str().unwrap_or("manrope"), (look["calm"] == true) as u8, (look["glass"] == true) as u8);
+        let url = format!("app.html?v={}&theme={}&lang={}&calm={}&glass={}", env!("CARGO_PKG_VERSION"), look["theme"].as_str().unwrap_or("auto"),
+                          look["lang"].as_str().unwrap_or("ru"), (look["calm"] == true) as u8, (look["glass"] == true) as u8);
         let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App(url.into()))
             .title("Soyka").inner_size(1320.0, 820.0).min_inner_size(1040.0, 620.0).center()
             .data_directory(places::home().join("webview"))
@@ -253,6 +253,6 @@ fn main() {
     }).run(tauri::generate_context!());
     if let Err(e) = app {
         journal::write(&format!("ОШИБКА, окно не открылось: {e}"));
-        rfd::MessageDialog::new().set_title("Soyka").set_description(format!("Окно не открылось: {e}")).show();
+        rfd::MessageDialog::new().set_title("Soyka").set_description(format!("{}: {e}", places::word("Окно не открылось", "The window didn't open"))).show();
     }
 }

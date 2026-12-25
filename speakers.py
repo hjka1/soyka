@@ -30,7 +30,7 @@ SEG_ARCHIVE = (RELEASES + "speaker-segmentation-models/sherpa-onnx-pyannote-segm
 EMB_FILE = (RELEASES + "speaker-recongition-models/nemo_en_titanet_small.onnx",  # опечатка в адресе у авторов
             "ad4a1802485d8b34c722d2a9d04249662f2ece5d28a7a039063ca22f515a789e")  # 40 МБ
 SEG_DIR = "sherpa-onnx-pyannote-segmentation-3-0"
-GENERIC = re.compile(r"^Спикер \d+$")
+GENERIC = re.compile(r"^(Спикер|Speaker) \d+$")
 # названия этапов для progress.Progress (transcribe.py строит из них список этапов)
 STAGE_DIAR = "Разметка голосов"
 STAGE_MERGE = "Уточнение голосов"
@@ -375,10 +375,15 @@ def to_turns(words: list[dict], max_gap: float = 1.0) -> list[dict]:
     return turns
 
 
+def nameless(n: int) -> str:
+    """Человек без имени: «Спикер 2», в английской программе – «Speaker 2»."""
+    return f"{places.word('Спикер', 'Speaker')} {n}"
+
+
 # ---------------------------------------------------------------- вывод
 def render(turns: list[dict], names: list[str], title: str) -> str:
     """-> текст «– спикеры.txt»: кто сколько говорил, потом реплики."""
-    label = lambda k: names[k] if k < len(names) else f"Спикер {k + 1}"  # noqa: E731
+    label = lambda k: names[k] if k < len(names) else nameless(k + 1)  # noqa: E731
     total: dict[int, float] = {}
     for tr in turns:
         total[tr["spk"]] = total.get(tr["spk"], 0.0) + tr["end"] - tr["start"]
@@ -395,7 +400,7 @@ def export(turns: list[dict], names: list[str], title: str, media: str, params: 
     """Данные для страницы правок, apply_review.py и bench_quality.py.
     stem: основа имён файлов результата (встреча.<модель>, см. results.py), с ней страница сохраняет .review.json."""
     n = max([tr["spk"] for tr in turns] + [len(names) - 1]) + 1
-    speakers = [{"name": names[k] if k < len(names) else f"Спикер {k + 1}"} for k in range(n)]
+    speakers = [{"name": names[k] if k < len(names) else nameless(k + 1)} for k in range(n)]
     rnd = lambda v, d=2: None if v is None else round(v, d)  # noqa: E731
     out_turns = []
     for tr in turns:
@@ -419,7 +424,7 @@ def import_turns(data: dict) -> tuple[list[dict], list[str]]:
             continue
         words = [{"word": w["w"], "start": w["s"], "end": w["e"], "sure": w.get("sure", True)} for w in tr["words"]]
         turns.append({"spk": tr["spk"], "start": words[0]["start"], "end": words[-1]["end"], "words": words})
-    names = [s["name"].strip() or f"Спикер {k + 1}" for k, s in enumerate(data["speakers"])]
+    names = [s["name"].strip() or nameless(k + 1) for k, s in enumerate(data["speakers"])]
     return turns, names
 
 
@@ -481,17 +486,17 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
         others = [s for s in segs if s["spk"] != me_id]
         refs = speaker_embeddings(extractor(threads, models_dir), voice, sr, others)
         named = match_profiles(refs, profiles, voice_sim)
-        names = [named.get(k, f"Спикер {k + 1}") for k in range(n)]
+        names = [named.get(k, nameless(k + 1)) for k in range(n)]
     learn = {}
     if split and hints:
         hints = [h for h in hints if h[2].lower() != split[2].lower()]
     if hints:
-        names = [names[k] if k < len(names) and names[k] else f"Спикер {k + 1}" for k in range(n)]
+        names = [names[k] if k < len(names) and names[k] else nameless(k + 1) for k in range(n)]
         by = hint_names(segs, hints, skip=me_id)
         for k, (name, _) in by.items():
             for k2 in range(n):  # то же имя по сохранённому голосу у другого – уступает подсказке
                 if k2 != k and k2 not in by and names[k2] == name:
-                    names[k2] = f"Спикер {k2 + 1}"
+                    names[k2] = nameless(k2 + 1)
                     named.pop(k2, None)
             names[k], named[k] = name, name
         users = {k: name for k, (name, by_user) in by.items() if by_user}
@@ -506,8 +511,8 @@ def run(wav: Path, words: list[dict], names: list[str], title: str, threads: int
                 names.append(split[2])
                 continue
             other += 1
-            known = k in named or (k < len(given) and given[k] and given[k] != f"Спикер {k + 1}")
-            names.append(given[k] if known else f"Спикер {other}")
+            known = k in named or (k < len(given) and given[k] and given[k] != nameless(k + 1))
+            names.append(given[k] if known else nameless(other))
         named.pop(me_id, None)
     turns = to_turns(labeled if split else assign_words(words, segs))
     p = {**(params or {}), "threshold": threshold, "clusters": clusters, "voice_sim": voice_sim, "threads": threads,

@@ -572,7 +572,7 @@ impl Work {
 
     fn source_name(&self, src: Src) -> String {
         match src {
-            Src::Sys if self.setup.call || self.setup.voices.is_some() => "Собеседники".into(),
+            Src::Sys if self.setup.call || self.setup.voices.is_some() => crate::places::word("Собеседники", "Others").into(),
             Src::Mic if self.setup.call => self.setup.me.clone(),
             _ => String::new(),
         }

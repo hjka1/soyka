@@ -36,7 +36,7 @@ win.addEventListener("change", () => applyTheme(settings.theme));
 
 Стекло: `data-solid` на `<html>` – панели непрозрачные (настройка «Стекло»). На прозрачность в Windows не смотреть.
 
-Шрифт: Manrope по умолчанию, Segoe UI – `document.documentElement.dataset.font = "segoe"`. После смены переставить метки вкладок: `soykaUI.place()`.
+Шрифт: только Manrope, строка в настройках – поле с одним вариантом (`data-single`). Слова самих компонентов на другом языке – `soykaUI.words`.
 
 Списки, подсказки и сообщения `soykaUI` сам поднимает поверх открытого `<dialog>`.
 

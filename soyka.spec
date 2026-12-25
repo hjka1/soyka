@@ -16,7 +16,7 @@ a = Analysis(
     pathex=[SPECPATH],
     hiddenimports=MODELS + OPENVINO,
     datas=[("ui/app.html", "ui"), ("ui/soyka-ui.css", "ui"), ("ui/app.css", "ui"),
-           ("ui/motion.js", "ui"), ("ui/soyka-ui.js", "ui"), ("ui/glass.js", "ui"), ("ui/icons.js", "ui"), ("ui/app.js", "ui"), ("ui/side.js", "ui"), ("ui/queue.js", "ui"), ("ui/settings.js", "ui"),
+           ("ui/i18n.js", "ui"), ("ui/en.js", "ui"), ("ui/motion.js", "ui"), ("ui/soyka-ui.js", "ui"), ("ui/glass.js", "ui"), ("ui/icons.js", "ui"), ("ui/app.js", "ui"), ("ui/side.js", "ui"), ("ui/queue.js", "ui"), ("ui/settings.js", "ui"),
            ("ui/player.js", "ui"), ("ui/review.js", "ui"), ("ui/fonts", "ui/fonts"), ("ui/licenses", "ui/licenses"), ("LICENSE", "."),
            *collect_data_files("faster_whisper"),  # детектор речи Whisper
            *copy_metadata("transcribe-cpp-native"),  # по нему transcribe_cpp находит свои dll

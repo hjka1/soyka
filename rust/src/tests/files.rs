@@ -37,13 +37,13 @@ fn damaged_settings_are_kept_aside_and_the_rest_survives() {
     home("f-settings");
     let p = places::home().join("settings.json");
     let copies = || std::fs::read_dir(places::home()).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().contains("испорчен")).count();
-    results::write(&p, "\u{feff}{\"me\": \"Анна\", \"font\": \"segoe\"}").unwrap(); // правили Блокнотом
+    results::write(&p, "\u{feff}{\"me\": \"Анна\", \"lang\": \"en\"}").unwrap(); // правили Блокнотом
     assert!(places::me() == "Анна" && copies() == 0);
-    results::write(&p, r#"{"models_dir": 5, "me": "Анна", "font": "segoe"}"#).unwrap();
+    results::write(&p, r#"{"models_dir": 5, "me": "Анна", "lang": "en"}"#).unwrap();
     let e = places::models().unwrap_err().to_string();
     assert!(e.contains("settings.json") && e.contains("удалите"), "{e}");
     places::save_settings(json!({"theme": "dark"})).unwrap();
-    assert_eq!((Value::Object(places::settings().unwrap()), copies()), (json!({"me": "Анна", "font": "segoe", "theme": "dark"}), 1));
+    assert_eq!((Value::Object(places::settings().unwrap()), copies()), (json!({"me": "Анна", "lang": "en", "theme": "dark"}), 1));
 }
 
 #[test]
@@ -54,7 +54,7 @@ fn settings_that_cannot_be_read_now_are_not_replaced() {
     let p = places::home().join("settings.json");
     let mut o = std::fs::OpenOptions::new();
     let busy = std::os::windows::fs::OpenOptionsExt::share_mode(&mut o, 0).read(true).open(&p).unwrap(); // не даёт и читать
-    assert!(places::save_settings(json!({"font": "segoe"})).is_err());
+    assert!(places::save_settings(json!({"lang": "en"})).is_err());
     drop(busy);
     assert_eq!(places::me(), "Анна");
 }

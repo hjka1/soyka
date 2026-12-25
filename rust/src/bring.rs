@@ -41,7 +41,7 @@ pub fn bring(src: &Path, home: &Path) -> Result<Vec<String>> {
     out.push(format!("голоса: скопировано {brought}, уже были {kept}"));
 
     let mut names = vec![];
-    for (key, title) in [("me", "имя"), ("models_dir", "папка моделей"), ("recordings_dir", "папка записей"), ("theme", "тема"), ("font", "шрифт"),
+    for (key, title) in [("me", "имя"), ("models_dir", "папка моделей"), ("recordings_dir", "папка записей"), ("theme", "тема"), ("lang", "язык"),
                          ("calm", "меньше движения"), ("glass", "стекло"), ("default_model", "модель по умолчанию")] {
         let Some(v) = old.get(key).filter(|_| !new.contains_key(key)) else { continue };
         let v = match v.as_str() {
@@ -90,8 +90,8 @@ mod tests {
         voice(src.join("voices/Анна.npy"), 1.0);
         voice(src.join("voices/Борис.npy"), 2.0);
         voice(home.join("voices/анна.npy"), 3.0);
-        put(src.join("settings.json"), r#"{"me": "Борис", "models_dir": "models", "default_model": "gigaam-v4-ctc", "font": "segoe"}"#);
-        put(home.join("settings.json"), r#"{"font": "inter", "своё": 1}"#);
+        put(src.join("settings.json"), r#"{"me": "Борис", "models_dir": "models", "default_model": "gigaam-v4-ctc", "lang": "en"}"#);
+        put(home.join("settings.json"), r#"{"lang": "ru", "своё": 1}"#);
         put(src.join("calibration/runs.jsonl"), "{\"date\": \"2026-12-01T10:00:00\", \"audio_sec\": 60.0}\n{\"date\": \"2026-12-05T10:00:00\", \"audio_sec\": 5.0}\n");
         put(src.join("calibration/recognized.jsonl"), "{\"date\": \"2026-12-05T10:00:00\", \"sec\": 5.0}\n");
         put(home.join("calibration/recognized.jsonl"), "{\"date\": \"2026-12-09T10:00:00\", \"sec\": 7.0}\n");
@@ -101,7 +101,7 @@ mod tests {
             let voices = people::load(&home.join("voices"));
             assert_eq!(voices, [("Борис".to_string(), vec![vec![2.0, 0.0]]), ("анна".into(), vec![vec![3.0, 0.0]])]);
             let s = settings(&home).unwrap();
-            assert_eq!(Value::Object(s), json!({"font": "inter", "своё": 1, "me": "Борис", "models_dir": src.join("models")}));
+            assert_eq!(Value::Object(s), json!({"lang": "ru", "своё": 1, "me": "Борис", "models_dir": src.join("models")}));
             let sum: f64 = estimate::totals(&home.join("calibration/runs.jsonl"), &home.join("calibration/recognized.jsonl")).iter().map(|r| r.1).sum();
             assert_eq!(sum, 82.0);
         }

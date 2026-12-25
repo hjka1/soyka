@@ -21,8 +21,6 @@
   --spring-soft:linear(0,0.046,0.148,0.269,0.39,0.501,0.598,0.679,0.746,0.801,0.844,0.879,0.906,0.928,0.944,0.957,0.967,0.975,1);
   --t-press:100ms;--t-glide:120ms;--t-mark:280ms;--t-fast:150ms;--t-leave:180ms;--t-move:350ms;--t-pop:400ms;--t-soft:500ms;--t-icon:300ms;--t-theme:620ms;
 }
-/* второй шрифт на выбор, системный: в Windows 11 – Variable, в Windows 10 – обычный Segoe UI */
-:root[data-font="segoe"]{--font-sans:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
 :root,[data-theme="light"]{
   color-scheme:light;
   --background:#dfe8f6;
