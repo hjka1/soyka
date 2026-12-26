@@ -207,9 +207,9 @@ window.SoykaReview = (() => {
     const give = (ids, k) => change(() => setSpeaker(ids.map(at).filter(i => i >= 0), k));   // реплики (id) – человеку k
 
     // ---------- реплики: строка живёт, пока жива реплика; меняются только её части
-    const op = (k, icon, tip, name) => `<button class="s-btn ghost icon sm" data-op="${k}" data-tip="${tip}" aria-label="${name}">${I(icon)}</button>`;
-    const OPS = `<div class="s-ops">${op("up", "arrow-up-to-line", T("Слить с предыдущей репликой (говорящий остаётся от предыдущей)"), T("Слить с предыдущей"))}`
-      + `${op("flag", "flag", T("Пометить: нужно проверить"), T("Пометить"))}${op("cut", "trash-2", T("Удалить реплику (шум, не речь)"), T("Удалить реплику"))}</div>`;
+    const op = (k, icon, tip) => `<button class="s-btn ghost icon sm" data-op="${k}" data-tip="${tip}" aria-label="${tip}">${I(icon)}</button>`;
+    const OPS = `<div class="s-ops">${op("up", "arrow-up-to-line", T("Объединить с предыдущей"))}`
+      + `${op("flag", "flag", T("Пометить для проверки"))}${op("cut", "trash-2", T("Удалить"))}</div>`;
     const model = document.createElement("div");   // образец строки: копировать его быстрее, чем каждый раз разбирать разметку
     model.className = "s-turn";
     model.innerHTML = `<button class="s-time" aria-label="${T`Слушать реплику`}"></button><button class="s-who" aria-haspopup="listbox"><i></i><span data-full></span></button>`
@@ -230,6 +230,7 @@ window.SoykaReview = (() => {
       if (e._t === t && e._name === s.name && e._first === first) return;
       e._name = s.name; e._first = first;
       e.classList.toggle("flag", !!t.note); e.classList.toggle("first", first);
+      e.querySelector("[data-op=flag]").dataset.tip = t.note ? T`Снять пометку` : T`Пометить для проверки`;
       e.querySelector("[data-op=flag]").setAttribute("aria-pressed", String(!!t.note));
       const w = e.querySelector(".s-who");
       if (w.dataset.k !== String(k) || w.lastChild.textContent !== s.name) {
@@ -379,7 +380,7 @@ window.SoykaReview = (() => {
         let next = 0;
         change(() => { const c = setText(at(id), a + " " + b); if (at(id) >= 0) next = splitAt(at(id), n); return c || next; }, () => next && focusAt(next, 0));
         if (!next) { quiet = true; p.blur(); quiet = false; }
-      } else if (s.isCollapsed && e.key === "Backspace" && i > 0 && !caret(p).length) {   // в начале – слить с предыдущей
+      } else if (s.isCollapsed && e.key === "Backspace" && i > 0 && !caret(p).length) {   // в начале – объединить с предыдущей
         e.preventDefault();
         const up = data.turns[i - 1], n = shown(up).length + 1;
         change(() => { setText(at(id), p.textContent); return at(id) < 0 || mergeAt(at(id)); }, () => focusAt(up.id, n));
