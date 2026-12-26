@@ -73,7 +73,7 @@ $("looks").onchange = e => {
   press = null; saveLook({theme: e.target.value});
   if (v !== page.dataset.theme) soykaUI.theme(() => setTheme(v), at);
 };
-// «Стекло» выключено – панели сплошные: видеокарта не размывает то, что под ними
+// «Жидкое стекло» выключено – панели сплошные: видеокарта не размывает то, что под ними
 function showGlass() { $("glassOn").checked = look.glass; page.toggleAttribute("data-solid", !look.glass); }
 $("glassOn").onchange = e => { saveLook({glass: e.target.checked}); showGlass(); };
 showGlass();
@@ -228,7 +228,7 @@ function renderVoices(force) {
         : `<span>${esc(v.name)}</span>${v.me ? `<span class="s-tag">${T`вы`}</span>` : ""}<button class="s-btn ghost icon sm" data-ren="${esc(v.name)}" data-tip="${T`Переименовать`}" aria-label="${T`Переименовать ${esc(v.name)}`}">${I("pencil")}</button>`;
       // удалять нечего – на месте кнопки пустое место той же ширины: «образцов голоса» у всех строк столбиком
       const del = v.me && !v.n ? `<span class="s-btn sm" aria-hidden="true" style="visibility:hidden">${I("trash-2")}${T`Удалить`}</span>` : `<button class="s-btn sm remove" data-rm="${esc(v.name)}">${I("trash-2")}${T`Удалить`}</button>`;
-      return `<li><div class="man" style="--v:var(--v${i % 8})"><i></i><div class="who">${who}</div><span class="s-meta">${T`образцов голоса: ${v.n}`}</span><div class="ctl">${del}</div></div>${editing ? `<div class="s-help err" role="alert">${esc(tr(ren.err || ""))}</div>` : ""}</li>`;
+      return `<li><div class="man"><i></i><div class="who">${who}</div><span class="s-meta">${T`образцов голоса: ${v.n}`}</span><div class="ctl">${del}</div></div>${editing ? `<div class="s-help err" role="alert">${esc(tr(ren.err || ""))}</div>` : ""}</li>`;
     }).join("");
   const inp = box.querySelector("input");
   if (!inp) return;
@@ -252,7 +252,7 @@ function renBack(old, name, err) {   // имя не подошло: снова �
 async function renamePerson(old, name, sure = false, files) {
   if (files === undefined) {
     const u = await api.person_usage(old), n = u.files || 0;
-    files = n ? await ask3(T`«${old}» есть в ${n} ${plural(n, T("готовой расшифровке"), T("готовых расшифровках"), T("готовых расшифровках"))}`, "", T("Только в «Людях»"), T("Поменять и там")) : "mid";
+    files = n ? await ask3(T`«${old}» есть в ${n} ${plural(n, T("готовой расшифровке"), T("готовых расшифровках"), T("готовых расшифровках"))}`, T("Где поменять имя?"), T("Только в «Людях»"), T("И в расшифровках")) : "mid";
     if (!files) return;
   }
   const r = await api.rename_person(old, name, files === "yes", sure);

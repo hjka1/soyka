@@ -95,9 +95,11 @@ A file added from another place is copied into a folder next to it; the original
 
 ## Privacy
 
-Recordings, transcripts and voices stay on your computer. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it.
+Recordings, transcripts and voices stay on your computer. This program will not transfer any information to other networked systems unless specifically requested by the user or the person installing or operating it. The one exception is the update check, which you can turn off.
 
-The internet is used only to download what you asked for: models from Hugging Face and GitHub. The installer downloads Microsoft WebView2 if Windows does not have it. There is no telemetry and no update check.
+The internet is used to download what you asked for: models from Hugging Face and GitHub. The installer downloads Microsoft WebView2 if Windows does not have it. There is no telemetry.
+
+At startup the program reads a file on GitHub with the number of the latest version. It sends nothing about you or your recordings; GitHub sees the IP address, as with any download. A new version is downloaded and installed only when you press the button. To turn the check off: Settings → About.
 
 Saved voices identify people, so treat them, and the transcripts, as personal data. Record and transcribe people only when you are allowed to, and tell them about it. More in [SECURITY.md](SECURITY.md).
 

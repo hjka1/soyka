@@ -26,6 +26,18 @@ window.SoykaReview = (() => {
   const calm = () => document.documentElement.dataset.motion === "less";
   let uid = 0;   // id реплик: только в окне, в черновик и в файл правок не попадают
 
+  // Enter: где разрезать текст, если курсор на символе c -> [до, после]. Слово пополам не режется: курсор внутри слова –
+  // после него, внутри последнего – перед ним. Слипшиеся («вот...Не») – там, где стоит курсор
+  function cutAt(text, c) {
+    let a = text.slice(0, c), b = text.slice(c);
+    if (/\S$/.test(a) && /^\S/.test(b) && !(/[.!?…,;:)»]$/.test(a) && /^[\p{L}«(]/u.test(b))) {
+      const rest = b.match(/^\S+/)[0], head = a.match(/\S+$/)[0];
+      if (b.slice(rest.length).trim()) { a += rest; b = b.slice(rest.length); }
+      else { b = head + b; a = a.slice(0, -head.length); }
+    }
+    return [a, b];
+  }
+
   // слова реплики + её новый текст -> новые слова. from/to – где можно поставить слова, если старых нет
   // (конец предыдущего слова и начало следующего). Совпавшие слова – те же объекты.
   function align(old, txt, from = 0, to = from) {
@@ -38,16 +50,13 @@ window.SoykaReview = (() => {
     const flush = () => {   // старые ri..i заменены новыми rj..j
       const k = j - rj;
       if (!k) return;
-      let s, e, sure;
-      if (i > ri) { s = old[ri].s; e = old[i - 1].e; sure = old[ri].sure; }
+      let s, e;
+      if (i > ri) { s = old[ri].s; e = old[i - 1].e; }
       else { s = out.length ? out[out.length - 1].e : from; e = i < n ? old[i].s : Math.max(to, s); }
       if (e < s) e = s;
       const step = (e - s) / k;
-      for (let q = 0; q < k; q++) {
-        const w = {w: " " + b[rj + q], s: +(s + step * q).toFixed(3), e: +(s + step * (q + 1)).toFixed(3)};
-        if (sure === false) w.sure = false;
-        out.push(w);
-      }
+      // у набранного человеком нет sure: false – «говорящий определён неуверенно»; в окне это не показывается, остаётся в файле
+      for (let q = 0; q < k; q++) out.push({w: " " + b[rj + q], s: +(s + step * q).toFixed(3), e: +(s + step * (q + 1)).toFixed(3)});
     };
     while (i < n || j < m) {
       if (i < n && j < m && a[i] === b[j]) { flush(); out.push(old[i]); i++; j++; ri = i; rj = j; }
@@ -98,12 +107,12 @@ window.SoykaReview = (() => {
 
     const at = id => data.turns.findIndex(t => t.id === id);
     const sig = () => JSON.stringify([data.turns.map(t => [t.spk, t.start, t.note || "", shown(t)]), data.speakers.map(s => s.name)]);
-    const bare = () => ({...data, turns: data.turns.map(({id, ...t}) => t)});
+    const bare = () => ({...data, turns: data.turns.map(({id, ...t}) => t), speakers: data.speakers.map(({id, ...s}) => s)});
     function load() {
       const d = host.draft;
       const strip = x => {   // интонацию больше не считают: её поля из расшифровок прежних версий – не тащить в правки
         x.turns = x.turns.map(({contour, contour_fix, slope, end_semi, semi, loud_z, pauses, id, ...tr}) => ({...tr, id: ++uid}));
-        x.speakers = x.speakers.map(({f0, ...sp}) => sp);
+        x.speakers = x.speakers.map(({f0, id, ...sp}) => ({...sp, id: ++uid}));
         return x;
       };
       data = strip(clone(base)); applied = sig();
@@ -177,23 +186,25 @@ window.SoykaReview = (() => {
       data.speakers = data.speakers.filter((s, k) => k !== src);
       return true;
     }
+    function dropSpeaker(k) {   // человек без реплик – из списка; с репликами – только передать их другому
+      change(() => {
+        if (data.speakers.length < 2 || !data.speakers[k] || data.turns.some(t => t.spk === k)) return false;
+        data.turns.forEach((tr, i) => { if (tr.spk > k) upd(i, {spk: tr.spk - 1}); });
+        data.speakers = data.speakers.filter((s, j) => j !== k);
+        return true;
+      });
+    }
     function mergeAt(i) {   // реплика i – к предыдущей (говорящий – от предыдущей)
       if (i <= 0 || i >= data.turns.length) return false;
       const a = data.turns[i - 1], b = data.turns[i];
       data.turns.splice(i - 1, 2, {...a, words: a.words.concat(b.words), end: b.end, note: a.note || b.note});
       return true;
     }
-    const newSpeaker = name => { data.speakers = [...data.speakers, {name: name || T`Спикер ${data.speakers.length + 1}`}]; return data.speakers.length - 1; };
+    const freeName = (k, own = -1) => { while (data.speakers.some((s, j) => j !== own && s.name === T`Спикер ${k}`)) k++; return T`Спикер ${k}`; };   // номера идут не подряд, когда людей убирали
+    const newSpeaker = name => { data.speakers = [...data.speakers, {name, id: ++uid}]; return data.speakers.length - 1; };
 
-    function mergeTo(src, dst) {   // все реплики src – к dst
-      const a = data.speakers[src] && data.speakers[src].name, b = data.speakers[dst] && data.speakers[dst].name;
-      if (change(() => mergeSpeakers(src, dst))) host.status(T`Реплики «${a}» → «${b}», номера спикеров обновлены`);
-    }
-    function give(ids, k) {   // реплики (id) – человеку k
-      const name = data.speakers[k].name, n = ids.length;
-      const done = change(() => setSpeaker(ids.map(at).filter(i => i >= 0), k));
-      host.status(done ? `${n === 1 ? T("Реплика") : T`Реплики (${n})`} → «${name}»` : T`${n === 1 ? T("Реплика уже") : T("Реплики уже")} у «${name}»`);
-    }
+    const mergeTo = (src, dst) => change(() => mergeSpeakers(src, dst));   // все реплики src – к dst
+    const give = (ids, k) => change(() => setSpeaker(ids.map(at).filter(i => i >= 0), k));   // реплики (id) – человеку k
 
     // ---------- реплики: строка живёт, пока жива реплика; меняются только её части
     const op = (k, icon, tip, name) => `<button class="s-btn ghost icon sm" data-op="${k}" data-tip="${tip}" aria-label="${name}">${I(icon)}</button>`;
@@ -212,8 +223,8 @@ window.SoykaReview = (() => {
       else prev ? prev.after(e) : b.prepend(e);
     }
     function dropRow(e) { const b = e.parentNode; e.remove(); if (b && !b.children.length) b.remove(); }
-    // слова – отдельными <span> только у звучащей реплики (её подсвечивают по словам) и у неуверенных
-    const sayHtml = (t, full) => t.words.map(x => { const w = h(x.w.trim()); return x.sure === false ? `<span class="unsure">${w}</span>` : full ? `<span>${w}</span>` : w; }).join(" ");
+    // слова – отдельными <span> только у звучащей реплики: её подсвечивают по словам
+    const sayHtml = (t, full) => t.words.map(x => { const w = h(x.w.trim()); return full ? `<span>${w}</span>` : w; }).join(" ");
     function fillRow(e, t, first) {
       const k = t.spk, s = data.speakers[k] || {name: "?"};
       if (e._t === t && e._name === s.name && e._first === first) return;
@@ -272,14 +283,13 @@ window.SoykaReview = (() => {
       } else { picked.has(id) ? picked.delete(id) : picked.add(id); anchor = id; }
       marks();
     }
-    // список «кто говорит»: люди этой расшифровки и «новый человек»
+    // список «кто говорит»: люди этой расшифровки и «Новый человек»
     const whoList = (value, done) => [data.speakers.map((s, k) => ({text: s.name, dot: k % 8, key: k < 9 ? k + 1 : "", k}))
-      .concat("-", {icon: "user-plus", text: T("новый человек"), k: -1}), {role: "listbox", value, pick: (t, it) => done(it.k)}];
-    const giveNew = ids => {   // реплики – новому человеку: одним шагом отмены
-      const name = T`Спикер ${data.speakers.length + 1}`;
-      if (change(() => { const k = newSpeaker(name); setSpeaker(ids.map(at).filter(i => i >= 0), k); return true; }))
-        host.status(`${ids.length === 1 ? T("Реплика") : T`Реплики (${ids.length})`} → «${name}»`);
-    };
+      .concat("-", {icon: "user-plus", text: T("Новый человек"), k: -1}), {role: "listbox", value, pick: (t, it) => done(it.k)}];
+    const giveNew = ids => change(() => {   // реплики – новому человеку: одним шагом отмены
+      setSpeaker(ids.map(at).filter(i => i >= 0), newSpeaker(freeName(data.speakers.length + 1)));
+      return true;
+    });
     const toWho = (ids, k) => k < 0 ? giveNew(ids) : give(ids, k);
 
     // Ctrl и Shift превращают всю строку в зону выделения: кнопки в ней и текст в это время не нажимаются
@@ -315,12 +325,13 @@ window.SoykaReview = (() => {
         if (o === "up") change(() => mergeAt(at(id)));
         else if (o === "flag") change(() => { const j = at(id); upd(j, {note: data.turns[j].note ? "" : "проверить"}); return true; });
         else {
-          const t = data.turns[i], who = data.speakers[t.spk].name, n0 = data.speakers.length;
+          const t = data.turns[i], who = data.speakers[t.spk];
           change(() => { data.turns.splice(at(id), 1); return true; });
           soykaUI.toast(T("Реплика удалена"), {undo: () => { if (alive && at(t.id) < 0) change(() => {
             const j = data.turns.findIndex(x => x.start > t.start);
-            let k = data.speakers.findIndex(s => s.name === who);   // номера могли сдвинуться после слияния – ищем по имени
-            if (k < 0) k = data.speakers.length === n0 ? t.spk : newSpeaker(who);   // переименовали – тот же номер; слили с другим – вернуть человека
+            let k = data.speakers.findIndex(s => s.id === who.id);   // номер мог сдвинуться, а имя – смениться
+            if (k < 0) k = data.speakers.findIndex(s => s.name === who.name);
+            if (k < 0) k = newSpeaker(who.name);   // убрали или слили с другим – вернуть человека
             data.turns.splice(j < 0 ? data.turns.length : j, 0, {...t, spk: k});
             return true;
           }); }});
@@ -361,12 +372,12 @@ window.SoykaReview = (() => {
       const id = +p.closest(".s-turn").dataset.id, i = at(id), s = getSelection();
       if (i < 0) return;
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); p.innerHTML = p._html; p._full = false; quiet = true; p.blur(); quiet = false; host.changed(); }
-      else if (e.key === "Enter") {   // разрезать перед словом у курсора (курсор внутри слова – после него)
+      else if (e.key === "Enter") {   // разрезать у курсора
         e.preventDefault();
         if (e.isComposing) return;
-        const n = tokens(caret(p)).length;
+        const [a, b] = cutAt(p.textContent, caret(p).length), n = tokens(a).length;
         let next = 0;
-        change(() => { const c = setText(at(id), p.textContent); if (at(id) >= 0) next = splitAt(at(id), n); return c || next; }, () => next && focusAt(next, 0));
+        change(() => { const c = setText(at(id), a + " " + b); if (at(id) >= 0) next = splitAt(at(id), n); return c || next; }, () => next && focusAt(next, 0));
         if (!next) { quiet = true; p.blur(); quiet = false; }
       } else if (s.isCollapsed && e.key === "Backspace" && i > 0 && !caret(p).length) {   // в начале – слить с предыдущей
         e.preventDefault();
@@ -393,12 +404,13 @@ window.SoykaReview = (() => {
       data.speakers.forEach((s, k) => {
         let e = cards[k]; const fresh = !e;
         if (fresh) { e = cards[k] = document.createElement("div"); e.className = "voice"; e.style.setProperty("--v", `var(--v${k % 8})`); e.dataset.k = k; }
-        const edit = nameEdit === k, key = `${s.name}|${edit}|${data.speakers.length > 1}`;
+        const edit = nameEdit === k, idle = total[k] === undefined, key = `${s.name}|${edit}|${data.speakers.length > 1}|${idle}`;
         if (e._html !== key) {
           e._html = key; e.classList.toggle("edit", edit);
           e.innerHTML = `<span class="num"></span>` + (edit ? `<div class="s-input"><input value="${h(s.name)}" aria-label="${T`Имя`}" maxlength="200" spellcheck="false"></div>`
             : `<div style="min-width:0"><div class="nm" data-full>${h(s.name)}</div><span class="s-meta"></span></div><div class="acts"><button class="s-btn ghost icon" data-v-ren data-tip="${T`Переименовать`}" aria-label="${T`Переименовать ${h(s.name)}`}">${I("pencil")}</button>`
-              + (data.speakers.length > 1 ? `<button class="s-btn ghost icon" data-v-give data-tip="${T`Все реплики – другому человеку`}" aria-label="${T`Все реплики – другому человеку`}">${I("arrow-right-left")}</button>` : "") + `</div>`);
+              + (data.speakers.length < 2 ? "" : idle ? `<button class="s-btn ghost icon" data-v-drop data-tip="${T`Убрать из участников`}" aria-label="${T`Убрать ${h(s.name)}`}">${I("x")}</button>`
+              : `<button class="s-btn ghost icon" data-v-give data-tip="${T`Все реплики – другому человеку`}" aria-label="${T`Все реплики – другому человеку`}">${I("arrow-right-left")}</button>`) + `</div>`);
         }
         e.querySelector(".num").textContent = k < 9 ? k + 1 : "";
         const m = e.querySelector(".s-meta"); if (m) m.textContent = clockOf(total[k] || 0);
@@ -412,7 +424,7 @@ window.SoykaReview = (() => {
       f.focus(); f.select();
       const end = (ok, v = f.value) => {
         if (over) return;
-        over = true; nameEdit = -1; hide(); v = v.trim() || T`Спикер ${k + 1}`;
+        over = true; nameEdit = -1; hide(); v = v.trim() || freeName(k + 1, k);
         if (!(ok && data.speakers[k] && v !== data.speakers[k].name && change(() => { data.speakers = data.speakers.map((s, j) => j === k ? {...s, name: v} : s); return true; }))) drawVoices();
         host.changed();
       };
@@ -432,6 +444,7 @@ window.SoykaReview = (() => {
       const k = +card.dataset.k;
       let b;
       if (e.target.closest("[data-v-ren]")) rename(k);
+      else if (e.target.closest("[data-v-drop]")) dropSpeaker(k);
       else if ((b = e.target.closest("[data-v-give]"))) soykaUI.pop(b, data.speakers.map((s, j) => ({text: s.name, dot: j % 8, j})).filter(x => x.j !== k), {pick: (t, it) => mergeTo(k, it.j)});
     }, own);
     side.addEventListener("dblclick", e => { const c = e.target.closest(".voice:not(.edit)"); if (c && e.target.closest(".nm")) rename(+c.dataset.k); }, own);
@@ -531,13 +544,12 @@ window.SoykaReview = (() => {
     // ---------- к следующей помеченной реплике: после прошлой помеченной, иначе после выделенной или первой видимой
     function nextFlag() {
       const all = data.turns.filter(t => t.note);
-      if (!all.length) return host.status(T("Помеченных реплик нет"));
+      if (!all.length) return;
       const from = at(lastFlag) >= 0 ? at(lastFlag) : picked.size === 1 ? at([...picked][0]) : topIndex() - 1;
       const t = all.find(x => at(x.id) > from) || all[0], e = rows.get(t.id);
       lastFlag = t.id;
       reach(e);
       if (!calm()) e.animate({backgroundColor: ["var(--warning-bg)", "var(--warning-bg)", "transparent"]}, {duration: 1400, easing: "ease-out"});
-      host.status(T`⚑ ${all.indexOf(t) + 1} из ${all.length}`);
     }
 
     // ---------- найти и заменить (Ctrl+F / Ctrl+H): окно как в Word, текст за ним правится
@@ -750,9 +762,14 @@ window.SoykaReview = (() => {
         applied = re(applied); sent = re(sent); before = re(before); dirty = sig() !== applied;   // правки, сделанные пока применялось, остаются неприменёнными
         sync(true);
       },
-      addVoice(name) { name = norm(name); if (name) change(() => { newSpeaker(name); return true; }); },
+      get people() { return data.speakers.map(s => s.name); },
+      addVoice(name) {
+        name = norm(name);
+        if (name && !data.speakers.some(s => s.name.toLowerCase() === name.toLowerCase())) change(() => { newSpeaker(name); return true; });
+      },
       find: tab => findOpen(tab),   // "find" | "rep"
       nextFlag,
+      get flagged() { return data.turns.some(t => t.note); },
       lane() {   // лента в плеере: кто когда говорит, [с, по, номер цвета]; промежуток меньше секунды – без разрыва
         const T = data.turns, l = T.map((t, i) => [t.start, T[i + 1] && T[i + 1].start - t.end < 1 ? T[i + 1].start : t.end, t.spk % 8]);
         l.sig = l.map(x => x.join(":")).join(); return l;
@@ -775,5 +792,5 @@ window.SoykaReview = (() => {
     };
   }
 
-  return {create, align};
+  return {create, align, cutAt};
 })();

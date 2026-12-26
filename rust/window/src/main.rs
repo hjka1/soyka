@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use soyka_probe::api::{Api, Dialogs};
-use soyka_probe::{journal, places, results};
+use soyka_probe::{journal, places, results, update};
 use serde_json::Value;
 use tauri::webview::PageLoadEvent;
 use tauri::{Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent};
@@ -52,6 +52,11 @@ impl Dialogs for Pick {
     fn folder(&self, from: &Path) -> Option<PathBuf> {
         let d = self.dialog();
         if from.is_dir() { d.set_directory(from) } else { d }.pick_folder()
+    }
+    fn close(&self) {
+        if let Some(w) = self.0.get() {
+            w.close().ok(); // дальше – как от крестика, CloseRequested
+        }
     }
 }
 
@@ -232,6 +237,7 @@ fn main() {
             }
         }
         shown.set(w.clone()).ok();
+        api.watch_updates();
         let asked = AtomicBool::new(false);
         w.clone().on_window_event(move |e| {
             if let WindowEvent::CloseRequested { api: close, .. } = e {
@@ -244,6 +250,10 @@ fn main() {
                         w.hide().ok(); // место записи сохраняется до 20 секунд: не висеть всё это время «Не отвечает»
                         api.close();
                         journal::write("soyka закрыта");
+                        if let Some(Err(e)) = api.update_to_run().map(|setup| update::run(&setup)) {
+                            journal::write(&format!("ОШИБКА, установщик обновления: {e}"));
+                            rfd::MessageDialog::new().set_title("Soyka").set_description(format!("{}: {e}", places::word("Обновление не запустилось", "The update didn't start"))).show();
+                        }
                         quit();
                     });
                 }

@@ -10,7 +10,7 @@ use crate::chunks::Span;
 use crate::pipeline::{Options, Report, Stop};
 use crate::session::{self, Listen};
 use crate::speakers::{self, Ask, Roles};
-use crate::{asr, audio, chunks, models, recorder, whisper, Segment, Src, Word};
+use crate::{asr, audio, chunks, models, net, recorder, whisper, Segment, Src, Word};
 
 /// Модель текста, загруженная в память.
 pub trait Engine: Send {
@@ -49,6 +49,12 @@ pub trait Tools: Send + Sync {
     fn capture(&self, src: Src, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()>;
     /// Скачать недостающие файлы модели; false – отменили.
     fn fetch(&self, key: &str, models: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool>;
+    /// Текст по адресу.
+    fn page(&self, url: &str) -> Result<String>;
+    /// Скачать файл; на место он встаёт, только если check его принял. false – отменили.
+    fn save(&self, url: &str, dst: &Path, check: &dyn Fn(&Path) -> Result<bool>, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool>;
+    /// Программа поставлена установщиком, а не собрана здесь: её можно обновить.
+    fn installed(&self) -> bool;
 }
 
 /// Настоящее.
@@ -132,5 +138,17 @@ impl Tools for Real {
 
     fn fetch(&self, key: &str, models: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
         models::fetch(key, models, tick)
+    }
+
+    fn page(&self, url: &str) -> Result<String> {
+        Ok(net::agent(url)?.get(url).call()?.into_string()?)
+    }
+
+    fn save(&self, url: &str, dst: &Path, check: &dyn Fn(&Path) -> Result<bool>, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
+        models::download(url, dst, check, tick)
+    }
+
+    fn installed(&self) -> bool {
+        std::env::current_exe().is_ok_and(|p| p.with_file_name("uninstall.exe").exists())
     }
 }

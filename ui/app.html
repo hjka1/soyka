@@ -9,7 +9,7 @@
   r.lang = q.get("lang") === "en" ? "en" : "ru"; r.dataset.calm = q.get("calm") === "1" ? "1" : ""; r.toggleAttribute("data-solid", q.get("glass") === "0"); r.dataset.screen = "t-queue";
 }
 // ?v=… от программы: после обновления программы окно берёт новые файлы, а не из кэша
-const FILES = {css: ["soyka-ui.css", "app.css"], js: ["i18n.js", ...(document.documentElement.lang === "en" ? ["en.js"] : []), "motion.js", "soyka-ui.js", "icons.js", "glass.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js"]};
+const FILES = {css: ["soyka-ui.css", "app.css"], js: ["i18n.js", ...(document.documentElement.lang === "en" ? ["en.js"] : []), "motion.js", "soyka-ui.js", "icons.js", "glass.js", "review.js", "app.js", "side.js", "player.js", "queue.js", "settings.js", "update.js"]};
 // Manrope – сразу, раньше стилей: иначе окно раскладывается запасным шрифтом, а когда придёт Manrope, надписи становятся шире и вкладки отъезжают
 document.write(["cyrillic", "latin"].map(f => `<link rel="preload" href="fonts/manrope-${f}.woff2" as="font" type="font/woff2" crossorigin>`).join(""));
 document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.search}">`).join(""));</script>
@@ -91,6 +91,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
       <div id="rvVoices"></div>
       <div class="s-input" style="flex:none"><i data-ic="user-plus"></i><input id="voiceAdd" placeholder="Добавить участника" aria-label="Добавить участника" maxlength="200" spellcheck="false"></div>
     </div>
+    <div class="up" id="up" hidden></div>
     <div class="side-foot"><button class="s-btn ghost" id="openSet" aria-haspopup="dialog" aria-expanded="false"><i data-ic="settings"></i>Настройки</button><button class="s-btn ghost total" id="total" popovertarget="sum" data-tip="Распознано за всё время" aria-label="Распознано за всё время" aria-expanded="false"><i data-ic="audio-lines"></i><span id="totalNow"></span></button></div>
   </aside>
 </div>
@@ -118,11 +119,12 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
       <div class="nav-lab">Программа</div>
       <button role="tab" data-go="look"><i data-ic="palette"></i>Внешний вид и язык</button>
       <button role="tab" data-go="dirs"><i data-ic="folder-open"></i>Папки</button>
+      <button role="tab" data-go="about"><i data-ic="info"></i>О программе</button>
     </div>
   </nav>
   <div class="sheet"><button class="s-btn ghost icon" id="closeSet" data-tip="Закрыть, Esc" aria-label="Закрыть"><i data-ic="x"></i></button>
 
-    <section class="part" data-part="look" role="tabpanel" hidden><header><h2>Внешний вид и язык</h2><p>Тема, шрифт и язык программы</p></header><div class="part-in s-scroll">
+    <section class="part" data-part="look" role="tabpanel" hidden><header><h2>Внешний вид и язык</h2><p>Тема и язык программы</p></header><div class="part-in s-scroll">
       <div class="card"><ul>
         <li><div class="it solo"><div><b>Тема</b></div></div>
           <fieldset class="looks" id="looks" aria-label="Тема">
@@ -130,8 +132,7 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
             <label class="look"><input type="radio" name="look" value="dark"><span class="mini" aria-hidden="true"><i class="dk"><u></u><u></u></i></span><span>Тёмная</span></label>
             <label class="look"><input type="radio" name="look" value="auto"><span class="mini" aria-hidden="true"><i class="lt"><u></u><u></u></i><i class="dk"><u></u><u></u></i></span><span>Как в Windows</span></label>
           </fieldset></li>
-        <li><div class="it"><div><b>Стекло</b><div class="s-help">Просвечивающие панели. Без них программа меньше нагружает видеокарту</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="glassOn" aria-label="Стекло"></div></div></li>
-        <li><div class="it"><div><b>Шрифт</b><div class="s-help">Меню, подписи и текст расшифровок</div></div><div class="ctl"><button class="s-select" data-single tabindex="-1" aria-label="Шрифт"><span>Manrope</span></button></div></div></li>
+        <li><div class="it"><div><b>Жидкое стекло</b><div class="s-help">Просвечивающие панели. Без них программа меньше нагружает видеокарту</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="glassOn" aria-label="Жидкое стекло"></div></div></li>
         <li><div class="it"><div><b>Меньше движения</b><div class="s-help" id="calmSay">Упрощает анимацию окон, меню и кнопок</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="calm" aria-label="Меньше движения"></div></div></li>
       </ul></div>
       <div class="card"><ul>
@@ -144,6 +145,13 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
         <li><div class="it"><div><b>Записи диктофона</b><div class="s-help path" id="rdir"></div></div><div class="ctl"><button class="s-btn sm" id="chRec">Изменить…</button><button class="s-btn ghost icon sm" id="openRec" data-tip="Открыть папку" aria-label="Открыть папку записей"><i data-ic="folder-open"></i></button></div></div></li>
         <li><div class="it"><div><b>Модели</b><div class="s-help path" id="mdir"></div></div><div class="ctl"><button class="s-btn sm" id="chModels">Изменить…</button><button class="s-btn ghost icon sm" id="openModels" data-tip="Открыть папку" aria-label="Открыть папку моделей"><i data-ic="folder-open"></i></button></div></div></li>
         <li id="logRow" hidden><div class="it"><div><b>Журнал ошибок</b><div class="s-help">Пригодится, если что-то пойдёт не так. Никуда не отправляется</div></div><div class="ctl"><button class="s-btn ghost icon sm" id="openLog" data-tip="Показать в папке" aria-label="Показать журнал в папке"><i data-ic="folder-open"></i></button></div></div></li>
+      </ul></div>
+    </div></section>
+
+    <section class="part" data-part="about" role="tabpanel" hidden><header><h2>О программе</h2><p>Версия и обновления</p></header><div class="part-in s-scroll">
+      <div class="card"><ul>
+        <li><div class="it"><div><b id="upName">Soyka</b><div class="s-help" id="upSay" role="status"></div></div><div class="ctl" id="upAct"></div></div><div class="s-bar" id="upBar" hidden><i></i></div></li>
+        <li><div class="it"><div><b>Проверять обновления</b><div class="s-help">При запуске программы</div></div><div class="ctl"><input type="checkbox" role="switch" class="s-switch" id="upAuto" aria-label="Проверять обновления"></div></div></li>
       </ul></div>
     </div></section>
 
@@ -161,8 +169,8 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
         <li><div class="it"><div><b>Потоков процессора</b><div class="s-help" id="threadsSay">Обычно быстрее всего «Авто»</div></div><div class="ctl"><button class="s-select" id="threads" aria-label="Потоков процессора" aria-haspopup="listbox" aria-expanded="false"><span>…</span><i data-ic="chevron-down"></i></button></div></div></li>
       </ul></div>
       <div class="card"><h3>Голоса</h3><ul>
-        <li><div class="it"><div><b>Порог голосов</b><div class="s-help">Увеличьте, если один человек записан как двое. Обычно 0,9</div></div><div class="ctl"><input type="range" class="s-range" id="threshold" aria-label="Порог голосов" min="0.5" max="0.99" step="0.01" value="0.9"><output for="threshold"></output></div></div></li>
-        <li><div class="it"><div><b>Сходство с голосом</b><div class="s-help">Увеличьте, если программа путает людей. Обычно 0,6</div></div><div class="ctl"><input type="range" class="s-range" id="voiceSim" aria-label="Сходство с голосом" min="0.3" max="0.95" step="0.01" value="0.6"><output for="voiceSim"></output></div></div></li>
+        <li><div class="it"><div><b>Порог голосов</b><div class="s-help">Увеличьте, если один человек записан как двое</div></div><div class="ctl"><input type="range" class="s-range" id="threshold" aria-label="Порог голосов" min="0.5" max="0.99" step="0.01" value="0.9"><output for="threshold"></output></div></div></li>
+        <li><div class="it"><div><b>Сходство с голосом</b><div class="s-help">Увеличьте, если программа путает людей</div></div><div class="ctl"><input type="range" class="s-range" id="voiceSim" aria-label="Сходство с голосом" min="0.3" max="0.95" step="0.01" value="0.6"><output for="voiceSim"></output></div></div></li>
       </ul></div>
     </div></section>
   </div>

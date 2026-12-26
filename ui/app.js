@@ -26,7 +26,7 @@ function ask3(title, text, mid, yes) {   // -> Promise: "" (отмена), "mid"
   return new Promise(resolve => {
     const d = document.createElement("dialog");
     d.className = "s-dialog s-app";
-    d.innerHTML = `<h2>${esc(title)}</h2><p>${esc(text)}</p><footer class="three"><button class="s-btn" autofocus value="">${T`Отмена`}</button><button class="s-btn" value="mid">${esc(mid)}</button><button class="s-btn primary" value="yes">${esc(yes)}</button></footer>`;
+    d.innerHTML = `<h2>${esc(title)}</h2>${text ? `<p>${esc(text)}</p>` : ""}<footer class="three"><button class="s-btn" autofocus value="">${T`Отмена`}</button><button class="s-btn" value="mid">${esc(mid)}</button><button class="s-btn primary" value="yes">${esc(yes)}</button></footer>`;
     document.body.append(d);
     d.onclick = e => { const b = e.target.closest("button"); if (b) d.close(b.value); else if (e.target === d) d.close(""); };
     d.onclose = () => { resolve(d.returnValue); setTimeout(() => d.remove(), 220); };
@@ -66,6 +66,7 @@ window.soyka = {
       case "live": liveEvent(e); break;
       case "review": reviewEvent(e); break;
       case "live_loaded": if (/^Загрузка модели/.test(statusText) && !(snap && snap.busy)) setStatus(""); break;
+      case "update": updateEvent(e); break;
       case "leave": leaving(); break;
       case "paused": case "resumed": case "renamed": case "idle": refresh(); break;
     }
@@ -77,7 +78,7 @@ window.addEventListener("pywebviewready", async () => {
   api.review_close();   // окно перезагрузилось: вкладки правок нет
   await Promise.all([loadModels(), loadPeople(), loadSettings(true), loadTotals()]);   // до списка записей: в нём названия моделей, цвета людей и минуты
   await refresh();
-  loadRec(); comeBack();
+  loadRec(); comeBack(); loadUpdate();
   const me = await api.me();
   if (!me.asked) askMe(true);   // первый запуск: «Как вас зовут?»
   info = await api.info();   // проверка видеокарт – несколько секунд
@@ -481,7 +482,7 @@ function rvStatus(x, t) {   // строка над текстом: модель 
 function drawRvBar() {   // кнопки над текстом: отмена, «Применить»; лента в плеере
   const x = rv;
   if (!x || !x.ed) return;
-  $("rvUndo").disabled = !x.ed.canUndo; $("rvRedo").disabled = !x.ed.canRedo;
+  $("rvUndo").disabled = !x.ed.canUndo; $("rvRedo").disabled = !x.ed.canRedo; $("rvFlag").disabled = !x.ed.flagged;
   $("rvSave").disabled = !!x.saving || !rvDirty(x);
   drawLane();
 }
@@ -522,7 +523,7 @@ function flushDraft(x) {
   if (body === undefined) return rvDraftChain;
   const n = x.ed.edits;
   return draftOp(x.id, body).then(ok => {   // видно, что правки не пропадут, хоть их ещё не применили
-    // только поверх счётчика правок: «Реплика → …», «⚑ 1 из 3» и сообщение о применении не затирать
+    // только поверх счётчика правок: сообщение о применении не затирать
     if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && x.status.startsWith(T`правок: ${""}`)) rvStatus(x, T`правок: ${n} · черновик сохранён ${rvTime()}`);
   });
 }
@@ -674,6 +675,8 @@ $("help").addEventListener("beforetoggle", e => {   // справка – под
   const r = $("rvHelp").getBoundingClientRect();
   e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 460) + "px";
 });
+soykaUI.suggest($("voiceAdd"), () => rv && rv.ed ? voices.map(p => p.name).filter(n => !rv.ed.people.includes(n)) : [],   // сохранённые голоса, которых здесь ещё нет
+  name => { $("voiceAdd").value = ""; if (rv && rv.ed) rv.ed.addVoice(name); });
 $("voiceAdd").onkeydown = e => { const v = e.target.value.trim(); if (e.key === "Enter" && v && rv) { rv.ed.addVoice(v); e.target.value = ""; } };
 document.addEventListener("keydown", e => {   // Ctrl+S во вкладке правок – «Применить»
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.code !== "KeyS" || !rv || tabNow !== "t-review") return;

@@ -15,6 +15,7 @@ use crate::player::Player;
 use crate::tools::{Real, Tools};
 use crate::queue::{Added, Emit, Item, Queue, Worker};
 use crate::results::{self, Res, AUTO, DRAFT, REVIEW, SPEAKERS, TEXT};
+use crate::update::Updates;
 use crate::{apply, asr, cpu, estimate, journal, models, people, places, rename, transcript};
 
 const CLOSE_WAIT: u64 = 20; // секунд ждать при закрытии, пока остановленная запись сохранит место
@@ -23,16 +24,19 @@ const PAGE_WAIT: Duration = Duration::from_secs(2); // пока страница
 const VOICES_BUSY: &str = "Имя меняется, когда очередь стоит и правки применены";
 const QUEUE_BUSY: &str = "Настройки меняются, когда очередь стоит";
 
-/// Окна выбора файлов: их умеет только само окно.
+/// Что умеет только само окно: выбор файлов и закрыться.
 pub trait Dialogs: Send + Sync {
     fn files(&self) -> Vec<PathBuf>;
     fn folder(&self, from: &Path) -> Option<PathBuf>;
+    /// Как крестиком: с сохранением всего начатого.
+    fn close(&self);
 }
 
 pub struct Api {
     queue: Arc<Queue>,
     worker: Arc<Worker>,
     models: Arc<Store>,
+    updates: Arc<Updates>,
     dictaphone: Arc<Dictaphone>,
     player: Player,
     emit: Emit,
@@ -148,6 +152,7 @@ impl Api {
         Ok(Arc::new(Self {
             dictaphone: Dictaphone::new(queue.clone(), worker.clone(), emit.clone(), tools.clone(), Box::new(move || start.start())),
             models,
+            updates: Updates::new(tools.clone(), emit.clone()),
             player: Player::new(Arc::new(move |id| Some(find.get(id)?.path)))?,
             queue, worker, emit, tools, dialogs, removed: Default::default(), reviews: Default::default(), applying: Default::default(), left: Default::default(),
         }))
@@ -327,6 +332,14 @@ impl Api {
                 self.models.delete(id)
             }
 
+            "updates" => self.updates.now(),
+            "update_check" => done(self.updates.look(false)),
+            "update_auto" => done(self.updates.set_auto(a.on(0))?),
+            "update_get" => done(self.updates.download()),
+            "update_cancel" => done(self.updates.cancel()),
+            "update_install" => json!(self.install_update()),
+            "update_news" => json!(explore(Path::new(&self.updates.news()), false)),
+
             "rec_info" => self.dictaphone.info(),
             "rec_state" => self.dictaphone.now(),
             "rec_source" => self.dictaphone.source(a.str(0), a.on(1)),
@@ -354,6 +367,28 @@ impl Api {
         }
         self.queue.change(|l| l.opts.choose(default_model()));
         true
+    }
+
+    /// Закрыть окно и поставить скачанное обновление; иначе – почему нельзя.
+    fn install_update(&self) -> String {
+        if self.worker.busy() || self.models.working() || self.dictaphone.now()["recording"] == true {
+            return "Обновление устанавливается, когда очередь стоит, запись не идёт и модели не скачиваются".into();
+        }
+        let refused = self.updates.arm();
+        if refused.is_empty() {
+            self.dialogs.close();
+        }
+        refused
+    }
+
+    /// Следить за новыми версиями: только в самой программе, не в тестах.
+    pub fn watch_updates(&self) {
+        self.updates.start();
+    }
+
+    /// Установщик обновления, который надо запустить после закрытия.
+    pub fn update_to_run(&self) -> Option<PathBuf> {
+        self.updates.armed()
     }
 
     /// Перед закрытием: страница дописывает правки, набранные только что, и отвечает «leave».
@@ -727,7 +762,7 @@ impl Api {
                     return;
                 }
                 Ok(a) if !a.unlike.is_empty() => { // голоса не записаны, пока человек не скажет, кто это
-                    me.status(&r, "Сохранено. Голоса не записаны: уточните, кто это", Some(false), false);
+                    me.status(&r, "Сохранено. Голоса не записаны: необходимо уточнить участников", Some(false), false);
                     (me.emit)(json!({"type": "review", "id": r.key(), "askNamesakes": a.unlike}));
                 }
                 Ok(a) => {
@@ -839,7 +874,7 @@ fn set_copy(changes: &Value) -> Result<&'static str> {
     Ok("")
 }
 
-/// Тема, язык, «Меньше движения», «Стекло» – в настройки: при следующем запуске окно сразу такое.
+/// Тема, язык, «Меньше движения», «Жидкое стекло» – в настройки: при следующем запуске окно сразу такое.
 fn set_look(changes: &Value) -> Result<Value> {
     let bad = changes.as_object().into_iter().flatten().find(|(k, v)| !places::look_values(k).contains(v));
     if let Some((k, _)) = bad {

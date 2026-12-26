@@ -151,8 +151,9 @@ pub fn missing(key: &str, speakers: bool, models: &Path) -> Vec<Value> {
 
 // ---------------------------------------------------------------- скачивание
 
-/// Файл с докачкой с места обрыва и проверкой sha256. tick(байт этого файла) вернула false – отменили (Ok(false)).
-fn download(url: &str, dst: &Path, sha256: &str, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
+/// Файл с докачкой с места обрыва; check – тот ли он, до этого на место не встаёт. tick(байт этого файла) вернула false –
+/// отменили (Ok(false)).
+pub fn download(url: &str, dst: &Path, check: &dyn Fn(&Path) -> Result<bool>, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
     let part = places::with_suffix(dst, ".part");
     std::fs::create_dir_all(dst.parent().unwrap())?;
     let agent = net::agent(url)?;
@@ -176,15 +177,22 @@ fn download(url: &str, dst: &Path, sha256: &str, tick: &mut dyn FnMut(u64) -> bo
             }
         }
     }
-    let mut hash = Sha256::new();
-    std::io::copy(&mut std::fs::File::open(&part)?, &mut hash)?;
-    let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-    if got != sha256 {
+    if !check(&part)? { // не прочитался – скачанное остаётся: в следующий раз только проверить
         std::fs::remove_file(&part)?;
         bail!("{}: файл не совпал с проверенным. Запустите ещё раз", crate::results::name(dst));
     }
     std::fs::rename(&part, dst)?;
     Ok(true)
+}
+
+/// Проверка по sha256.
+fn is(sha256: &str) -> impl Fn(&Path) -> Result<bool> + '_ {
+    move |p| {
+        let mut hash = Sha256::new();
+        std::io::copy(&mut std::fs::File::open(p)?, &mut hash)?;
+        let got: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        Ok(got == sha256)
+    }
 }
 
 fn piece(agent: &ureq::Agent, url: &str, part: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
@@ -196,7 +204,7 @@ fn piece(agent: &ureq::Agent, url: &str, part: &Path, tick: &mut dyn FnMut(u64) 
     let r = match request.call() {
         Err(ureq::Error::Status(416, r)) => {
             let size = r.header("Content-Range").and_then(|v| v.rsplit('/').next()?.parse::<u64>().ok());
-            if size.is_none_or(|s| s == have) { // скачан весь; целый ли – скажет sha256
+            if size.is_none_or(|s| s == have) { // скачан весь; целый ли – скажет проверка
                 return Ok(true);
             }
             have = 0; // не тот файл: заново
@@ -253,7 +261,7 @@ pub fn fetch(key: &str, models: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Res
             let to = if archive { models.join("diar").join(format!("{SEG}.tar.bz2")) } else { dst.clone() };
             let url = if f.url.starts_with("https:") { f.url.into() } else { format!("{RELEASES}{}", f.url) };
             let mut last = 0;
-            if !download(&url, &to, f.sha256, &mut |n| { last = n; tick(before + n) })? {
+            if !download(&url, &to, &is(f.sha256), &mut |n| { last = n; tick(before + n) })? {
                 return Ok(false);
             }
             before += last;
@@ -617,22 +625,25 @@ mod tests {
         let d = crate::testing::folder("models");
         let (dst, part) = (d.join("м.gguf"), d.join("м.gguf.part"));
         let mut most = 0;
-        assert!(download(&server(data.clone(), 1), &dst, &sha, &mut |n| { most = n; true }).unwrap());
+        assert!(download(&server(data.clone(), 1), &dst, &is(&sha), &mut |n| { most = n; true }).unwrap());
         assert_eq!((std::fs::read(&dst).unwrap() == data, most, part.exists()), (true, 700_000, false));
         std::fs::rename(&dst, &part).unwrap(); // программа закрылась перед последним шагом: скачивать нечего
-        assert!(download(&server(data.clone(), 0), &dst, &sha, &mut |_| true).unwrap() && std::fs::read(&dst).unwrap() == data);
+        assert!(download(&server(data.clone(), 0), &dst, &is(&sha), &mut |_| true).unwrap() && std::fs::read(&dst).unwrap() == data);
         std::fs::write(&part, [&data[..], b"junk"].concat()).unwrap(); // длиннее настоящего: заново
-        assert!(download(&server(data.clone(), 0), &dst, &sha, &mut |_| true).unwrap() && std::fs::read(&dst).unwrap() == data);
+        assert!(download(&server(data.clone(), 0), &dst, &is(&sha), &mut |_| true).unwrap() && std::fs::read(&dst).unwrap() == data);
         // отменили: скачанное остаётся и потом докачивается
         let other = d.join("д.gguf");
-        assert!(!download(&server(data.clone(), 0), &other, &sha, &mut |n| n < 100_000).unwrap());
+        assert!(!download(&server(data.clone(), 0), &other, &is(&sha), &mut |n| n < 100_000).unwrap());
         assert!(!other.exists() && places::with_suffix(&other, ".part").exists());
-        assert!(download(&server(data.clone(), 0), &other, &sha, &mut |_| true).unwrap() && std::fs::read(&other).unwrap() == data);
+        assert!(download(&server(data.clone(), 0), &other, &is(&sha), &mut |_| true).unwrap() && std::fs::read(&other).unwrap() == data);
         // отмена слышна и без связи: никто не отвечает
         let t = std::time::Instant::now();
-        assert!(!download("http://127.0.0.1:9/", &d.join("н"), &sha, &mut |_| false).unwrap() && t.elapsed().as_secs() < 10);
+        assert!(!download("http://127.0.0.1:9/", &d.join("н"), &is(&sha), &mut |_| false).unwrap() && t.elapsed().as_secs() < 10);
         let bad = d.join("п.gguf");
-        assert!(download(&server(vec![1; 5000], 0), &bad, &sha, &mut |_| true).unwrap_err().to_string().contains("не совпал"));
+        assert!(download(&server(vec![1; 5000], 0), &bad, &is(&sha), &mut |_| true).unwrap_err().to_string().contains("не совпал"));
+        let busy = d.join("занят");
+        assert!(download(&server(data.clone(), 0), &busy, &|_| bail!("файл занят"), &mut |_| true).is_err()); // не прочитался – скачанное цело
+        assert!(!busy.exists() && std::fs::read(places::with_suffix(&busy, ".part")).unwrap() == data);
         assert!(!bad.exists() && !places::with_suffix(&bad, ".part").exists());
     }
 }

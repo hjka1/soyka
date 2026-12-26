@@ -6,3 +6,4 @@ mod models;
 mod files;
 mod roles;
 mod session;
+mod update;

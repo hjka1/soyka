@@ -208,7 +208,8 @@ fn text(key: &str) -> Result<String> {
 fn folder(key: &str, default: PathBuf) -> Result<PathBuf> {
     let set = text(key)?;
     let p = if set.is_empty() { default } else if let Some(rest) = set.strip_prefix('~') { user().join(rest.trim_start_matches(['/', '\\'])) } else { set.into() };
-    Ok(if p.is_absolute() { p } else { home().join(p.to_string_lossy().trim_start_matches(['/', '\\'])) })
+    let p = if p.is_absolute() { p } else { home().join(p.to_string_lossy().trim_start_matches(['/', '\\'])) };
+    Ok(std::path::absolute(&p).unwrap_or(p)) // «C:/папка/../модели» Проводник не понимает и открывает «Документы»
 }
 
 pub fn models() -> Result<PathBuf> {

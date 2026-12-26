@@ -63,6 +63,9 @@ pub struct Fake {
     pub by_voice: AtomicBool,  // текст на ходу подписывает по голосу
     pub print: Mutex<Vec<f32>>, // какой голос слышится
     pub talk: Mutex<Vec<Vec<f32>>>, // чьи голоса прозвучат, пока идёт текст на ходу
+    pub feed: Mutex<String>,   // что ответит GitHub о последней версии
+    pub setup: Mutex<Vec<u8>>, // её установщик
+    pub installed: AtomicBool, // программа поставлена установщиком
     pub loud: Mutex<[f32; 2]>, // как громко звучат микрофон и звук компьютера
     log: Mutex<Vec<String>>,
     hooks: Mutex<HashMap<&'static str, Hook>>,
@@ -73,11 +76,11 @@ const TEXTS: [&str; 3] = ["Раз.", "Два.", "Три."];
 
 impl Fake {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self { sec: Mutex::new(60.0), card: true.into(), pair: false.into(), by_voice: true.into(), print: Mutex::new(vec![1.0, 0.0]), talk: Default::default(), loud: Mutex::new([0.1; 2]),
+        Arc::new(Self { sec: Mutex::new(60.0), card: true.into(), pair: false.into(), by_voice: true.into(), print: Mutex::new(vec![1.0, 0.0]), talk: Default::default(), loud: Mutex::new([0.1; 2]), feed: Default::default(), setup: Default::default(), installed: true.into(),
                         log: Default::default(), hooks: Default::default() })
     }
 
-    /// Что сделать на шаге: load, sound, speech, start, text (номер куска), pair, roles, prints, mix, open, sample, listen, hear, close, fetch.
+    /// Что сделать на шаге: load, sound, speech, start, text (номер куска), pair, roles, prints, mix, open, sample, listen, hear, close, fetch, page, save.
     pub fn on(&self, step: &'static str, hook: impl Fn(&str) -> Result<()> + Send + Sync + 'static) {
         self.hooks.lock().unwrap().insert(step, Arc::new(hook));
     }
@@ -235,6 +238,26 @@ impl Tools for Tool {
         }
         Ok(true)
     }
+    fn page(&self, url: &str) -> Result<String> {
+        self.0.at("page", url)?;
+        Ok(self.0.feed.lock().unwrap().clone())
+    }
+    fn save(&self, url: &str, dst: &Path, check: &dyn Fn(&Path) -> Result<bool>, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {
+        self.0.at("save", url)?;
+        let data = self.0.setup.lock().unwrap().clone();
+        if !tick(data.len() as u64 / 2) {
+            return Ok(false);
+        }
+        places::write_bytes(dst, &data)?;
+        if !check(dst)? {
+            std::fs::remove_file(dst)?;
+            anyhow::bail!("файл не совпал с проверенным");
+        }
+        Ok(true)
+    }
+    fn installed(&self) -> bool {
+        self.0.installed.load(Ordering::Relaxed)
+    }
 }
 
 /// События окна, как их видит страница.
@@ -346,6 +369,7 @@ impl Dialogs for Picks {
     fn folder(&self, _: &Path) -> Option<PathBuf> {
         self.0.lock().unwrap().clone()
     }
+    fn close(&self) {}
 }
 
 impl Window {

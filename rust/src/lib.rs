@@ -26,6 +26,7 @@ pub mod session;
 pub mod speakers;
 pub mod tools;
 pub mod transcript;
+pub mod update;
 pub mod voices;
 pub mod whisper;
 

@@ -28,7 +28,7 @@ def test_page_files_exist():
 def test_icons_used_by_the_window_exist():
     have = set(re.findall(r'id="i-([a-z0-9-]+)"', (UI / "icons.js").read_text(encoding="utf-8")))
     used = set(re.findall(r'data-ic="([a-z0-9-]+)', (UI / "app.html").read_text(encoding="utf-8")))
-    for js in ("app.js", "side.js", "queue.js", "player.js"):
+    for js in ("app.js", "side.js", "queue.js", "player.js", "update.js"):
         text = (UI / js).read_text(encoding="utf-8")
         used |= set(re.findall(r'\b(?:I|soykaUI\.icon)\("([a-z0-9-]+)"', text)) | set(re.findall(r'\bicon: "([a-z0-9-]+)"', text))
     assert used and used <= have

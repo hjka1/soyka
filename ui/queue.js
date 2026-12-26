@@ -35,6 +35,7 @@ function share(it) {
 
 // ---------------------------------------------------------------- строка
 const state = (cls, icon, text) => `<span class="s-state ${cls}">${icon}<span>${text}</span></span>`;
+const stateText = html => html.replace(/<[^>]*>/g, "");   // в узком окне от состояния остаётся значок, слова – в подсказке
 function stateHtml(it) {
   const s = it.state, l = live[it.id];
   if (s === "running") return snap.stopping ? state("warn", I("loader-circle", "s-spin"), T("Останавливается…"))
@@ -46,19 +47,18 @@ function stateHtml(it) {
   if (s === "unknown") return state("warn", I("triangle-alert"), T("Ошибка настроек"));
   return state("", I("clock"), T("В очереди"));
 }
-// у кого есть имя – цвет свой, без имени – серая точка
-function chip(name, more = "") {
-  const k = voices.findIndex(v => v.name === name);
+// цвет – по номеру k в записи, как в её расшифровке; кого в ней нет – серая точка
+function chip(name, k, more = "") {
   return `<span class="s-person" style="--v:var(${k < 0 ? "--text4" : "--v" + k % 8})"><i></i><span>${esc(name)}${more}</span></span>`;
 }
 // готовая – кто говорит в расшифровке; ждущая – сколько участников (меняется здесь же) и кого отметили в диктофоне
 function crowd(it) {
-  if (it.state === "done") return (it.found || []).map(n => chip(n)).join("") + (it.lost || []).map(n => chip(n, T(" · не найден"))).join("");
+  if (it.state === "done") return (it.found || []).map((n, i) => chip(n, it.numbers[i])).join("") + (it.lost || []).map(n => chip(n, -1, T(" · не найден"))).join("");
   if (it.state === "missing" || it.state === "unknown" || !it.uses_speakers) return "";
   const n = it.clusters > 0 ? it.clusters : 0, can = !it.people_block;
   return (can ? `<button class="s-person num" data-do="num" data-tip="${T`Участников`}" aria-haspopup="listbox" aria-expanded="false" aria-label="${T`Участников: ${n || T("авто")}`}">${I("users")}${n || T("Авто")}</button>`
     : n ? `<span class="s-person num" data-tip="${T`Участников`}">${I("users")}${n}</span>` : "")
-    + it.people.map(p => can ? chip(p).replace(/<\/span>$/, `<button data-do="unperson" data-name="${esc(p)}" data-tip="${T`Убрать`}" aria-label="${T`Убрать: ${esc(p)}`}">${I("x")}</button></span>`) : chip(p)).join("");
+    + it.people.map((p, k) => can ? chip(p, k).replace(/<\/span>$/, `<button data-do="unperson" data-name="${esc(p)}" data-tip="${T`Убрать`}" aria-label="${T`Убрать: ${esc(p)}`}">${I("x")}</button></span>`) : chip(p, k)).join("");
 }
 const openBtn = (it, v, ghost) => v.review ? `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="open" data-tag="${esc(v.tag)}">${T`Открыть`}</button>`
   : `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="folder" data-tag="${esc(v.tag)}" data-tip="${T`Распознана без спикеров: править нечего, текст – в папке`}">${T`Папка`}</button>`;
@@ -82,7 +82,7 @@ function rowHtml(it) {
   return `<div class="s-row-main">${gripHtml(it)}`
     + `<button class="s-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="${T`Слушать ${esc(it.name)}`}">${I("play", "solid")}</button>`
     + `<div style="min-width:0">${titleHtml(it)}<div class="about">${timeHtml(it)}${crowd(it)}</div></div>`
-    + `<div style="min-width:0">${stateHtml(it)}${by}</div>`
+    + `<div class="how" data-say="${stateText(stateHtml(it))}${by ? ", " + esc(modelTitle(top.tag)) : ""}">${stateHtml(it)}${by}</div>`
     + `<div class="s-row-end">${fan}${top ? openBtn(it, top) + (canCopy() ? `<span class="s-split">${copyHtml(top.tag)}</span>` : "") : ""}${menuBtn}</div></div>`
     + notes(it) + (inside ? `<div class="s-more"><div><div class="s-more-in">${inside}</div></div></div>` : "");
 }
@@ -217,7 +217,12 @@ function cutName(e, full = e && e.dataset.name) {
   if (!e.clientWidth || a.scrollWidth <= a.clientWidth) return;
   [a.textContent, b.textContent] = cutText(full, e.clientWidth, getComputedStyle(e)); e.dataset.tip = full;
 }
-function fitRow(e) { cutName(e.querySelector(".s-name")); fitPeople(e.querySelector(".about")); }
+const slim = matchMedia("(max-width:1180px)");
+function fitRow(e) {
+  cutName(e.querySelector(".s-name")); fitPeople(e.querySelector(".about"));
+  const how = e.querySelector(".how");
+  if (how) slim.matches ? how.dataset.tip = how.dataset.say : delete how.dataset.tip;
+}
 function fitRows() {   // только строки у окна; остальные подгоняются, когда до них долистают
   if (tabNow === "t-queue") {
     const b = $("list").getBoundingClientRect();

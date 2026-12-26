@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 
 use crate::pipeline::text_complete;
 use crate::queue::{Item, Queue, Worker};
-use crate::results::{self, Res, AUTO, PARTIAL, SPEAKERS, TEXT};
+use crate::results::{self, Res, AUTO, PARTIAL, REVIEW, SPEAKERS, TEXT};
 use crate::testing::{broken, home, recording, wait_for, Desk, Fake, Tool};
 use crate::{asr, estimate, models, places};
 
@@ -547,6 +547,21 @@ fn who_is_found_and_who_is_not() {
     let p = d.res(0).path(SPEAKERS);
     results::write(&p, "# a\n\n- Борис: 00:00:05 речи, голос 180 Гц\n- Спикер 2: 00:00:02 речи\n\n[00:00:01] Борис: - да\n").unwrap();
     assert_eq!((d.row(0)["found"].clone(), d.row(0)["lost"].clone()), (json!(["Борис", "Спикер 2"]), json!(["Анна", "Вера"]))); // правки – сразу видны
+}
+
+#[test]
+fn a_person_keeps_the_number_when_someone_before_has_no_turns() {
+    let d = Desk::new("q-numbers", &["a.m4a"]);
+    d.run();
+    let res = d.res(0);
+    assert_eq!(d.row(0)["numbers"], json!([0, 1]));
+    let turn = |spk: usize| json!({"spk": spk, "words": [{"w": " да", "s": spk, "e": spk + 1}]});
+    let data = json!({"title": "a", "speakers": [{"name": "Анна"}, {"name": "Борис"}, {"name": "Вера"}], "turns": [turn(0), turn(2)]});
+    results::write(&res.path(REVIEW), &places::pretty(&data)).unwrap();
+    crate::transcript::write_speakers(&res, &data).unwrap();
+    assert_eq!((d.row(0)["found"].clone(), d.row(0)["numbers"].clone()), (json!(["Анна", "Вера"]), json!([0, 2])));
+    results::write(&res.path(SPEAKERS), "# a\n\n- Глеб: 00:00:05 речи\n\n[00:00:01] Глеб: да\n").unwrap(); // поменяли в самом тексте
+    assert_eq!(d.row(0)["numbers"], json!([0]));
 }
 
 #[test]

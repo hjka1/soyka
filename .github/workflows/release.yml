@@ -1,4 +1,4 @@
-# Релиз: метка v0.2.0 -> тесты и установщик -> черновик релиза; опубликовать его – вручную на странице Releases.
+# Релиз: метка v0.2.0 -> тесты и установщик -> подпись обновления -> черновик релиза; опубликовать его – вручную на странице Releases.
 # Запуск кнопкой (Run workflow) – проба: установщик остаётся в файлах запуска, релиза нет.
 name: Release
 
@@ -58,8 +58,16 @@ jobs:
         with:
           name: installer
           path: installer
+      # по этой подписи программа узнаёт своё обновление; Authenticode, когда появится, – раньше: он меняет файл
+      - name: Подпись обновления и latest.json
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        run: |
+          npx --yes @tauri-apps/cli@2.13.1 signer sign --app-version "${GITHUB_REF_NAME#v}" installer/*.exe
+          python3 rust/feed.py "${GITHUB_REF_NAME#v}" installer/*.exe
       - name: Черновик релиза
         run: |
           # описание – начало раздела версии в CHANGELOG.md, до подробностей
           awk -v v="${GITHUB_REF_NAME#v}" '/^## /{on = $2 == v; next} on && /^### /{exit} on' CHANGELOG.md > notes.md
-          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Soyka ${GITHUB_REF_NAME#v}" --notes-file notes.md installer/*.exe
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "Soyka ${GITHUB_REF_NAME#v}" --notes-file notes.md installer/*.exe installer/latest.json

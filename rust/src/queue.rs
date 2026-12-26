@@ -1,5 +1,6 @@
 //! Очередь окна и поток, который распознаёт записи по порядку.
 //! Состояние записи не хранится, а каждый раз выясняется по файлам рядом с ней.
+use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
@@ -11,7 +12,7 @@ use crate::people::same_name;
 use crate::pipeline::{self, Job, Options, Report, Runner, Stop};
 use crate::progress::Progress;
 use crate::rename::{self, RenameError};
-use crate::results::{self, Res, AUTO, PARTIAL, SPEAKERS, TEXT};
+use crate::results::{self, Res, AUTO, PARTIAL, REVIEW, SPEAKERS, TEXT};
 use crate::tools::{Real, Tools};
 use crate::{asr, estimate, live, models, places};
 
@@ -329,6 +330,29 @@ fn found(p: &Path) -> Vec<String> {
     text.lines().skip(1).skip_while(|l| l.is_empty()).map_while(|l| l.strip_prefix("- ")).map(|l| l.split(": ").next().unwrap().to_string()).collect()
 }
 
+/// Их номера в расшифровке – по ним цвета, как в «Правках». Людей без реплик в шапке нет, а номер у них есть.
+fn numbers(res: &Res, found: &[String]) -> Vec<usize> {
+    let mut files: Vec<_> = [REVIEW, AUTO].iter().map(|k| res.path(k)).filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p))).collect();
+    files.sort_by(|a, b| b.0.cmp(&a.0)); // распознали заново – правки старше
+    files.iter().find_map(|(_, p)| {
+        let (names, mut from) = (people_of(p)?, 0);
+        found.iter().map(|n| {
+            from += names[from..].iter().position(|x| x == n)? + 1;
+            Some(from - 1)
+        }).collect()
+    }).unwrap_or_else(|| (0..found.len()).collect())
+}
+
+/// Люди из файла расшифровки. Они записаны перед репликами: весь файл – а в нём каждое слово – для этого не читать.
+fn people_of(p: &Path) -> Option<Vec<String>> {
+    let mut head = vec![];
+    std::fs::File::open(p).ok()?.take(1 << 16).read_to_end(&mut head).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    let list = head.split_once("\"speakers\":")?.1;
+    let list: Value = serde_json::Deserializer::from_str(list).into_iter().next()?.ok()?;
+    list.as_array()?.iter().map(|s| Some(s["name"].as_str()?.trim().to_string())).collect()
+}
+
 /// Отмечены на записи, но в готовой расшифровке их нет.
 fn lost(item: &Item, found: &[String]) -> Vec<String> {
     let mut out: Vec<String> = vec![];
@@ -557,7 +581,11 @@ impl Worker {
             return json!({"state": "missing", "error": "Файл записи не найден"});
         }
         let job = item.job(o);
-        let ready = |tag: &str| json!({"state": "done", "result": tag, "found": found(&Res::of(&item.path, tag).path(SPEAKERS))});
+        let ready = |tag: &str| {
+            let res = Res::of(&item.path, tag);
+            let found = found(&res.path(SPEAKERS));
+            json!({"state": "done", "result": tag, "numbers": numbers(&res, &found), "found": found})
+        };
         // ошибка, после которой осталось место, – из прогона поверх прежнего результата: он готов, а новый – нет
         let broken = !item.error.is_empty() && Res::of(&item.path, &job.tag).path(PARTIAL).exists();
         if !item.restart && !broken && pipeline::done(&job) {

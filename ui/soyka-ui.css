@@ -108,6 +108,9 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .i-folder-open path{transform-origin:2px 20px;transform:skewX(calc(var(--h,0)*-6deg))}
 .i-user-plus line{transform-origin:19px 11px;transform:rotate(calc(var(--h,0)*90deg))}
 .i-list-music path:nth-child(n+4),.i-list-music circle{transform:translateY(calc(var(--h,0)*-2px))}
+.i-copy rect,.i-copy-plus rect{transform:translate(calc(var(--h,0)*1px),calc(var(--h,0)*1px))}
+.i-copy path,.i-copy-plus path{transform:translate(calc(var(--h,0)*-1px),calc(var(--h,0)*-1px))}
+.i-copy-plus line{transform-origin:15px 15px;transform:translate(calc(var(--h,0)*1px),calc(var(--h,0)*1px)) rotate(calc(var(--h,0)*90deg))}
 .i-plus,.i-x{transform:rotate(calc(var(--h,0)*90deg))}
 .i-settings{transform:rotate(calc(var(--h,0)*90deg));transition-duration:.6s}
 .i-sun{transform:rotate(calc(var(--h,0)*45deg))}
@@ -146,6 +149,7 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-btn:is(.primary,.danger){overflow:clip}
 .s-rip{position:absolute;width:20px;height:20px;margin:-10px;border-radius:50%;background:currentColor;pointer-events:none}
 .s-btn:disabled{opacity:.38;cursor:default;pointer-events:none}
+.s-btn.primary:disabled{opacity:1;background:var(--surface2);border-color:var(--border);color:var(--text4)}   /* мятной она станет, когда её можно нажать */
 .s-btn.primary{background:var(--accent);border-color:transparent;color:var(--accent-ink)}
 .s-btn.primary:hover,.s-btn.primary.is-hover{background:var(--accent-hover)}
 .s-btn.ghost{background:none;border-color:transparent}
@@ -214,7 +218,7 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 .s-opt>small .s-ic{width:13px;height:13px}
 .s-dot{flex:none;width:8px;height:8px;border-radius:50%;background:var(--v)}
 .s-opt.danger,.s-opt.danger .s-ic{color:var(--error)}
-.s-opt .s-tick{visibility:hidden;color:var(--live)}
+.s-opt .s-tick{visibility:hidden;color:var(--success)}
 .s-opt[aria-selected="true"] .s-tick{visibility:visible}
 .s-sep{height:1px;margin:6px 12px;background:var(--border)}
 
@@ -345,7 +349,7 @@ dialog.s-dialog[open]{opacity:1;scale:1;transition-duration:var(--t-leave),var(-
 .s-dialog::backdrop{background:var(--scrim);opacity:0;transition:opacity var(--t-leave),display var(--t-leave) allow-discrete,overlay var(--t-leave) allow-discrete}
 .s-dialog[open]::backdrop{opacity:1}
 @starting-style{.s-dialog[open]::backdrop{opacity:0}}
-.s-dialog>h2{margin:0;font-size:30px;line-height:38px;font-weight:var(--thin);letter-spacing:var(--track);text-wrap:balance;overflow-wrap:anywhere}
+.s-dialog>h2{margin:0;font-size:var(--subheading);line-height:24px;font-weight:500;letter-spacing:-.01em;text-wrap:pretty;overflow-wrap:anywhere}
 .s-dialog p{margin:6px 0 0;color:var(--text2);text-wrap:pretty}
 .s-dialog footer{display:flex;justify-content:flex-end;gap:8px;margin-top:26px}
 .s-tip{position:fixed;z-index:90;max-width:280px;padding:6px 12px;border-radius:14px;background:var(--text1);color:var(--background);font:500 var(--caption)/17px var(--font-sans);pointer-events:none;transition:opacity 120ms,scale var(--t-pop) var(--spring-pop),left var(--t-glide) var(--ease-out)}

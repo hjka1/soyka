@@ -1929,6 +1929,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
 
 [[package]]
+name = "minisign-verify"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "beec7eed7f5c4e28fcd0d431e33deda1cc005573e05cf652d00039e7a8877075"
+
+[[package]]
 name = "miniz_oxide"
 version = "0.8.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3151,7 +3157,9 @@ dependencies = [
  "getrandom 0.3.4",
  "hound",
  "libloading 0.8.9",
+ "minisign-verify",
  "native-tls",
+ "semver",
  "serde",
  "serde_json",
  "sha1 0.10.7",

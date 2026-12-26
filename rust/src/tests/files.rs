@@ -26,6 +26,7 @@ fn folders_come_from_settings() {
     assert_eq!(set(json!("общие/модели")), data.join("общие/модели")); // без диска – от папки данных
     if cfg!(windows) {
         assert_eq!(set(json!("/модели")), data.join("модели")); // а не от корня диска
+        assert_eq!(set(json!("C:/программа/../модели")).to_str(), Some(r"C:\модели")); // иначе Проводник откроет «Документы»
     }
     assert_eq!((set(Value::Null), places::settings().unwrap().len()), (data.join("models"), 0));
 }
