@@ -603,7 +603,7 @@ window.SoykaReview = (() => {
       const r = e.getBoundingClientRect(), f = fnd.getBoundingClientRect();   // окно поиска не закрывает найденное
       if (r.bottom > f.top && r.top < f.bottom && r.right > f.left && r.left < f.right)
         box.scrollTop += r.top - (box.getBoundingClientRect().bottom - f.bottom > r.height + 24 ? f.bottom + 12 : f.top - r.height - 12);
-      tell(T`Найдено: ${k + 1} из ${hits.length}` + (note2 ? ` · ${note2}` : ""));
+      tell(T`Найдено: ${k + 1} из ${hits.length}` + (note2 ? `, ${note2}` : ""));
     }
     function findNext(d = 1) {
       remember("q", F("fQ").value);

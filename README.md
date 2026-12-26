@@ -8,10 +8,10 @@
 <p align="center">Turns recordings of meetings, calls, lectures and interviews into text split by speaker. Works on your own computer: no cloud, no account, no subscription.</p>
 
 <p align="center">
-  <a href="https://github.com/hjka1/soyka/releases/latest"><b>Download for Windows</b></a> ·
-  <a href="#install">Install</a> ·
-  <a href="#models">Models</a> ·
-  <a href="#privacy">Privacy</a> ·
+  <a href="https://github.com/hjka1/soyka/releases/latest"><b>Download for Windows</b></a> |
+  <a href="#install">Install</a> |
+  <a href="#models">Models</a> |
+  <a href="#privacy">Privacy</a> |
   <a href="README.ru.md">Русский</a>
 </p>
 
@@ -118,4 +118,4 @@ The program is written in Rust, its window is HTML in Tauri. The steps are in [r
 
 Soyka is under the [MIT License](LICENSE) and grew out of [voice-roles](https://github.com/criocore/voice-roles). Models and libraries belong to their authors: GigaAM (MIT, Sber), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp and ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) is installed next to the program as separate files. The full texts are installed with the program, in `LICENSES.txt`.
 
-<p align="center">Built with Claude Code · <a href="README.ru.md">Русская версия</a></p>
+<p align="center">Built with Claude Code | <a href="README.ru.md">Русская версия</a></p>

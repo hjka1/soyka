@@ -53,7 +53,7 @@ function chip(name, k, more = "") {
 }
 // готовая – кто говорит в расшифровке; ждущая – сколько участников (меняется здесь же) и кого отметили в диктофоне
 function crowd(it) {
-  if (it.state === "done") return (it.found || []).map((n, i) => chip(n, it.numbers[i])).join("") + (it.lost || []).map(n => chip(n, -1, T(" · не найден"))).join("");
+  if (it.state === "done") return (it.found || []).map((n, i) => chip(n, it.numbers[i])).join("") + (it.lost || []).map(n => chip(n, -1, T(" (не найден)"))).join("");
   if (it.state === "missing" || it.state === "unknown" || !it.uses_speakers) return "";
   const n = it.clusters > 0 ? it.clusters : 0, can = !it.people_block;
   return (can ? `<button class="s-person num" data-do="num" data-tip="${T`Участников`}" aria-haspopup="listbox" aria-expanded="false" aria-label="${T`Участников: ${n || T("авто")}`}">${I("users")}${n || T("Авто")}</button>`

@@ -8,10 +8,10 @@
 <p align="center">Превращает записи встреч, созвонов, лекций и интервью в текст, разделённый по говорящим. Работает на вашем компьютере: без облака, регистрации и подписки.</p>
 
 <p align="center">
-  <a href="https://github.com/hjka1/soyka/releases/latest"><b>Скачать для Windows</b></a> ·
-  <a href="#установка">Установка</a> ·
-  <a href="#модели">Модели</a> ·
-  <a href="#конфиденциальность">Конфиденциальность</a> ·
+  <a href="https://github.com/hjka1/soyka/releases/latest"><b>Скачать для Windows</b></a> |
+  <a href="#установка">Установка</a> |
+  <a href="#модели">Модели</a> |
+  <a href="#конфиденциальность">Конфиденциальность</a> |
   <a href="README.md">English</a>
 </p>
 
@@ -116,4 +116,4 @@
 
 Soyka – под [лицензией MIT](LICENSE), выросла из проекта [voice-roles](https://github.com/criocore/voice-roles). Модели и библиотеки принадлежат авторам: GigaAM (MIT, Сбер), Whisper (MIT, OpenAI), Silero VAD (MIT), pyannote segmentation 3.0 (MIT), TitaNet-small (CC-BY-4.0, NVIDIA NeMo), transcribe.cpp и ggml (MIT), sherpa-onnx (Apache-2.0). FFmpeg (LGPL-3.0) ставится рядом с программой отдельными файлами. Полные тексты – в файле `LICENSES.txt` в папке программы.
 
-<p align="center">Сделано с Claude Code · <a href="README.md">English version</a></p>
+<p align="center">Сделано с Claude Code | <a href="README.md">English version</a></p>

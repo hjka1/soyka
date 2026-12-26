@@ -442,7 +442,7 @@ async function openReview(it, tag) {
   if (r.error) return toast(r.error, true);
   if (rvs.has(r.id)) return showReview(r.id);   // пока открывалась, щёлкнули ещё раз
   const x = {id: r.id, rec: it.id, tag, ed: null, el: document.createElement("div"), side: document.createElement("div"), tab: document.createElement("span"),
-    title: `${r.title} · ${modelTitle(tag)}`, name: r.title, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
+    title: `${r.title} – ${modelTitle(tag)}`, name: r.title, status: "", onTime: null, savedEdits: -1, draftTimer: null, draftBody: undefined};
   x.el.hidden = x.side.hidden = true;
   $("rvEditors").append(x.el); $("rvVoices").append(x.side);
   x.tab.className = "etab s-cell";
@@ -474,10 +474,10 @@ function mountReview(x, r) {
   });
   if (shown) { x.ed.show(true); drawRvBar(); }
 }
-function rvStatus(x, t) {   // строка над текстом: модель · что сейчас
+function rvStatus(x, t) {   // строка над текстом: модель – что сейчас
   x.status = t = tr(t);
   if (rv !== x) return;
-  $("rvModel").textContent = modelTitle(x.tag) + (t ? " · " : ""); $("rvSay").textContent = t;
+  $("rvModel").textContent = modelTitle(x.tag) + (t ? " – " : ""); $("rvSay").textContent = t;
 }
 function drawRvBar() {   // кнопки над текстом: отмена, «Применить»; лента в плеере
   const x = rv;
@@ -524,7 +524,7 @@ function flushDraft(x) {
   const n = x.ed.edits;
   return draftOp(x.id, body).then(ok => {   // видно, что правки не пропадут, хоть их ещё не применили
     // только поверх счётчика правок: сообщение о применении не затирать
-    if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && x.status.startsWith(T`правок: ${""}`)) rvStatus(x, T`правок: ${n} · черновик сохранён ${rvTime()}`);
+    if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && x.status.startsWith(T`правок: ${""}`)) rvStatus(x, T`правок: ${n}, черновик сохранён ${rvTime()}`);
   });
 }
 async function leaving() {   // окно закрывается и ждёт: правки, набранные только что, – в черновики
