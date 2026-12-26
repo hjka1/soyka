@@ -10,7 +10,7 @@ use crate::chunks::Span;
 use crate::pipeline::{Options, Report, Stop};
 use crate::session::{self, Listen};
 use crate::speakers::{self, Ask, Roles};
-use crate::{asr, audio, chunks, models, net, recorder, whisper, Segment, Src, Word};
+use crate::{asr, audio, chunks, cpu, models, net, recorder, whisper, Segment, Src, Word};
 
 /// Модель текста, загруженная в память.
 pub trait Engine: Send {
@@ -90,7 +90,7 @@ impl Tools for Real {
         }
         let card = asr::device_of(&o.device)?;
         let card = (o.device != "cpu").then_some(card.description.as_str());
-        Ok(Box::new(whisper::Engine::load(&m.file(models), card, threads)?))
+        Ok(Box::new(whisper::Engine::load(&m.file(models), card, cpu::wide(o.threads) as i32)?))
     }
 
     fn card(&self) -> bool {

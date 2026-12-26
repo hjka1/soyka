@@ -22,7 +22,7 @@ const i18n = (() => {
     if (LANG !== "en" || typeof s !== "string" || !cyr.test(s)) return s;
     const cut = (sep, ok) => {
       for (let i = s.indexOf(sep); i > 0; i = s.indexOf(sep, i + 1)) {
-        const head = s.slice(0, i), rest = s.slice(i + sep.length), a = cyr.test(head) ? whole(head) : sep === ". " ? head : undefined, b = a !== undefined && tr(rest);
+        const head = s.slice(0, i), rest = s.slice(i + sep.length), a = cyr.test(head) ? whole(head) : sep === ". " || ok ? head : undefined, b = a !== undefined && tr(rest);
         if (a !== undefined && (ok || b !== rest)) return a + sep + b;
       }
     };

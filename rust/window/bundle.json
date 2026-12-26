@@ -11,14 +11,13 @@
     "resources": {
       "../target/release/ggml*.dll": "",
       "../target/release/transcribe.dll": "transcribe.dll",
-      "../target/release/soyka_whisper.dll": "soyka_whisper.dll",
       "../target/runtime/*.dll": "",
       "../target/ffmpeg/*": "ffmpeg/",
       "../target/LICENSES.txt": "LICENSES.txt"
     },
     "windows": {
       "webviewInstallMode": {"type": "downloadBootstrapper", "silent": true},
-      "nsis": {"installMode": "currentUser", "languages": ["English", "Russian"], "compression": "lzma"}
+      "nsis": {"installMode": "currentUser", "languages": ["English", "Russian"], "compression": "lzma", "installerHooks": "hooks.nsh"}
     }
   }
 }

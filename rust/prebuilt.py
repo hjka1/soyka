@@ -1,29 +1,20 @@
-"""Готовые библиотеки для сборки на Rust -> rust\\target. Vulkan SDK для них не нужен.
+"""transcribe.cpp и ggml для сборки на Rust, из пакета Python -> rust\\target\\transcribe (TRANSCRIBE_DIR). Vulkan SDK не нужен.
 
-    venv\\Scripts\\python rust\\prebuilt.py [transcribe | ggml]    # без слова – обе
+    venv\\Scripts\\python rust\\prebuilt.py
 
-- target\\transcribe (TRANSCRIBE_DIR): transcribe.cpp из пакета Python.
-  Нужны dumpbin и lib из Visual Studio с C++ (ищутся сами).
-- target\\ggml: ggml для движка Whisper (whisper/), 21 МБ с GitHub, сборка из проекта vibe.
+Нужны dumpbin и lib из Visual Studio с C++ (ищутся сами).
 """
-import hashlib
-import io
 import json
 import os
 import re
 import shutil
 import subprocess
 import sys
-import tarfile
-import urllib.request
 from pathlib import Path
 
 import transcribe_cpp_native
 
 VSWHERE = Path(os.environ["ProgramFiles(x86)"]) / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
-
-GGML = "https://github.com/thewh1teagle/vibe/releases/download/libraries-ggml-v0.22.0-r9/ggml-libs-windows-amd64-msvc.tar.gz"
-GGML_SHA256 = "c1408655a2f67ae9232eb156f9e19c9a7428c4de5c034f666210499e1caa449f"
 
 
 def vs_tools() -> Path:
@@ -34,19 +25,6 @@ def vs_tools() -> Path:
     if not found:
         sys.exit("Нет Visual Studio Build Tools с C++")
     return max(found, key=lambda p: [int(n) for n in p.parents[3].name.split(".")]).parent
-
-
-def ggml(dst: Path) -> None:
-    with urllib.request.urlopen(GGML, timeout=60) as r:
-        data = r.read()
-    if hashlib.sha256(data).hexdigest() != GGML_SHA256:
-        sys.exit("ggml: архив не совпал с проверенным")
-    (dst / "lib").mkdir(parents=True, exist_ok=True)
-    with tarfile.open(fileobj=io.BytesIO(data)) as tar:
-        for m in tar.getmembers():
-            if m.isfile() and m.name.endswith(".lib"):
-                (dst / "lib" / Path(m.name).name).write_bytes(tar.extractfile(m).read())
-    print(f"ggml -> {dst}")
 
 
 def transcribe(dst: Path) -> None:
@@ -71,10 +49,4 @@ def transcribe(dst: Path) -> None:
 
 
 if __name__ == "__main__":
-    target = Path(__file__).resolve().parent / "target"
-    parts = {"transcribe": transcribe, "ggml": ggml}
-    chosen = sys.argv[1:] or list(parts)
-    if unknown := set(chosen) - set(parts):
-        sys.exit(f"Не знаю такой части: {', '.join(unknown)}")
-    for name in chosen:
-        parts[name](target / name)
+    transcribe(Path(__file__).resolve().parent / "target" / "transcribe")

@@ -24,10 +24,16 @@ fn rank(kind: &str, device: tc::DeviceType, memory: u64) -> Option<(bool, u64)> 
     (kind == "vulkan" && matches!(device, tc::DeviceType::Gpu | tc::DeviceType::Igpu)).then_some((device == tc::DeviceType::Gpu, memory))
 }
 
-/// Устройство по ключу: cpu или vulkan.
-pub fn device_of(key: &str) -> Result<tc::Device> {
+/// Загрузить устройства ggml: они общие у transcribe.cpp и Whisper. Повторный вызов ничего не меняет.
+pub fn start_ggml() -> Result<()> {
     tc::disable_logging();
     tc::init_backends_default().context("transcribe.cpp не загрузился")?;
+    Ok(())
+}
+
+/// Устройство по ключу: cpu или vulkan.
+pub fn device_of(key: &str) -> Result<tc::Device> {
+    start_ggml()?;
     let found = match key {
         "cpu" => tc::devices().into_iter().find(|d| d.kind == "cpu"),
         "vulkan" => vulkan_card(tc::devices()),

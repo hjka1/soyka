@@ -2,7 +2,7 @@
 
     venv\\Scripts\\python rust\\licenses.py
 
-Крейты – из cargo metadata обоих проектов, их тексты – из исходников в кэше cargo; библиотеки C++ – из пакетов Python и
+Крейты – из cargo metadata, их тексты – из исходников в кэше cargo; библиотеки C++ – из пакетов Python и
 папки licenses\\ (чего нет ни там, ни там). Без текста лицензии у чего-нибудь файл не собирается.
 """
 import json
@@ -13,16 +13,15 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SITE = Path(sysconfig.get_path("purelib"))
-OWN = {"soyka-probe", "soyka-window", "soyka-whisper"}
+OWN = {"soyka-probe", "soyka-window"}
 # в пакете нет файла лицензии: текст – из репозитория авторов
 BORROWED = {"webview2-com": "webview2-com", "webview2-com-sys": "webview2-com", "webview2-com-macros": "webview2-com", "alloc-stdlib": "alloc-stdlib"}
 MPL = "Mozilla Public License Version 2.0"
 
 # библиотеки не из Rust: название, откуда, лицензия, тексты
 NATIVE = [
-    ("transcribe.cpp 0.6.0", "https://github.com/handy-computer/transcribe.cpp", "MIT", [SITE / "transcribe_cpp_native-0.6.0.dist-info/licenses"]),
-    ("whisper-rs from the vibe project, modified (a port of whisper.cpp)", "https://github.com/thewh1teagle/vibe", "MIT", [HERE / "whisper/engine/LICENSE"]),
-    ("ggml", "https://github.com/ggml-org/ggml", "MIT", [HERE / "whisper/ggml-sys/LICENSE"]),
+    ("transcribe.cpp 0.6.0 and ggml", "https://github.com/handy-computer/transcribe.cpp", "MIT", [SITE / "transcribe_cpp_native-0.6.0.dist-info/licenses"]),
+    ("Whisper: word timing, decoding rules, lists of tokens and attention heads", "https://github.com/openai/whisper", "MIT", [HERE / "licenses/whisper.txt"]),
     ("sherpa-onnx 2.0.1; with it kaldi-native-fbank, kaldi-decoder, kaldifst, OpenFst, simple-sentencepiece (all Apache-2.0)",
      "https://github.com/k2-fsa/sherpa-onnx", "Apache-2.0", [SITE / "sherpa_onnx-2.0.1.dist-info/licenses/LICENSE"]),
     ("KISS FFT", "https://github.com/mborgerding/kissfft", "BSD-3-Clause", [HERE / "licenses/kissfft.txt"]),
@@ -69,13 +68,10 @@ def crate_texts(p: dict) -> list[str]:
 
 
 def main() -> None:
-    found = {**crates(HERE / "Cargo.toml", "soyka-window"), **crates(HERE / "whisper" / "Cargo.toml", "soyka-whisper")}
-    local = {"whisper-rs", "ggml-rs-sys"}  # лежат у нас и названы в NATIVE
+    found = crates(HERE / "Cargo.toml", "soyka-window")
     texts, lost = {}, []  # текст -> чей
     mpl = next(t for p in found.values() for t in crate_texts(p) if t.startswith(MPL))
     for (name, version), p in sorted(found.items()):
-        if name in local:
-            continue
         got = crate_texts(p) or ([mpl] if p["license"] == "MPL-2.0" else [])
         if not got:
             lost.append(f"{name} {version}: {p['license']}")
@@ -84,7 +80,7 @@ def main() -> None:
     out = ["Licenses of Soyka and of the libraries inside it", "", MODELS, "",
            "FFmpeg (LGPL-3.0) reads and writes sound. It is a separate program in the ffmpeg folder, next to its license.",
            "You can replace it with your own build. Sources: https://github.com/BtbN/FFmpeg-Builds and https://ffmpeg.org.",
-           "The C++ runtime (msvcp140, vcruntime140, vcomp140) belongs to Microsoft and is distributed under the Visual Studio terms.",
+           "The C++ runtime (msvcp140, vcruntime140) belongs to Microsoft and is distributed under the Visual Studio terms.",
            "Parts under MPL-2.0 are unmodified; their sources are in the linked repositories."]
     line = "=" * 100
     for title, url, kind, places in NATIVE:
@@ -98,7 +94,7 @@ def main() -> None:
         sys.exit("нет текста лицензии:\n" + "\n".join(lost))
     dst = HERE / "target" / "LICENSES.txt"
     dst.write_text("\n".join(out) + "\n", encoding="utf-8-sig")
-    print(f"крейтов {len(found) - len(local)}, текстов {len(texts)}, {dst.stat().st_size // 1024} КБ -> {dst}")
+    print(f"крейтов {len(found)}, текстов {len(texts)}, {dst.stat().st_size // 1024} КБ -> {dst}")
 
 
 if __name__ == "__main__":

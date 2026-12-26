@@ -2,7 +2,7 @@
 
     venv\\Scripts\\python rust\\installer.py
 
-Сам собирает программу; до него – prebuilt.py и whisper\\build.bat (README.md). Первый раз качает FFmpeg (LGPL, 83 МБ, GitHub BtbN), сборщик
+Сам собирает программу; до него – prebuilt.py (README.md). Первый раз качает FFmpeg (LGPL, 83 МБ, GitHub BtbN), сборщик
 Tauri (17 МБ, npm) и сам NSIS (2,4 МБ, GitHub tauri-apps, это делает Tauri). Состав – window/bundle.json. Модели не входят.
 """
 import hashlib
@@ -24,7 +24,7 @@ TAURI = "@tauri-apps/cli@2.13.1"
 # сборки последнего дня месяца BtbN не удаляет
 FFMPEG = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-11-30-12-45/ffmpeg-n9.1-7-gb19b76de55-win64-lgpl-shared-9.1.zip"
 FFMPEG_SHA256 = "6a8af335105d39a89a4314b03d913e5e2d37a54301ba3c88e9d4a02b04fdced7"
-NEEDED = ("soyka.exe", "transcribe.dll", "ggml-vulkan.dll", "soyka_whisper.dll")
+NEEDED = ("soyka.exe", "transcribe.dll", "ggml.dll", "ggml-vulkan.dll")
 
 
 def ffmpeg(dst: Path) -> None:
@@ -46,9 +46,9 @@ def ffmpeg(dst: Path) -> None:
 def runtime(dst: Path) -> None:
     """Среда C++ для ggml и transcribe.cpp: на чистой Windows её нет. Класть рядом с программой Microsoft разрешает."""
     redist = sorted((vs_tools().parents[5] / "Redist" / "MSVC").glob("*/x64/Microsoft.VC*.CRT"))[-1]
-    openmp = next(redist.parent.glob("Microsoft.VC*.OpenMP"))
-    dst.mkdir(exist_ok=True)
-    for f in [redist / "msvcp140.dll", redist / "vcruntime140.dll", redist / "vcruntime140_1.dll", openmp / "vcomp140.dll"]:
+    shutil.rmtree(dst, ignore_errors=True)  # в установщик попадает вся папка, а от прошлой сборки там бывает лишнее
+    dst.mkdir()
+    for f in [redist / "msvcp140.dll", redist / "vcruntime140.dll", redist / "vcruntime140_1.dll"]:
         shutil.copy2(f, dst)
 
 

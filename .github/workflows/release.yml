@@ -33,9 +33,6 @@ jobs:
       # из пакетов – transcribe.cpp и тексты лицензий
       - run: python -m pip install -r rust/requirements.txt
       - run: python rust/prebuilt.py
-      - name: Движок Whisper
-        shell: cmd
-        run: rust\whisper\build.bat
       - run: python rust/installer.py
       - uses: actions/upload-artifact@v7
         with:

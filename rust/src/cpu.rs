@@ -44,6 +44,17 @@ fn threads_of(cores: &[(u8, Vec<(u16, usize)>)]) -> usize {
     cores.iter().filter(|c| c.0 == top).flat_map(|c| &c.1).map(|m| m.1.count_ones() as usize).sum()
 }
 
+/// Whisper считает на всех ядрах (FullSpeed): к потокам быстрых – по потоку на половину экономных, остальные – другим
+/// программам. Кодировщик large-v3-turbo от этого быстрее на 12% (i5-13500H, 2026-12-26). Заданное вручную число – как есть.
+pub fn wide(threads: usize) -> usize {
+    if threads == self::threads() { wide_of(threads, &cores()) } else { threads }
+}
+
+fn wide_of(threads: usize, cores: &[(u8, Vec<(u16, usize)>)]) -> usize {
+    let top = cores.iter().map(|c| c.0).max().unwrap_or(0);
+    threads + cores.iter().filter(|c| c.0 != top).count() / 2
+}
+
 /// Закрепить программу за быстрыми ядрами гибридного процессора.
 #[cfg(windows)]
 pub fn pin(threads: usize) {
@@ -80,7 +91,7 @@ pub fn full_speed() {
 #[cfg(not(windows))]
 pub fn full_speed() {}
 
-/// То же для всей программы, пока значение живо: потоки движка Whisper (OpenMP) сами этого не просят, и не на переднем
+/// То же для всей программы, пока значение живо: движок Whisper сам этого не просит, и не на переднем
 /// плане он считает вдвое дольше. Насовсем нельзя: onnxruntime (разметка голосов) от этого медленнее. И закрепление за
 /// быстрыми ядрами (pin) ему во вред, в отличие от GigaAM: на всех ядрах текст готов на 15% раньше (i5-13500H).
 pub struct FullSpeed(usize); // прежнее закрепление
@@ -158,6 +169,8 @@ mod tests {
         assert_eq!(threads_of(&[core(0, 0b11), core(0, 0b1100)]), 2); // обычный: по одному на ядро
         assert!((1..=8).contains(&threads_of(&[]))); // Windows не сказала
         assert!(threads() >= 1);
+        assert_eq!(wide_of(4, &[core(1, 0b11), core(1, 0b1100), core(0, 1 << 4), core(0, 1 << 5)]), 5);
+        assert_eq!(wide_of(2, &[core(0, 0b11), core(0, 0b1100)]), 2);
     }
 
     #[test]

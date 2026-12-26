@@ -1,7 +1,6 @@
-# soyka на Rust: распознавание, спикеры, очередь (эта папка), окно (window/) и движок Whisper (whisper/, собирается отдельно). Как собрать и что проверено – README.md.
+# soyka на Rust: распознавание, спикеры, очередь (эта папка), окно (window/). Как собрать и что проверено – README.md.
 [workspace]
 members = ["window"]
-exclude = ["whisper"]
 
 # версия программы – только здесь: её берут окно, установщик и сборка релиза
 [workspace.package]
@@ -17,9 +16,9 @@ publish = false
 anyhow = "1"
 bzip2 = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
+flate2 = "1"
 getrandom = "0.3"
 hound = "3.5"
-libloading = "0.8"
 minisign-verify = "0.3"
 semver = "1"
 serde = "1"

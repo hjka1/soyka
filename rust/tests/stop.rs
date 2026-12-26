@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use soyka_probe::pipeline::{Job, Options, Report, Runner, Stop, STAGE_TEXT};
-use soyka_probe::{models, places, whisper};
+use soyka_probe::{models, places};
 
 /// Останавливает из другого потока, когда дошло до доли этапа; перед этим – пауза на секунду.
 struct At<'a> {
@@ -59,7 +59,6 @@ fn pause_stop_continue() {
     std::fs::create_dir_all(&dir).unwrap();
     let recording = dir.join(source.file_name().unwrap());
     std::fs::copy(&source, &recording).unwrap();
-    whisper::FOLDER.set(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("target").join("release")).unwrap();
     let mut opts = Options { device: std::env::var("SOYKA_TEST_DEVICE").unwrap_or("cpu".into()), ..Default::default() };
     if let Ok(key) = std::env::var("SOYKA_TEST_MODEL") {
         opts.choose(models::get(&key).unwrap());
