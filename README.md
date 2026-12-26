@@ -67,16 +67,18 @@ Recognition runs on the processor or on a graphics card with Vulkan support: Int
 
 ### Speed and accuracy
 
-Time to transcribe a 30-minute recording and the share of words recognized correctly. Measurements are in progress, the table is being filled in.
+**Russian speech.** Time to transcribe a 30-minute recording and the share of words recognized correctly. Measured on one work meeting with three speakers, each cell is minutes:seconds and accuracy. Empty cells are not measured yet.
 
 | Model | Core i5-13500H | Core i5-13450HX | Ryzen 7 7800X3D | Iris Xe | RTX 5050 | RTX 4070 |
 |---|---|---|---|---|---|---|
-| GigaAM v4 |  |  |  |  |  |  |
-| GigaAM Multilingual-v2 |  |  |  |  |  |  |
-| Whisper small |  |  |  |  |  |  |
-| Whisper medium |  |  |  |  |  |  |
-| Whisper large-v3-turbo |  |  |  |  |  |  |
-| Whisper large-v3 |  |  |  |  |  |  |
+| GigaAM v4 | 3:46, 79% |  |  | 2:57, 79% |  |  |
+| GigaAM Multilingual-v2 | 6:51, 80% |  |  | 4:30, 80% |  |  |
+| Whisper small | 8:34, 74% |  |  | 6:24, 73% |  |  |
+| Whisper medium | 20:11, ≈77% |  |  | 11:33, ≈77% |  |  |
+| Whisper large-v3-turbo | 21:15, 80% |  |  | 9:42, 80% |  |  |
+| Whisper large-v3 | 41:21, 78% |  |  | 15:50, 78% |  |  |
+
+The accuracy of Whisper medium (≈) is an estimate: the reference transcript was corrected from its own text, so a direct count overstates it. The estimate comes from how far each Whisper model differs from GigaAM.
 
 ## Where the files are
 
