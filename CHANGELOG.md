@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Whisper runs on our own engine. The text is as accurate as before, and words are placed in time more precisely: 3–7% of them are off by half a second or more, it used to be 16–26%
+- Whisper is as fast as before or faster, up to 19% less time, depending on the model and the device
+- The program takes about 58 MB less on disk
+
+---
+
+- Whisper работает на собственном движке. Текст такой же точный, как раньше, а время слов точнее: на полсекунды и больше ошибаются 3–7 % слов, раньше было 16–26 %
+- Whisper не медленнее прежнего, а местами тратит на 19 % меньше времени: зависит от модели и устройства
+- Программа занимает на диске примерно на 58 МБ меньше
+
 ## 0.2.0 (2026-12-26)
 
 The first release.
