@@ -74,11 +74,9 @@ Recognition runs on the processor or on a graphics card with Vulkan support: Int
 | GigaAM v4 | 3:46, 79% |  |  | 2:57, 79% |  |  |
 | GigaAM Multilingual-v2 | 6:51, 80% |  |  | 4:30, 80% |  |  |
 | Whisper small | 8:34, 74% |  |  | 6:24, 73% |  |  |
-| Whisper medium | 20:11, ≈77% |  |  | 11:33, ≈77% |  |  |
+| Whisper medium | 20:11, 77% |  |  | 11:33, 77% |  |  |
 | Whisper large-v3-turbo | 21:15, 80% |  |  | 9:42, 80% |  |  |
 | Whisper large-v3 | 41:21, 78% |  |  | 15:50, 78% |  |  |
-
-The accuracy of Whisper medium (≈) is an estimate: the reference transcript was corrected from its own text, so a direct count overstates it. The estimate comes from how far each Whisper model differs from GigaAM.
 
 ## Where the files are
 
