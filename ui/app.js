@@ -46,7 +46,7 @@ window.soyka = {
       case "stages": if (live[id]) live[id].stages = e.stages; renderRunning(); break;
       case "stage": if (live[id]) Object.assign(live[id], {index: e.index, frac: 0, what: ""}); renderRunning(); break;
       case "progress": if (live[id]) Object.assign(live[id], {frac: e.frac, what: e.what}); renderRunning(); break;
-      case "wave": { const it = snap && itemOf(id); if (it) { it.wave = e.wave; drawBig(calmNow() ? 0 : performance.now()); } break; }   // звук прочитан: волна поднимается
+      case "wave": { const it = snap && itemOf(id); if (it) { it.wave = e.wave; drawBig(); } break; }   // звук прочитан: волна поднимается
       case "status": setStatus(e.text); break;
       case "loading": fatalOff(); setStatus(T("Модель загружается в память…")); refresh(); break;
       case "loaded": setStatus(""); break;
@@ -686,17 +686,20 @@ document.addEventListener("keydown", e => {   // Ctrl+S во вкладке пр
 });
 
 // ---------------------------------------------------------------- ход: волны, лента плеера, звучащее слово
-// 24–40 раз в секунду и только то, что на экране; ничего не идёт – почти спит. Под настройками волну не видно, а размытие над ней стоило бы дорого
+// Ход распознавания – каждый кадр экрана (но не чаще 72 раз в секунду), остальное 24–40 раз в секунду, и только то, что на экране; ничего не идёт – почти спит.
+// Под настройками волну не видно, а размытие над ней стоило бы дорого
 let beatAt = 0;
 function beat(t) {
+  if (t - beatAt < 12) return requestAnimationFrame(beat);
   const dt = Math.min(1, (t - beatAt) / 1000), q = tabNow === "t-queue", it = snap && itemOf(snap.running), run = q && !!it && !snap.paused && !snap.stopping, hears = playing();
   const covered = document.querySelector("dialog[open]"), busy = tabNow === "t-rec" || rec.recording || hears || over > 0 || run;
-  setTimeout(() => requestAnimationFrame(beat), !busy ? 160 : q && !rec.recording ? 42 : 24); beatAt = t;
+  if (run && !over && !covered && !calmNow()) requestAnimationFrame(beat); else setTimeout(() => requestAnimationFrame(beat), !busy ? 160 : q && !rec.recording ? 42 : 24);
+  beatAt = t;
   if (rec.recording || tabNow === "t-rec") glass.deck(tabNow === "t-rec" && !covered ? $("tape") : null, dt, rec.recording, ["mic", "sys"].map(s => rec.recording && rec.on[s] ? meter(rec.levels[s] || 0) : 0));
   if (hears && !covered) hearNow();
   if (over && !calmNow()) drawHush(t);
   if (!run || over || covered) return;
-  drawBig(calmNow() ? 0 : t);
+  drawBig();
   const dot = !calmNow() && document.querySelector(".now .run>i"); if (dot) dot.style.opacity = (.68 + .32 * Math.cos(t / 255)).toFixed(2);
 }
 addEventListener("load", () => requestAnimationFrame(beat));

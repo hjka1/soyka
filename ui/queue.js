@@ -181,12 +181,24 @@ function empty() {
   drawHush(0);
 }
 const drawHush = t => glass.hush($("hush"), rise, aimX, calmNow() ? 0 : t);
-function drawBig(t = 0) {   // большая карточка: t – время для дрожи листьев у бегунка; меняется только то, что изменилось
+// Ход приходит рывками, раз в кусок записи, а черта скользит: догоняет пружиной без отскока, и тем медленнее, чем реже вести.
+// Отстаёт примерно на одну весть, зато не останавливается между ними. Проценты и время – там, где черта
+const ride = {id: "", moves: false, at: 0, speed: 0, goal: 0, news: 0, gap: 1, t: 0};   // news – когда была весть (0 – ещё не было), gap – с между ними, t – последний кадр
+function glide(it, goal, t) {
+  const same = ride.id === it.id, moves = !!t && it.state === "running" && !snap.paused && !snap.stopping;
+  if (same && it.state === "running" && !live[it.id]) return ride.at;   // уже остановлена или готова, а список ещё прежний
+  if (!moves || !ride.moves || !same || goal < ride.at) { Object.assign(ride, {id: it.id, moves, at: goal, speed: 0, goal, news: 0, gap: 1, t}); return goal; }
+  if (goal !== ride.goal) { if (ride.news) ride.gap += (Math.max(.4, Math.min(20, (t - ride.news) / 1000)) - ride.gap) * .4; ride.goal = goal; ride.news = t; }
+  const dt = Math.max(0, t - ride.t) / 1000, k = 2.2 / ride.gap, far = ride.at - goal, push = ride.speed + k * far, e = Math.exp(-k * dt);   // точный шаг: от частоты кадров не зависит
+  ride.at = Math.min(goal, goal + (far + push * dt) * e); ride.speed = (ride.speed - k * push * dt) * e; ride.t = t;
+  return ride.at;
+}
+function drawBig(t = calmNow() ? 0 : performance.now()) {   // большая карточка: t – время для дрожи листьев у черты, 0 – без движения; меняется только то, что изменилось
   const it = itemOf(bigNow), e = it && rows.get(it.id), c = e && e.querySelector(".wave");
   if (!c) return;
-  const s = doneOf(it), put = (q, v) => { const x = e.querySelector(q); if (x && x.textContent !== v) x.textContent = v; };
+  const s = glide(it, doneOf(it), t), put = (q, v) => { const x = e.querySelector(q); if (x && x.textContent !== v) x.textContent = v; };
   put("[data-done]", String(Math.min(99, Math.floor(s * 100)))); put("[data-at]", it.duration ? hm(s * it.duration) : "");
-  if (tabNow === "t-queue") glass.wave(c, s, it.id, t, it.wave);
+  if (tabNow === "t-queue") glass.wave(c, s, it.id, ride.moves ? ride.t : 0, it.wave);
 }
 function tick() { drawBig(); drawFootText(); drawTotal(); }   // ход записи в работе: события идут часто, поэтому меняются только числа
 function renderRunning() { const it = snap && itemOf(snap.running); if (it && !lift && !turning) drawRow(it); tick(); renderRecJob(); }

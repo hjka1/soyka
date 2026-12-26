@@ -121,21 +121,37 @@ const glass = (() => {
     return shaped[2];
   }
   const LOW = .1;
-  // большая карточка: распознанное светится, остальное – призрак. Дрожат только листья у черты
+  // большая карточка: распознанное светится, остальное – призрак. Дрожат только листья у черты, она скользит без остановок, поэтому
+  // остальные листья и свечение – готовые формы: с чертой меняется лишь их окраска, а размытие считается один раз
   let flat = "", riseAt = -1e9;   // у какой записи волны ещё не было и когда она появилась
-  const still = document.createElement("canvas"); let stillKey = "", stillFor = null;
+  const cold = document.createElement("canvas"), form = document.createElement("canvas"), hot = document.createElement("canvas"); let formKey = "", hotAt = -9, shownOn = null;
   function wave(c, part, id, t, text) {
     const d = devicePixelRatio, w = c.clientWidth, h = c.clientHeight; if (!w) return;
-    const step = 9, mid = h / 2, head = Math.round(w * part * d) / d, n = Math.ceil(w / step), D = dark(), high = text ? shape(text, n) : null, close = i => Math.abs(i * step - head) < 80;
+    const step = 9, mid = h / 2, head = Math.max(0, Math.min(w, w * part)), n = Math.ceil(w / step), D = dark(), high = text ? shape(text, n) : null;
     if (!high) flat = id; else if (flat === id) { flat = ""; riseAt = t ? performance.now() : -1e9; }
     const up = 1 - (1 - Math.min(1, (performance.now() - riseAt) / 700)) ** 3;   // звук прочитан – листья вырастают
-    const amp = i => { const near = Math.max(0, 1 - Math.abs(i * step - head) / 70); return (h / 2 - 8) * Math.min(1, (high ? mix(LOW, high[i], up) : LOW) * (1 + near * .2 * Math.sin(t / 260 + i))); };
-    const run = (g, a, b, fill, which, more) => { g.save(); g.beginPath(); g.rect(a, 0, b - a, h); g.clip(); g.fillStyle = fill; Object.assign(g, more); g.beginPath(); for (let i = 0; i <= n; i++) if (which(i)) leaf(g, i * step, mid, amp(i)); g.fill(); g.restore(); };
+    const amp = (i, near = 0) => (h / 2 - 8) * Math.min(1, (high ? mix(LOW, high[i], up) : LOW) * (1 + near * .2 * Math.sin(t / 260 + i)));
+    const leaves = (g, a, b, live) => { g.beginPath(); for (let i = Math.max(0, a); i <= Math.min(n, b); i++) leaf(g, i * step, mid, amp(i, live ? Math.max(0, 1 - Math.abs(i * step - head) / 70) : 0)); g.fill(); };
     const ghost = D ? "rgb(170 198 245/.2)" : "rgb(40 72 130/.2)", warmth = g => { const l = g.createLinearGradient(0, 0, Math.max(1, head), 0); l.addColorStop(0, D ? "rgb(150 84 170/.35)" : "rgb(170 110 190/.35)"); l.addColorStop(.35, D ? "#c85a9e" : "#c94f93"); l.addColorStop(.8, "#f0567c"); l.addColorStop(1, "#ff6a55"); return l; };
-    const key = [w, h, d, D, head, id, text, up].join(), whole = key !== stillKey || stillFor !== c;
-    if (key !== stillKey) { stillKey = key; const [g] = fit(still, w, h), hot = warmth(g), far = i => !close(i); run(g, head, w, ghost, far); run(g, 0, w, hot, i => i * step <= head, {filter: "blur(14px)", globalAlpha: D ? .55 : .3}); run(g, 0, head, hot, far); }
-    let g, x = 0, W = w; if (whole) { [g] = fit(c); stillFor = c; } else { g = c.getContext("2d"); x = Math.max(0, Math.floor(head / 2) * 2 - 96); W = Math.min(192, w - x); g.clearRect(x, 0, W, h); }
-    g.drawImage(still, x * d, 0, W * d, h * d, x, 0, W, h); run(g, head, w, ghost, close); run(g, 0, head, warmth(g), close); line(g, Math.max(1, Math.min(w - 1, head)), h, 2);   // черта, а не кружок: ход распознавания не перетащить
+    const key = [w, h, d, D, id, text, up].join(), fresh = key !== formKey, whole = fresh || shownOn !== c || Math.abs(head - hotAt) >= 2;
+    if (fresh) {   // form – две полосы одна под другой: свечение и листья
+      formKey = key; let [g] = fit(cold, w, h); g.fillStyle = ghost; leaves(g, 0, n);
+      [g] = fit(form, w, h * 2); g.save(); g.beginPath(); g.rect(0, 0, w, h); g.clip(); g.filter = "blur(14px)"; leaves(g, 0, n); g.restore(); g.translate(0, h); leaves(g, 0, n);
+    }
+    if (whole) {   // окраска тянется до черты; на сдвиг меньше двух точек разницы не видно
+      hotAt = head; const [g] = fit(hot, w, h * 2); g.drawImage(form, 0, 0, w * d, h * d * 2, 0, 0, w, h * 2);
+      const paint = (y, fill, more) => { g.save(); g.beginPath(); g.rect(0, y, w, h); g.clip(); g.globalCompositeOperation = more; g.fillStyle = fill; g.fillRect(0, y, w, h); g.restore(); };
+      const fade = g.createLinearGradient(head - 14, 0, head + 18, 0); fade.addColorStop(0, `rgb(0 0 0/${D ? .55 : .3})`); fade.addColorStop(1, "rgb(0 0 0/0)");
+      paint(0, warmth(g), "source-in"); paint(0, fade, "destination-in"); paint(h, warmth(g), "source-in");
+    }
+    let g, x = 0, W = w; if (whole) { [g] = fit(c); shownOn = c; } else { g = c.getContext("2d"); x = Math.max(0, Math.floor(head / 2) * 2 - 100); W = Math.min(200, w - x); }
+    const a = Math.ceil((head - 80) / step), b = Math.floor((head + 80) / step), lo = Math.max(0, (a - .5) * step), hi = Math.min(w, (b + .5) * step);   // между листьями a и b – живые
+    const band = (from, to, draw) => { if (to <= from) return; g.save(); g.beginPath(); g.rect(from, 0, to - from, h); g.clip(); draw(); g.restore(); };
+    g.save(); g.beginPath(); g.rect(x, 0, W, h); g.clip(); if (!whole) g.clearRect(x, 0, W, h);
+    const strip = (from, y) => g.drawImage(from, x * d, y * d, W * d, h * d, x, 0, W, h);
+    strip(hot, 0); band(0, lo, () => strip(hot, h)); band(hi, w, () => strip(cold, 0));
+    band(head, w, () => { g.fillStyle = ghost; leaves(g, a, b, true); }); band(0, head, () => { g.fillStyle = warmth(g); leaves(g, a, b, true); });
+    g.restore(); line(g, Math.max(1, Math.min(w - 1, head)), h, 2);   // черта, а не кружок: ход распознавания не перетащить
   }
 
   // лента в плеере: пройденное ярче. talk – кто когда говорит [с, по, номер цвета] по порядку; без него – одним цветом
