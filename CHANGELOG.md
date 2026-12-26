@@ -13,8 +13,6 @@ The first release.
 
 **Installing:** download `Soyka_0.2.0_x64-setup.exe` below and run it. The file is not signed yet, so Windows may show a warning: press "More info", then "Run anyway".
 
-**[Code signing policy](https://github.com/hjka1/soyka#code-signing-policy):** free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). The project has applied for it; this version is not signed.
-
 ---
 
 Первая версия.

@@ -105,7 +105,7 @@ Saved voices identify people, so treat them, and the transcripts, as personal da
 
 ## Code signing policy
 
-Installers are built by [GitHub Actions](.github/workflows/release.yml) from the source code in this repository. Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org): the project has applied for it, and the installers published so far are not signed.
+Installers are built by [GitHub Actions](.github/workflows/release.yml) from the source code in this repository. They are not signed yet.
 
 - Committer, reviewer and approver of releases: [hjka1](https://github.com/hjka1)
 - Privacy policy: [above](#privacy)
