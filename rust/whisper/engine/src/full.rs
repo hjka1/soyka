@@ -11,7 +11,7 @@ use crate::encode::{encode, Runtime};
 use crate::lang;
 use crate::mel::{log_mel_spectrogram, CHUNK_SIZE};
 use crate::model::Model;
-use crate::repetition::{feeds_prompt, normalized_text, RepeatGuard, Verdict};
+use crate::repetition::{feeds_prompt, normalized_text, stock_phrase, RepeatGuard, Verdict};
 use crate::sampling::{
     compute_logprobs, compute_probs, process_logits, sample_token, sample_token_topk, sequence_score, sequence_tokens_equal,
 };
@@ -21,6 +21,11 @@ use crate::{Error, FullCallbacks, FullParams, FullSegment, SamplingStrategy};
 
 /// `whisper.cpp`'s cutoff above which history conditioning is dropped.
 const HISTORY_CONDITIONING_TEMP_CUTOFF: f32 = 0.5;
+/// A rest shorter than this (centiseconds) is not believed when it is a line from subtitles (soyka).
+const TAIL: i32 = 500;
+/// And a rest shorter than this is believed only from the first attempt: made-up lines take 1-1.5 s, while real words
+/// that needed another attempt took about 2 s. Probabilities do not tell them apart.
+const SHORT_TAIL: i32 = 160;
 
 struct BeamCandidate {
     decoder_idx: usize,
@@ -614,7 +619,17 @@ pub(crate) fn full(
             if dropped {
                 tracing::info!(seek, "dropping a window that repeats the previous one over non-speech");
             }
+            // soyka: a short rest the model is not sure of at once is a breath or noise; there it makes up lines
+            // from subtitles ("Thanks for watching", names of editors), large-v3-turbo at the first attempt too
+            let left = seek_end - seek;
+            let made_up = params.finish_tail
+                && seek > seek_start
+                && (left < SHORT_TAIL && t_accepted > 0.0 || left < TAIL && stock_phrase(&window_text));
+            if made_up {
+                tracing::info!(seek, "dropping a short rest without clear speech");
+            }
             let is_no_speech = dropped
+                || made_up
                 || (state.no_speech_prob > params.no_speech_thold
                     && best_decoder.sequence.avg_logprobs < f64::from(params.logprob_thold));
 

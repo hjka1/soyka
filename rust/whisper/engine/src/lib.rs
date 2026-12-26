@@ -6,7 +6,8 @@
 //! the pinned GGML release linked through `ggml-rs-sys`.
 //!
 //! Taken from Vibe (https://github.com/thewh1teagle/vibe, server/crates/whisper-rs, commit 0a957b0, MIT – see
-//! ../LICENSE). Changed for soyka: a real beam search instead of random draws and `finish_tail` (full.rs),
+//! ../LICENSE). Changed for soyka: a real beam search instead of random draws, `finish_tail` and no made-up
+//! lines in a short rest (full.rs, repetition.rs),
 //! `Whisper::words` (words.rs); the VAD, the server-side `Context` and the memory check are left out.
 
 mod error;

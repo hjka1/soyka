@@ -40,6 +40,17 @@ fn normalize(text: &str) -> String {
     words.collect::<Vec<_>>().join(" ")
 }
 
+/// Lines Whisper has learned from video subtitles and writes over silence (soyka). `text` is normalized.
+pub(crate) fn stock_phrase(text: &str) -> bool {
+    const WHOLE: [&str; 4] = ["спасибо", "продолжение следует", "thank you", "to be continued"];
+    const PART: [&str; 10] = [
+        "редактор субтитров", "субтитры сделал", "субтитры создавал", "субтитры подготов", "спасибо за просмотр",
+        "в описании под видео",
+        "thanks for watching", "thank you for watching", "subtitles by", "amaraorg",
+    ];
+    WHOLE.contains(&text) || PART.iter().any(|p| text.contains(p))
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Verdict {
     /// Emit the window.
@@ -205,5 +216,15 @@ mod tests {
         guard.emitted(String::new());
         assert!(guard.repeats("hello there"));
         assert_eq!(guard.judge("", true, 0.99, NO_SPEECH), Verdict::Keep);
+    }
+
+    #[test]
+    fn lines_from_subtitles_are_told_from_speech() {
+        for made_up in ["Продолжение следует...", " Спасибо.", "Редактор субтитров Н.Новикова", "Thanks for watching!", "Subtitles by the Amara.org community"] {
+            assert!(stock_phrase(&normalize(made_up)), "{made_up}");
+        }
+        for speech in ["", "Угу.", "Спасибо, Анна, дальше", "а в следующий год мы", "Продолжение следует обсудить", "Thank you, next one"] {
+            assert!(!stock_phrase(&normalize(speech)), "{speech}");
+        }
     }
 }
