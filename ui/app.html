@@ -42,8 +42,8 @@ document.write(FILES.css.map(f => `<link rel="stylesheet" href="${f + location.s
         <div class="deck-top"><button class="s-rec" id="recBtn" aria-pressed="false" aria-label="Запись" data-tip="Записать"><i></i></button>
           <div><div class="s-clock" id="clock">0:00</div><div class="deck-say" id="deckSay" role="status">Готов к записи</div></div>
           <div class="srcs">
-            <div class="src" style="--c:var(--live)"><button class="s-btn icon" data-src="mic" data-icons="mic|mic-off" aria-pressed="true" aria-label="Микрофон" data-tip="Выключить микрофон"><i data-ic="mic"></i></button><span>Микрофон</span><span class="s-level" id="m-mic"></span></div>
-            <div class="src" style="--c:var(--calm-blue)"><button class="s-btn icon" data-src="sys" data-icons="volume-2|volume-x" aria-pressed="true" aria-label="Звук компьютера" data-tip="Выключить звук компьютера"><i data-ic="volume-2"></i></button><span>Звук компьютера</span><span class="s-level" id="m-sys"></span></div>
+            <div class="src" style="--c:var(--live)"><button class="s-btn icon" data-src="mic" data-icons="mic|mic-off" aria-pressed="true" aria-label="Микрофон" data-tip="Выключить микрофон"><i data-ic="mic"></i></button><span class="what"><button class="pick" data-dev="mic" aria-haspopup="listbox" aria-expanded="false" disabled><span>Микрофон</span><i data-ic="chevron-down"></i><small></small></button></span><span class="s-level" id="m-mic"></span></div>
+            <div class="src" style="--c:var(--calm-blue)"><button class="s-btn icon" data-src="sys" data-icons="volume-2|volume-x" aria-pressed="true" aria-label="Звук компьютера" data-tip="Выключить звук компьютера"><i data-ic="volume-2"></i></button><span class="what"><button class="pick" data-dev="sys" aria-haspopup="listbox" aria-expanded="false" disabled><span>Звук компьютера</span><i data-ic="chevron-down"></i><small></small></button></span><span class="s-level" id="m-sys"></span></div>
           </div></div>
         <div class="tape still" id="tape" aria-hidden="true"><i class="dots"></i><div class="past"><canvas></canvas></div><canvas class="tip"></canvas></div>
       </div>

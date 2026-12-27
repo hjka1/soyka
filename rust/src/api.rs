@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 
+use crate::audio::Cancelled;
 use crate::dictaphone::{Dictaphone, HOLD};
 use crate::models::Store;
 use crate::player::Player;
@@ -285,6 +286,7 @@ impl Api {
             "stop_after" => done(self.worker.set_stop_after(a.on(0))),
 
             "play_source" => self.player.source(id, a.on(1)),
+            "wave" => json!(self.wave(id)),
             "result_lines" => self.result_lines(id),
             "delete_result" => json!(self.delete_result(id, a.str(1))),
             "totals" => estimate::by_day(),
@@ -343,6 +345,8 @@ impl Api {
             "rec_info" => self.dictaphone.info(),
             "rec_state" => self.dictaphone.now(),
             "rec_source" => self.dictaphone.source(a.str(0), a.on(1)),
+            "rec_device" => self.dictaphone.device(a.str(0), a.str(1)),
+            "rec_join" => self.dictaphone.join(id),
             "rec_start" => self.dictaphone.start(),
             "rec_stop" => self.dictaphone.stop(a.on(0)),
             "live_set" => self.dictaphone.live_set(a.on(0)),
@@ -418,6 +422,7 @@ impl Api {
             std::thread::sleep(Duration::from_millis(20));
         }
         self.player.close();
+        self.worker.wave.close();
     }
 
     fn snapshot(&self) -> Value {
@@ -428,6 +433,37 @@ impl Api {
             Err(e) => (vec![], e.to_string()),
         };
         with(s, json!({"model_key": key, "missing": need, "downloads": self.models.downloads(), "settings_error": trouble}))
+    }
+
+    /// Рисунок громкости для плеера: посчитан при распознавании или сейчас; пусто – записи нет или звук не читается.
+    fn wave(&self, id: &str) -> String {
+        loop {
+            let one = self.worker.wave.count(); // включают запись за записью – ffmpeg работает один
+            match self.wave_now(id) {
+                Err(e) if e.is::<Cancelled>() => { // запись переименовывают: потом – сначала
+                    drop(one);
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                r => return r.unwrap_or_default(),
+            }
+        }
+    }
+
+    fn wave_now(&self, id: &str) -> Result<String> {
+        let Some(item) = self.queue.get(id) else { return Ok(String::new()) };
+        let file = results::recording_file(&item.path, results::WAVE);
+        let when = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
+        if when(&file) >= when(&item.path) { // запись не подменили другой
+            if let Some(w) = results::read_text(&file).ok().filter(|w| !w.is_empty() && w.bytes().all(|b| b.is_ascii_alphanumeric())) {
+                return Ok(w);
+            }
+        }
+        let made = self.tools.wave(&item.path, &|| self.worker.wave.unwanted())?;
+        let now = self.queue.get(id).map(|i| i.path).filter(|p| p.exists()); // пока считалось, запись могли переименовать или убрать
+        if let Some(p) = now {
+            results::write(&results::recording_file(&p, results::WAVE), &made).ok(); // папка только для чтения – посчитается и в следующий раз
+        }
+        Ok(made)
     }
 
     /// Записи и папки с ними: из окна выбора или перетащенные.

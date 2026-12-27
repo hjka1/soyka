@@ -306,7 +306,9 @@ impl Runner {
             r => r?,
         };
         out.audio_sec = samples.len() as f64 / SR as f64;
-        report.wave(audio::shape(&samples));
+        let wave = audio::shape(&samples);
+        results::write(&results::recording_file(rec, results::WAVE), &wave).ok(); // для плеера; не записалась – посчитается, когда включат
+        report.wave(wave);
         report.stage(STAGE_TEXT);
         let t = Instant::now();
         let text = self.text(&samples, job, &res, stop, report, &mut out, state, had)?;

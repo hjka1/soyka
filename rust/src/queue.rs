@@ -2,6 +2,7 @@
 //! Состояние записи не хранится, а каждый раз выясняется по файлам рядом с ней.
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Instant;
 
@@ -391,6 +392,39 @@ pub struct Worker {
     runner: Mutex<Option<(Options, Runner)>>, // модель – одна на очередь
     /// Голоса: распознавание их читает, применение правок пишет – не одновременно.
     pub files: Mutex<()>,
+    pub wave: Wave,
+}
+
+/// Волна для плеера: считается одна за раз и уступает файл записи тому, кому он нужен – ffmpeg открывает его так, что
+/// переименовать нельзя.
+#[derive(Default)]
+pub struct Wave {
+    one: Mutex<()>,
+    off: AtomicUsize,
+}
+
+impl Wave {
+    pub fn count(&self) -> MutexGuard<'_, ()> {
+        self.one.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub fn unwanted(&self) -> bool {
+        self.off.load(Ordering::Relaxed) > 0
+    }
+
+    /// Пока это держат, волна не считается.
+    fn pause(&self) -> MutexGuard<'_, ()> {
+        self.off.fetch_add(1, Ordering::Relaxed);
+        let one = self.count();
+        self.off.fetch_sub(1, Ordering::Relaxed);
+        one
+    }
+
+    /// Больше не считать.
+    pub fn close(&self) {
+        self.off.fetch_add(1, Ordering::Relaxed);
+        drop(self.count());
+    }
 }
 
 /// Ход прогона: тот же .progress.txt, что у командной строки, и события окну (доля – не чаще 4 раз в секунду).
@@ -433,7 +467,7 @@ impl Report for Events<'_> {
 impl Worker {
     pub fn new(queue: Arc<Queue>, emit: Emit) -> Arc<Self> {
         let tools = queue.tools.clone();
-        Arc::new(Self { queue, emit, tools, state: Default::default(), runner: Mutex::new(None), files: Mutex::new(()) })
+        Arc::new(Self { queue, emit, tools, state: Default::default(), runner: Mutex::new(None), files: Mutex::new(()), wave: Default::default() })
     }
 
     // сбой внутри распознавания не должен запереть очередь до перезапуска: замки берутся и после него
@@ -532,6 +566,7 @@ impl Worker {
 
     pub fn rename(&self, id: &str, name: &str) -> Result<Value, RenameError> {
         let gone = || RenameError { text: "Записи больше нет в очереди".into(), busy: false };
+        let _free = self.wave.pause();
         let s = self.state(); // поток не возьмёт запись в работу посреди переименования
         let item = self.queue.get(id).ok_or_else(gone)?;
         if s.running.as_deref() == Some(id) { // результаты пишутся под старым именем: после конца распознавания
@@ -553,6 +588,7 @@ impl Worker {
 
     fn apply_pending(&self, id: &str) {
         let Some(item) = self.queue.get(id).filter(|i| !i.pending_name.is_empty()) else { return };
+        let free = self.wave.pause();
         let event = match rename::rename(&item.path, &item.pending_name) {
             Ok(new) => {
                 self.queue.edit(id, |i| (i.path, i.pending_name, i.rename_error) = (new.clone(), String::new(), String::new()));
@@ -568,6 +604,7 @@ impl Worker {
                 json!({"type": "rename_error", "id": id, "text": e.text, "busy": e.busy})
             }
         };
+        drop(free);
         (self.emit)(event);
     }
 

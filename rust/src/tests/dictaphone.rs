@@ -116,6 +116,244 @@ fn a_failed_mix_keeps_the_tracks_and_a_lost_device_is_told_about() {
     assert!(len(&tracks[0]).abs_diff(len(&tracks[1])) <= 960, "{} {}", len(&tracks[0]), len(&tracks[1]));
 }
 
+// ---------------------------------------------------------------- выбор устройства
+
+/// Окно с идущей записью: что открылось, уже прочитано.
+fn recording(name: &str, chosen: &[(&str, &str)]) -> Window {
+    let w = Window::new(name);
+    for (src, id) in chosen {
+        assert_eq!(w.ask("rec_device", json!([src, id]))["devices"][src]["chosen"]["id"], *id);
+    }
+    assert_eq!(w.ask("rec_start", json!([]))["recording"], true);
+    w
+}
+
+fn sources(w: &Window) -> Vec<String> {
+    let mut v = w.fake.took("device");
+    v.sort();
+    v
+}
+
+#[test]
+fn the_chosen_device_records_and_is_remembered() {
+    let w = recording("d-chosen", &[("mic", "mic-2")]);
+    assert_eq!(sources(&w), ["mic-2", "sys-1"]);
+    w.ask("rec_stop", json!([false]));
+    let info = Window::open(w.dir.clone()).ask("rec_info", json!([]));
+    let mic = &info["devices"]["mic"];
+    assert_eq!((&mic["chosen"], &mic["usual"], mic["list"].as_array().unwrap().len()), (&json!({"id": "mic-2", "name": "Микрофон 2"}), &json!("mic-1"), 2));
+    assert_eq!((&info["devices"]["sys"]["chosen"], &info["available"]), (&Value::Null, &json!({"mic": "", "sys": ""})));
+    let w = Window::open(w.dir.clone());
+    assert_eq!(w.ask("rec_device", json!(["mic", ""]))["devices"]["mic"]["chosen"], Value::Null); // снова как в Windows
+    w.ask("rec_start", json!([]));
+    assert_eq!(sources(&w), ["mic-1", "sys-1"]);
+    w.ask("rec_stop", json!([false]));
+}
+
+#[test]
+fn an_unplugged_choice_gives_way_to_the_windows_device() {
+    let w = Window::new("d-unplugged");
+    w.ask("rec_device", json!(["mic", "mic-2"]));
+    w.fake.unplugged.lock().unwrap().push("mic-2");
+    let s = w.ask("rec_start", json!([]));
+    assert_eq!((&s["instead"], &s["missing"], sources(&w)), (&json!({"mic": "Микрофон 2"}), &json!({}), vec!["mic-1".to_string(), "sys-1".into()]));
+    assert!(w.ask("rec_device", json!(["mic", "mic-2"]))["error"].as_str().unwrap().contains("не подключено"));
+    w.ask("rec_stop", json!([false]));
+    w.fake.unplugged.lock().unwrap().clear(); // подключили снова – выбор помнится
+    assert_eq!(w.ask("rec_start", json!([]))["instead"], json!({}));
+    assert_eq!(sources(&w), ["mic-2", "sys-1"]);
+    w.ask("rec_stop", json!([false]));
+}
+
+#[test]
+fn the_device_is_switched_in_the_middle_of_a_recording() {
+    let w = recording("d-switch", &[]);
+    wait_for("звук", || w.ask("rec_state", json!([]))["levels"]["mic"].as_f64().unwrap() > 0.0);
+    w.fake.took("device");
+    let r = w.ask("rec_device", json!(["mic", "mic-2"]));
+    assert_eq!((&r["recording"], &r["opens"], sources(&w)), (&json!(true), &json!(3), vec!["mic-2".to_string()]));
+    w.fake.on("device", |_| broken("занято другой программой"));
+    let r = w.ask("rec_device", json!(["mic", "mic-1"])); // не открылось: пишет прежнее, и выбор прежний
+    assert!(r["error"].as_str().unwrap().contains("занято"));
+    let s = w.ask("rec_info", json!([]));
+    assert_eq!((&s["devices"]["mic"]["chosen"]["id"], &s["missing"], &s["opens"]), (&json!("mic-2"), &json!({}), &json!(3)));
+    wait_for("звук", || w.ask("rec_state", json!([]))["levels"]["mic"].as_f64().unwrap() > 0.0);
+    w.fake.took("mix");
+    let r = w.ask("rec_stop", json!([false]));
+    assert!(r["error"].is_null() && w.fake.took("mix") == ["2 true"], "{r}");
+}
+
+/// Раньше: вынули наушники посреди встречи – до конца записи вместо звука была тишина.
+#[test]
+fn a_device_unplugged_in_the_middle_gives_way_to_the_windows_one() {
+    let w = recording("d-lost", &[("sys", "sys-2")]);
+    w.fake.took("device");
+    std::thread::sleep(Duration::from_millis(1100));
+    w.fake.unplugged.lock().unwrap().push("sys-2");
+    wait_for("запись дальше", || w.ask("rec_state", json!([]))["instead"]["sys"] == "Динамики 2");
+    assert_eq!(sources(&w), ["sys-1"]);
+    wait_for("звук", || w.ask("rec_state", json!([]))["levels"]["sys"].as_f64().unwrap() > 0.0);
+    assert_eq!(w.ask("rec_state", json!([]))["missing"], json!({}));
+    w.fake.unplugged.lock().unwrap().clear(); // подключили снова – запись возвращается на выбранное
+    wait_for("вернулись", || w.ask("rec_state", json!([]))["instead"] == json!({}));
+    assert!(w.fake.took("device").iter().all(|d| d == "sys-2"));
+    w.ask("rec_stop", json!([false]));
+}
+
+/// Раньше: подключили наушники, Windows перевела звук на них – а в записи с динамиков была тишина.
+#[test]
+fn the_recording_follows_the_device_set_in_windows() {
+    let w = recording("d-follow", &[("mic", "mic-1")]);
+    w.fake.took("device");
+    *w.fake.usual.lock().unwrap() = "sys-2";
+    let opens = || w.ask("rec_state", json!([]))["opens"].as_u64().unwrap();
+    wait_for("перешли", || opens() == 3);
+    assert!(w.fake.took("device").iter().all(|d| d == "sys-2"));
+    *w.fake.usual.lock().unwrap() = "mic-2"; // микрофон выбран человеком: он остаётся
+    wait_for("вернулись", || opens() == 4);
+    std::thread::sleep(Duration::from_millis(1300));
+    assert!(opens() == 4 && w.fake.took("device").iter().all(|d| d.starts_with("sys")));
+    assert_eq!(w.ask("rec_state", json!([]))["missing"], json!({}));
+    w.ask("rec_stop", json!([false]));
+}
+
+/// Микрофон наушников по Bluetooth включается секунды две: до этого пишет прежний.
+#[test]
+fn the_old_device_records_until_the_new_one_is_ready() {
+    let w = recording("d-warm", &[]);
+    let (asked, held) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(true)));
+    let (a, h) = (asked.clone(), held.clone());
+    w.fake.on("device", move |d| { while d == "mic-2" && h.load(Ordering::Relaxed) { a.store(true, Ordering::Relaxed); std::thread::sleep(Duration::from_millis(5)); } Ok(()) });
+    *w.fake.usual.lock().unwrap() = "mic-2";
+    wait_for("включается", || asked.load(Ordering::Relaxed));
+    w.fake.took("sample");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(w.fake.took("sample").iter().filter(|s| *s == "mic").count() > 3);
+    let state = || w.ask("rec_state", json!([]));
+    assert_eq!(state()["opens"], 2);
+    go(&held);
+    wait_for("перешли", || state()["opens"] == 3);
+    wait_for("звук", || state()["levels"]["mic"].as_f64().unwrap() > 0.0);
+    w.ask("rec_stop", json!([false]));
+}
+
+/// Другого устройства нет: об этом говорят, а подключили снова – запись идёт дальше с него.
+#[test]
+fn the_only_device_unplugged_is_told_about_and_comes_back() {
+    let w = recording("d-only", &[("mic", "mic-2")]);
+    std::thread::sleep(Duration::from_millis(1100));
+    w.fake.unplugged.lock().unwrap().extend(["mic-1", "mic-2"]);
+    wait_for("скажут", || w.ask("rec_state", json!([]))["missing"]["mic"].as_str().is_some_and(|m| m.contains("продолжится")));
+    w.fake.unplugged.lock().unwrap().retain(|d| *d != "mic-2");
+    wait_for("звук", || w.ask("rec_state", json!([]))["levels"]["mic"].as_f64().unwrap() > 0.0);
+    let s = w.ask("rec_state", json!([]));
+    assert_eq!((&s["missing"], &s["instead"]), (&json!({}), &json!({})));
+    w.ask("rec_stop", json!([false]));
+}
+
+/// Наушники по Bluetooth подключаются не с первого раза: открылись, сразу пропали и вернулись.
+#[test]
+fn a_device_that_comes_back_unsteadily_is_waited_for_again() {
+    let w = recording("d-unsteady", &[]);
+    std::thread::sleep(Duration::from_millis(1100));
+    w.fake.unplugged.lock().unwrap().extend(["mic-1", "mic-2"]);
+    wait_for("скажут", || w.ask("rec_state", json!([]))["missing"]["mic"].as_str().is_some_and(|m| m.contains("продолжится")));
+    let dropped = Arc::new(AtomicBool::new(false));
+    let d = dropped.clone();
+    w.fake.on("sample", move |s| if s == "mic" && !d.swap(true, Ordering::Relaxed) { broken("пропало") } else { Ok(()) });
+    w.fake.unplugged.lock().unwrap().clear();
+    wait_for("пропало", || dropped.load(Ordering::Relaxed));
+    wait_for("звук", || { let s = w.ask("rec_state", json!([])); s["missing"] == json!({}) && s["levels"]["mic"].as_f64().unwrap() > 0.0 });
+    w.ask("rec_stop", json!([false]));
+}
+
+/// Выбранное занято, пишет устройство Windows – и дальше за Windows, если там его сменили.
+#[test]
+fn the_device_recording_instead_follows_windows_too() {
+    let w = Window::new("d-instead");
+    w.ask("rec_device", json!(["sys", "sys-2"]));
+    let held = Arc::new(AtomicBool::new(true));
+    let h = held.clone();
+    w.fake.on("device", move |d| if d == "sys-2" && h.load(Ordering::Relaxed) { broken("занято") } else { Ok(()) });
+    assert_eq!(w.ask("rec_start", json!([]))["instead"], json!({"sys": "Динамики 2"}));
+    let state = || w.ask("rec_state", json!([]));
+    *w.fake.usual.lock().unwrap() = "sys-3";
+    wait_for("перешли", || state()["opens"] == 3);
+    assert!(state()["instead"] == json!({"sys": "Динамики 2"}) && w.fake.took("device").contains(&"sys-3".to_string()));
+    held.store(false, Ordering::Relaxed); // освободилось
+    wait_for("вернулись", || state()["instead"] == json!({}));
+    w.ask("rec_stop", json!([false]));
+}
+
+#[test]
+fn a_chosen_device_that_hangs_gives_way_at_the_start() {
+    let w = Window::new("d-hung");
+    w.ask("rec_device", json!(["mic", "mic-2"]));
+    let held = Arc::new(AtomicBool::new(true));
+    let h = held.clone();
+    w.fake.on("device", move |d| { while d == "mic-2" && h.load(Ordering::Relaxed) { std::thread::sleep(Duration::from_millis(5)); } Ok(()) });
+    let s = w.ask("rec_start", json!([]));
+    assert_eq!((&s["instead"], &s["missing"]), (&json!({"mic": "Микрофон 2"}), &json!({})));
+    go(&held); // ожило – запись переходит на него
+    wait_for("перешли", || w.ask("rec_state", json!([]))["instead"] == json!({}));
+    w.ask("rec_stop", json!([false]));
+}
+
+#[test]
+fn a_choice_that_is_not_saved_does_not_touch_the_recording() {
+    let w = recording("d-unsaved", &[]);
+    w.fake.took("device");
+    let p = places::home().join("settings.json");
+    std::fs::remove_file(&p).ok();
+    std::fs::create_dir(&p).unwrap();
+    assert!(!w.ask("rec_device", json!(["mic", "mic-2"]))["error"].is_null());
+    assert!(w.fake.took("device").is_empty());
+    w.ask("rec_stop", json!([false]));
+}
+
+/// С микрофоном сеанс другой: он – пользователь.
+#[test]
+fn live_text_starts_anew_when_the_microphone_joins() {
+    let w = live("d-late-live");
+    w.fake.on("open", |s| if s == "mic" { broken("микрофон не найден") } else { Ok(()) });
+    w.ask("rec_start", json!([]));
+    let heard = Arc::new(AtomicBool::new(false));
+    let h = heard.clone();
+    w.fake.on("hear", move |_| { h.store(true, Ordering::Relaxed); Ok(()) });
+    wait_for("слышно", || heard.load(Ordering::Relaxed));
+    w.fake.off("open");
+    w.fake.took("listen");
+    w.ask("rec_join", json!(["mic"]));
+    wait_for("заново", || w.fake.took("listen") == ["дальше"]);
+    w.ask("rec_stop", json!([false]));
+}
+
+#[test]
+fn a_chosen_device_that_does_not_open_gives_way_at_the_start() {
+    let w = Window::new("d-taken");
+    w.ask("rec_device", json!(["mic", "mic-2"]));
+    w.fake.on("device", |d| if d == "mic-2" { broken("занято другой программой") } else { Ok(()) });
+    let s = w.ask("rec_start", json!([]));
+    assert_eq!((&s["instead"], &s["missing"]), (&json!({"mic": "Микрофон 2"}), &json!({})));
+    w.ask("rec_stop", json!([false]));
+}
+
+#[test]
+fn a_microphone_connected_later_joins_the_recording() {
+    let w = Window::new("d-late");
+    w.fake.on("open", |s| if s == "mic" { broken("микрофон не найден") } else { Ok(()) });
+    assert_eq!(w.ask("rec_start", json!([]))["missing"], json!({"mic": "микрофон не найден"}));
+    w.fake.off("open");
+    let r = w.ask("rec_join", json!(["mic"]));
+    assert_eq!((&r["missing"], &r["devices"]["mic"]["chosen"]), (&json!({}), &Value::Null));
+    wait_for("звук", || w.ask("rec_state", json!([]))["levels"]["mic"].as_f64().unwrap() > 0.0);
+    let dir = PathBuf::from(w.ask("rec_state", json!([]))["path"].as_str().unwrap());
+    assert_eq!(files(&dir).len(), 2);
+    w.fake.took("mix");
+    w.ask("rec_stop", json!([false]));
+    assert_eq!(w.fake.took("mix"), ["2 true"]);
+}
+
 // ---------------------------------------------------------------- запись -> очередь
 
 #[test]

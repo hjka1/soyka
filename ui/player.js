@@ -4,6 +4,18 @@
 const audioEl = $("audio"), plBox = $("player");
 const noPl = {id: null, name: "", converted: false, seeking: false, stopAt: null, byReview: false};   // byReview – открыт правками, его не слушали
 let pl = {...noPl};
+const waves = new Map();   // id -> рисунок громкости; "" – ещё считается или не вышло: лента ровная
+let waveAt = -1e9;         // когда он пришёл: листья вырастают
+async function loadWave(id) {
+  if (waves.has(id)) return;
+  waves.set(id, "");
+  const w = await api.wave(id).catch(() => "");   // прежняя программа рисунка не даёт
+  if (!w) return void waves.delete(id);
+  waves.set(id, w);
+  if (pl.id !== id) return;
+  waveAt = performance.now();
+  (function rise() { drawStrip(); if (pl.id === id && performance.now() - waveAt < 700) requestAnimationFrame(rise); else drawStrip(); })();
+}
 const rateText = r => String(+(+r).toFixed(2)).replace(".", LANG === "en" ? "." : ",") + "×";
 const plFill = k => k.style.setProperty("--p", (k.max > 0 ? k.value / k.max * 100 : 0) + "%");
 
@@ -54,7 +66,7 @@ async function loadSource(it, convert, start = 0, stopAt = null, autoplay = true
   if (pl !== mine) return;   // пока готовился, выбрали другую запись
   cutName($("plName"), pl.name);
   if (r.error) { toast(r.error, true); return closePlayer(); }
-  audioEl.src = r.url;
+  audioEl.src = r.url; loadWave(it.id);
   if (start) audioEl.currentTime = start;   // правки: с начала реплики
   audioEl.playbackRate = audioEl.defaultPlaybackRate;
   if (autoplay) audioEl.play().catch(() => {});   // ошибка формата придёт событием error
@@ -113,7 +125,7 @@ function syncPlayer() {   // запись убрали или файла не с
 // ---------------------------------------------------------------- звук и ползунок
 const sayPos = sec => { const t = hm(sec); if ($("plPos").textContent !== t) $("plPos").textContent = t; };
 function drawPos(sec) { $("plSeek").value = sec; sayPos(sec); drawStrip(sec); }
-function drawStrip(sec = +$("plSeek").value) { if (pl.id && tabNow !== "t-rec") glass.lane($("lane"), sec, audioEl.duration || +$("plSeek").max || 0, laneTalk, pl.id); }   // laneTalk – в правках: кто когда говорит, app.js
+function drawStrip(sec = +$("plSeek").value) { if (pl.id && tabNow !== "t-rec") glass.lane($("lane"), sec, audioEl.duration || +$("plSeek").max || 0, laneTalk, waves.get(pl.id), calmNow() ? 1 : (performance.now() - waveAt) / 700); }   // laneTalk – в правках: кто когда говорит, app.js
 audioEl.addEventListener("loadedmetadata", () => { plBox.classList.remove("loading"); $("plSeek").max = audioEl.duration || 0; $("plDur").textContent = ms(audioEl.duration); drawLane(); });
 function hearNow() {   // ход звука: по событию плеера и чаще – из общего хода окна (beat, app.js)
   if (pl.stopAt != null && audioEl.currentTime >= pl.stopAt) { pl.stopAt = null; audioEl.pause(); }

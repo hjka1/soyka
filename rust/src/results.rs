@@ -23,7 +23,8 @@ pub const SERVICE_DIR: &str = "служебные";
 pub const PROGRESS: &str = ".progress.txt";
 pub const LIVE_TEXT: &str = ".live.txt";
 pub const LIVE_DATA: &str = ".live.json";
-pub const RECORDING_FILES: [&str; 3] = [PROGRESS, LIVE_TEXT, LIVE_DATA];
+pub const WAVE: &str = ".wave.txt";
+pub const RECORDING_FILES: [&str; 4] = [PROGRESS, LIVE_TEXT, LIVE_DATA, WAVE];
 pub const MEDIA: [&str; 11] = ["mp4", "mkv", "mov", "avi", "webm", "m4a", "mp3", "wav", "ogg", "flac", "aac"];
 
 pub fn stem(p: &Path) -> String {

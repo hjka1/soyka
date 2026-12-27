@@ -2,6 +2,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::{json, Value};
 
@@ -532,4 +533,68 @@ fn an_unknown_method_and_a_lost_page_are_errors() {
     let w = Window::new("a-unknown");
     assert!(w.api.call("нет такого", vec![]).is_err() && w.api.call("move", vec![json!("x")]).is_err());
     assert!(home("a-nothing").exists()); // папка теста заводится сама
+}
+
+/// Волна плеера считается один раз на запись и лежит рядом с ней; после распознавания она уже готова.
+#[test]
+fn the_wave_of_the_player_is_made_once() {
+    let w = Window::new("a-wave");
+    let id = w.add("а.m4a");
+    let rec = PathBuf::from(w.items()[0]["path"].as_str().unwrap());
+    let file = results::recording_file(&rec, results::WAVE);
+    assert_eq!((w.ask("wave", json!([id])), w.ask("wave", json!([id])), w.fake.took("wave")), (json!("0z"), json!("0z"), vec!["а".to_string()]));
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    std::fs::File::options().write(true).open(&rec).unwrap().set_modified(later).unwrap(); // запись подменили
+    assert_eq!((w.ask("wave", json!([id])), w.fake.took("wave").len()), (json!("0z"), 1));
+    std::fs::File::options().write(true).open(&rec).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(60)).unwrap();
+    std::fs::remove_file(&file).unwrap();
+    w.ask("start", json!([]));
+    wait_for("конец", || !w.busy());
+    assert_eq!((w.ask("wave", json!([id])).as_str().unwrap().len(), w.fake.took("wave").len()), (400, 0));
+    std::fs::remove_file(&file).unwrap();
+    w.fake.on("wave", |_| broken("не звук"));
+    assert_eq!((w.ask("wave", json!([id])), file.exists(), w.ask("wave", json!(["нет"]))), (json!(""), false, json!("")));
+}
+
+/// Пока считается волна, ffmpeg держит файл: переименование его не ждёт, а волна считается заново – уже под новым именем.
+#[test]
+fn renaming_does_not_wait_for_the_wave() {
+    let w = Arc::new(Window::new("a-wave-rename"));
+    let id = w.add("а.m4a");
+    let (at, go) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false)));
+    let (a, g) = (at.clone(), go.clone());
+    w.fake.on("wave", move |_| { a.store(true, Ordering::Relaxed); wait_for("отпустят", || g.load(Ordering::Relaxed)); Ok(()) });
+    let wave = places::spawn({ let (w, id) = (w.clone(), id.clone()); move || w.ask("wave", json!([id])) });
+    wait_for("считается", || at.load(Ordering::Relaxed));
+    let rename = places::spawn({ let (w, id) = (w.clone(), id.clone()); move || w.ask("rename", json!([id, "б"])) });
+    std::thread::sleep(Duration::from_millis(100));
+    go.store(true, Ordering::Relaxed);
+    assert!(rename.join().unwrap()["error"].is_null());
+    assert_eq!((wave.join().unwrap(), w.fake.took("wave")), (json!("0z"), vec!["а".to_string(), "б".into()]));
+    let rec = PathBuf::from(w.items()[0]["path"].as_str().unwrap());
+    assert!(results::recording_file(&rec, results::WAVE).exists() && results::stem(&rec) == "б");
+}
+
+/// То же с именем, отложенным до конца распознавания.
+#[test]
+fn a_postponed_name_does_not_meet_the_wave() {
+    let w = Arc::new(Window::new("a-wave-later"));
+    let id = w.add("а.m4a");
+    let [text, text_go, wave, wave_go] = [(); 4].map(|_| Arc::new(AtomicBool::new(false)));
+    let step = |at: &Arc<AtomicBool>, go: &Arc<AtomicBool>| { let (a, g) = (at.clone(), go.clone()); move |_: &str| { a.store(true, Ordering::Relaxed); wait_for("отпустят", || g.load(Ordering::Relaxed)); Ok(()) } };
+    w.fake.on("sound", step(&text, &text_go));
+    w.fake.on("wave", step(&wave, &wave_go));
+    w.ask("start", json!([]));
+    wait_for("распознаётся", || text.load(Ordering::Relaxed));
+    assert_eq!(w.ask("rename", json!([id, "б"])), json!({"pending": "б"}));
+    let made = places::spawn({ let (w, id) = (w.clone(), id.clone()); move || w.ask("wave", json!([id])) });
+    wait_for("считается", || wave.load(Ordering::Relaxed));
+    text_go.store(true, Ordering::Relaxed);
+    wait_for("распозналось", || !w.events.of(&["done"]).is_empty());
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(results::stem(&PathBuf::from(w.items()[0]["path"].as_str().unwrap())), "а"); // волна ещё держит файл
+    wave_go.store(true, Ordering::Relaxed);
+    wait_for("конец", || !w.busy());
+    assert_eq!(made.join().unwrap().as_str().unwrap().len(), 400); // своё бросила: рисунок уже посчитан при распознавании
+    assert_eq!(results::stem(&PathBuf::from(w.items()[0]["path"].as_str().unwrap())), "б");
 }

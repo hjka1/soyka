@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 
 use crate::player::Player;
 use crate::rename::rename;
-use crate::results::{self, Res, AUTO, LIVE_DATA, LIVE_TEXT, PAGE, PARTIAL, PROGRESS, REVIEW, SPEAKERS, TEXT};
+use crate::results::{self, Res, AUTO, PAGE, PARTIAL, REVIEW, SPEAKERS, TEXT};
 use crate::testing::{folder, home, locked};
 use crate::{asr, audio, estimate, people, places, transcript};
 
@@ -170,7 +170,7 @@ fn meeting(name: &str) -> (PathBuf, PathBuf) {
         put(r.path(PAGE), "страница прежних версий: встреча.m4a");
     }
     put(Res::of(&rec, "whisper-small").path(PARTIAL), r#"{"media": "встреча.m4a", "next": 1}"#);
-    for kind in [PROGRESS, LIVE_TEXT, LIVE_DATA] {
+    for kind in results::RECORDING_FILES {
         put(results::recording_file(&rec, kind), "{}");
     }
     put(d.join("встреча.v2/встреча.v2.m4a"), "другая");
@@ -205,7 +205,7 @@ fn everything_of_the_recording_gets_the_new_name() {
     assert_eq!(new, d.join("Планёрка 05.12").join("Планёрка 05.12.m4a"));
     let all = files(&d);
     assert!(!d.join("встреча").exists() && all.keys().all(|f| f.starts_with("встреча.v2/") || !f.contains("встреча")), "{:?}", all.keys());
-    assert!([PROGRESS, LIVE_TEXT, LIVE_DATA].iter().all(|k| results::recording_file(&new, k).exists()));
+    assert!(results::RECORDING_FILES.iter().all(|k| results::recording_file(&new, k).exists()));
     let auto = Res::of(&new, "whisper-medium").path(AUTO);
     assert_eq!(auto.metadata().unwrap().modified().unwrap(), long_ago); // по нему решается, действуют ли правки прежних версий
     let read = |p: PathBuf| places::read_json(&p).unwrap().unwrap();
@@ -338,6 +338,19 @@ fn the_wave_shows_loudness_and_pauses() {
     let w = audio::shape(&sound(&long)); // длинная: столбик – часть времени, когда говорили
     assert_eq!((w.len(), &w[..200], &w[200..]), (400, &*"i".repeat(200), &*"z".repeat(200)));
     assert!(audio::shape(&vec![0.0; 16000]).bytes().all(|b| b == b'0') && audio::shape(&[]).is_empty());
+}
+
+/// Рисунок прямо из файла – тот же, что по звуку, прочитанному целиком.
+#[test]
+fn the_wave_of_a_file_is_the_wave_of_its_sound() {
+    if no_ffmpeg() {
+        return;
+    }
+    let p = folder("f-wave").join("з.wav");
+    tone(&p, 440.0);
+    let w = audio::wave(&p, None, &|| false).unwrap();
+    assert_eq!(w, audio::shape(&audio::read(&p, None, &|| false).unwrap()));
+    assert_eq!(w.len(), 80); // 2 секунды по 25 мс
 }
 
 /// Сила тона hz в секунде звука.

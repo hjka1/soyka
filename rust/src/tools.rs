@@ -8,6 +8,7 @@ use anyhow::{bail, Result};
 
 use crate::chunks::Span;
 use crate::pipeline::{Options, Report, Stop};
+use crate::recorder::Devices;
 use crate::session::{self, Listen};
 use crate::speakers::{self, Ask, Roles};
 use crate::{asr, audio, chunks, cpu, models, net, recorder, whisper, Segment, Src, Word};
@@ -34,6 +35,8 @@ pub trait Tools: Send + Sync {
     fn duration(&self, rec: &Path) -> Option<f64>;
     /// Звук записи целиком.
     fn sound(&self, rec: &Path, cancel: &dyn Fn() -> bool) -> Result<Vec<f32>>;
+    /// Рисунок громкости записи (audio::shape).
+    fn wave(&self, rec: &Path, cancel: &dyn Fn() -> bool) -> Result<String>;
     /// Отдельные дорожки записи диктофона; None – обычная запись.
     fn pair(&self, rec: &Path, cancel: &dyn Fn() -> bool) -> Result<Option<Pair>>;
     /// Дорожки диктофона – в один файл.
@@ -45,8 +48,10 @@ pub trait Tools: Send + Sync {
     fn prints(&self, samples: &[f32], spans: &[Vec<Span>], models: &Path, threads: usize) -> Result<Vec<Option<Vec<f32>>>>;
     /// Модели текста на ходу.
     fn listener(&self, models: &Path, threads: usize) -> Result<Arc<dyn Listen>>;
-    /// Читать устройство, пока не скажут stop.
-    fn capture(&self, src: Src, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()>;
+    /// Подключённые микрофоны или динамики.
+    fn devices(&self, src: Src) -> Result<Devices>;
+    /// Читать устройство (пусто – то, что по умолчанию в Windows), пока не скажут stop.
+    fn capture(&self, src: Src, id: &str, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()>;
     /// Скачать недостающие файлы модели; false – отменили.
     fn fetch(&self, key: &str, models: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool>;
     /// Текст по адресу.
@@ -106,6 +111,10 @@ impl Tools for Real {
         audio::read(rec, audio::tracks(rec, cancel)?.map(|t| t[0]), cancel)
     }
 
+    fn wave(&self, rec: &Path, cancel: &dyn Fn() -> bool) -> Result<String> {
+        audio::wave(rec, audio::tracks(rec, cancel)?.map(|t| t[0]), cancel)
+    }
+
     fn pair(&self, rec: &Path, cancel: &dyn Fn() -> bool) -> Result<Option<Pair>> {
         let Some([_, mic, sys]) = audio::tracks(rec, cancel)? else { return Ok(None) };
         Ok(Some((audio::read(rec, Some(mic), cancel)?, audio::read(rec, Some(sys), cancel)?)))
@@ -132,8 +141,12 @@ impl Tools for Real {
         Ok(Arc::new(Arc::new(Mutex::new(session::Engine::load(models, threads)?))))
     }
 
-    fn capture(&self, src: Src, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
-        recorder::capture(src, stop, opened, put)
+    fn devices(&self, src: Src) -> Result<Devices> {
+        recorder::devices(src)
+    }
+
+    fn capture(&self, src: Src, id: &str, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
+        recorder::capture(src, id, stop, opened, put)
     }
 
     fn fetch(&self, key: &str, models: &Path, tick: &mut dyn FnMut(u64) -> bool) -> Result<bool> {

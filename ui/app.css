@@ -204,14 +204,26 @@ button.num:hover,button.num[aria-expanded="true"]{background:var(--surface3)}
 .deck.on .deck-say{color:var(--live)}
 .s-rec[aria-busy="true"]{cursor:progress}
 .s-rec[aria-disabled="true"]{opacity:.4;cursor:default;scale:none}
-.srcs{display:grid;gap:10px;width:248px}
+.srcs{display:grid;gap:12px;width:290px}
 .src{display:grid;grid-template-columns:38px minmax(0,1fr);align-items:center;gap:0 12px;font-size:var(--body-sm);line-height:18px}
 .src .s-btn{grid-row:span 2}
-.src>span:nth-child(2){align-self:end}
-.src .s-level{align-self:start;margin-top:5px}
+.src .what{align-self:end;display:flex;min-width:0}
+/* устройство источника: тип, под ним – чьё оно; пока список не пришёл – просто слово */
+.pick{display:grid;grid-template-columns:minmax(0,max-content) 14px minmax(0,1fr);align-items:center;gap:0 4px;text-align:left;min-width:0;margin:-3px -8px;padding:3px 8px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;line-height:18px;cursor:pointer;transition:background-color var(--t-fast)}
+.pick:hover,.pick[aria-expanded="true"]{background:var(--row-hover)}
+.pick span{overflow:hidden;white-space:nowrap}
+.pick small{grid-column:1/-1;font-size:var(--caption);line-height:15px;color:var(--text3);overflow:hidden;white-space:nowrap}.pick small:empty{display:none}
+.pick .s-ic{width:14px;height:14px;color:var(--text3)}
+.pick:disabled{cursor:default;pointer-events:none}.pick:disabled .s-ic{display:none}
+.pick.other,.pick.absent{color:var(--warning)}
+.s-pop{max-width:440px}.s-opt>span{min-width:0;overflow:hidden}   /* имена устройств бывают длинными: середину убирает app.js */
+.s-opt[data-gone]>span{color:var(--text3)}
+.dev-head{padding:8px 12px 4px;font-size:var(--caption);color:var(--text3)}
+.src .s-level{align-self:start;margin-top:4px}
 .src .s-btn[aria-pressed="true"]{color:var(--c)}
 .src .s-btn[aria-pressed="false"]{color:var(--text3)}
 .src:has([aria-pressed="false"])>span{color:var(--text3)}
+.src:has([aria-pressed="false"]) .pick.other{color:inherit}
 /* волна уезжает влево от бегунка: вверх – звук компьютера, вниз – микрофон */
 .tape{position:relative;height:120px;margin-top:14px}
 .tape>*{position:absolute;top:0;height:100%}
@@ -420,7 +432,10 @@ dialog.set[open]{display:grid}
 #set .s-help.warn:empty{display:none}
 
 /* сообщения – по середине списка, а не всего окна */
-body>.s-toasts{left:calc(50% - 146px)}
+body>.s-toasts{left:calc(50% - 156px)}
+/* почти все фразы – в одну строку; длиннее бывают с именами файлов и путями */
+.s-toast{max-width:min(880px,100vw - 64px)}body>.s-toasts .s-toast{max-width:min(880px,100vw - 400px)}
+.s-toast>span{text-wrap:pretty;overflow-wrap:anywhere}
 
 /* ---------- окно поменьше */
 @media (max-width:1180px){
@@ -429,7 +444,7 @@ body>.s-toasts{left:calc(50% - 146px)}
   .main .s-row-main{grid-template-columns:40px minmax(0,1fr) 20px 236px;gap:12px}.how :is(.s-state>span,.by){display:none}   /* место – имени; слова состояния – в подсказке, queue.js */
   .vers li{grid-template-columns:minmax(0,1fr) 118px 236px;gap:12px}
   .now .s-name{font-size:28px}.pct,.deck .s-clock{font-size:68px;line-height:62px}
-  .srcs{width:200px}.deck-top{gap:18px}
+  .srcs{width:237px}.deck-top{gap:18px}
   .player :is(.vol,.skip){display:none}
   .turns .s-turn{grid-template-columns:50px 100px minmax(0,1fr)}.turns .s-say{margin-right:0}
   .say{grid-template-columns:46px 96px minmax(0,1fr)}

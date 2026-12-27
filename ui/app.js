@@ -159,6 +159,65 @@ function onAir(on) {   // идёт запись: точка и время на �
 }
 const put = (id, text) => { const e = $(id), was = e.textContent.length; if (e.textContent !== text) e.textContent = text; return was !== text.length; };   // -> поменялась ли длина
 const meter = peak => peak > 0 ? Math.max(0, Math.min(1, (20 * Math.log10(peak) + 60) / 60)) : 0;   // -60..0 дБ -> 0..1
+// откуда пишется: на кнопке – устройство, с которого идёт запись, у него же галочка в списке. Пока не выбрали другое, это то,
+// что стоит в Windows. Одно устройство – выбирать не из чего. Прежняя программа списка не даёт – остаётся название источника
+const SRC = {mic: T("Микрофон"), sys: T("Звук компьютера")};
+const devOf = s => rec.devices && rec.devices[s];
+const usualOf = d => d.list.find(x => x.id === d.usual) || null;
+function devNow(s) {   // с чего пишется; выбранное не подключено или не открылось – с того, что в Windows
+  const d = devOf(s), c = d.chosen;
+  return c && !(rec.recording && (rec.instead || {})[s]) && (d.list.find(x => x.id === c.id) || d.list.find(x => x.name === c.name)) || usualOf(d);
+}
+const isChosen = (d, x) => !!d.chosen && !!x && (x.id === d.chosen.id || x.name === d.chosen.name);
+function devParts(name) {   // «Головной телефон (2- AirPods Pro)» -> тип и чьё устройство: так имена составляет Windows
+  const m = /^(.+?) \((?:\d+- ?)?(.+)\)$/.exec(name);
+  return m ? [m[1], m[2]] : [name, ""];
+}
+const goneText = name => T`«${name}» не подключено. Запись идёт с другого устройства`;
+const midCut = (e, full) => { e.textContent = full; if (e.clientWidth && e.scrollWidth > e.clientWidth) e.textContent = cutText(full, e.clientWidth, getComputedStyle(e)).join(""); };
+function renderDevs() {
+  for (const b of document.querySelectorAll(".pick")) {
+    const s = b.dataset.dev, d = devOf(s), now = d && devNow(s), lost = d && tr((rec.missing || {})[s] ? rec.missing[s] : rec.available[s] || "");
+    const other = !!now && !!d.chosen && !isChosen(d, now), none = !!d && !now;
+    const [name, whose] = now ? devParts(now.name) : [none ? s === "mic" ? T("Микрофон не найден") : T("Динамики не найдены") : SRC[s], ""];
+    const key = () => name + whose + b.parentNode.clientWidth;
+    if (b._name !== key()) { midCut(b.querySelector("span"), name); midCut(b.querySelector("small"), whose); b._name = key(); }
+    b.disabled = !now || d.list.length < 2 && !other; b.classList.toggle("other", other); b.classList.toggle("absent", none && rec.on[s]);
+    b.setAttribute("aria-label", SRC[s] + (now ? ": " + now.name : ""));
+    tip(b.parentNode, !now ? lost : other ? goneText(d.chosen.name) : now.name);   // у самой кнопки, когда она не нажимается, подсказки не видно
+  }
+}
+document.querySelectorAll(".pick").forEach(b => b.onclick = () => {
+  const s = b.dataset.dev, d = devOf(s), now = devNow(s), c = d.chosen;
+  const named = (x, i) => { const n = d.list.slice(0, i).filter(y => y.name === x.name).length; return x.name + (n ? ` (${n + 1})` : ""); };   // два одинаковых монитора
+  const opts = d.list.map((x, i) => ({dev: x, text: named(x, i)}));
+  const value = opts.find(o => o.dev === now).text;
+  if (c && !d.list.some(x => isChosen(d, x))) opts.push({text: c.name, note: T("не подключено")});
+  soykaUI.pop(b, opts, {role: "listbox", value, pick: async (t, o) => {
+    if (!o.dev || o.dev === now && (!c || isChosen(d, now))) return;
+    const r = await api.rec_device(s, o.dev.id === d.usual ? "" : o.dev.id);   // то, что стоит в Windows, – значит и дальше за ней
+    if (r.error) return toast(r.error, true);
+    rec = r; renderRec(); renderDevs();
+  }});
+  const box = [...document.querySelectorAll(".s-pop:not(.out)")].at(-1);
+  if (!box || b.getAttribute("aria-expanded") !== "true") return;
+  const head = document.createElement("div"), line = document.createElement("div"), at = document.activeElement;
+  head.className = "dev-head"; head.textContent = s === "mic" ? T("Микрофоны") : T("Динамики и наушники"); line.className = "s-sep"; box.prepend(head, line);
+  at.blur(); at.focus({preventScroll: true});   // подсветка строки – на новое место
+  box.querySelectorAll(".s-opt").forEach((e, i) => { midCut(e.firstElementChild, opts[i].text); if (e.firstElementChild.textContent !== opts[i].text) e.dataset.tip = opts[i].text; e.toggleAttribute("data-gone", !opts[i].dev); });
+});
+const joins = {};   // {источник: сколько раз пробовали вернуть его в запись}
+async function lookDevs() {   // подключили или отключили, пока смотрят на диктофон; в записи без одного источника – на любом экране
+  const lost = rec.recording ? Object.keys(rec.missing || {}) : [];
+  if (!api || !rec.devices || recBusy || !(tabNow === "t-rec" && !document.hidden || lost.length) || document.querySelector('.pick[aria-expanded="true"]')) return;
+  const my = rec, i = await api.rec_info(), sig = x => JSON.stringify([x.devices, x.available]);
+  if (rec.recording !== my.recording || rec.devices !== my.devices ) return;   // пока шёл ответ, выбрали другое
+  if (sig(i) !== sig(rec)) { rec.devices = i.devices; rec.available = i.available; renderRec(); renderDevs(); }
+  // не вышло сразу – потом раз в полминуты: устройство могла занять другая программа
+  for (const s of lost) if (!i.devices[s].list.length) joins[s] = 0; else if ((joins[s] = (joins[s] || 0) + 1) < 4 || joins[s] % 12 === 0) { const r = await api.rec_join(s); if (rec.recording && r.recording) { rec = r; renderRec(); renderDevs(); } }
+}
+setInterval(lookDevs, 2500);
+new ResizeObserver(renderDevs).observe(document.querySelector(".srcs"));   // пока вкладка скрыта, ширины нет и имя не укоротить
 const recCan = s => !rec.available[s] && !rec.missing[s];
 const recNone = () => !["mic", "sys"].some(s => rec.on[s] && recCan(s));
 function renderRec() {
@@ -183,20 +242,24 @@ function renderRec() {
   if (say.textContent !== text) say.textContent = text;
 }
 async function loadRec() {
-  rec = await api.rec_info(); renderRec();
+  rec = await api.rec_info(); renderRec(); renderDevs();
   if (!rec.recording) loadPP();
   else { clearInterval(recTimer); recTimer = setInterval(pollRec, 100); }   // страница открылась заново посреди записи
   if (localStorage.getItem("soyka-live") === "1" && !rec.live) setLive(true, true);   // модель – заранее
   else { $("liveOn").checked = !!rec.live; renderLiveMode(); }
 }
 async function pollRec() {
-  const a = rec.available, was = rec.missing || {};
-  rec = {...await api.rec_state(), available: a};
-  for (const s in rec.missing) if (!was[s]) toast((s === "sys" ? T("Звук компьютера") : T("Микрофон")) + T(" отключился: ") + tr(rec.missing[s]));
-  renderRec();
+  const {missing = {}, instead = {}, opens} = rec, my = rec;
+  const now = await api.rec_state();
+  if (rec !== my) return;   // пока шёл ответ, сменили устройство
+  rec = {...now, available: rec.available, devices: rec.devices};
+  for (const s in rec.missing) if (!missing[s]) toast(SRC[s] + T(" отключился: ") + tr(rec.missing[s]));
+  renderRec(); if (Object.keys(rec.missing).join() !== Object.keys(missing).join()) renderDevs();
+  if (rec.opens !== opens && rec.recording) { const i = await api.rec_info(); rec.devices = i.devices; rec.available = i.available; renderDevs(); }   // устройство отключили, запись идёт с другого
+  for (const s in rec.instead) if (!instead[s]) toast(goneText(rec.instead[s]));
 }
 document.querySelectorAll(".src [data-src]").forEach(b => b.onclick = async () => {
-  const a = rec.available; rec = {...await api.rec_source(b.dataset.src, !rec.on[b.dataset.src]), available: a}; renderRec();
+  const {available, devices} = rec; rec = {...await api.rec_source(b.dataset.src, !rec.on[b.dataset.src]), available, devices}; renderRec();
   if (rec.recording && recNone()) toast(T("Оба источника выключены"));
 });
 $("recBtn").onclick = async () => {
@@ -206,11 +269,12 @@ $("recBtn").onclick = async () => {
     if (!rec.recording) {
       const r = await api.rec_start();
       if (r.error) return toast(r.error, true);
-      rec = {...r, available: rec.available};
-      recSaved = false; recLast = 0; recJob = ""; recFinal = ""; glass.rewind(); clearLive(); loadPP();
+      rec = {...r, available: rec.available, devices: rec.devices};
+      joins.mic = joins.sys = 0; recSaved = false; recLast = 0; recJob = ""; recFinal = ""; glass.rewind(); clearLive(); loadPP();
       if (r.live_error) liveOff(tr(r.live_error) + T(". Запись идёт без текста на ходу"));
       const lost = Object.values(rec.missing);
       if (lost.length) toast(T("Пишется без: ") + lost.map(tr).join("; "));
+      for (const s in r.instead) toast(goneText(r.instead[s]));
       recTimer = setInterval(pollRec, 100);
     } else {
       clearInterval(recTimer); recTimer = null; recLast = rec.sec;

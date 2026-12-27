@@ -99,7 +99,6 @@ const glass = (() => {
   // ---------------------------------------------------------------- волны
   function fit(c, w = c.clientWidth, h = c.clientHeight) { const d = devicePixelRatio, W = Math.round(w * d), H = Math.round(h * d); if (c.width !== W || c.height !== H) { c.width = W; c.height = H; } const g = c.getContext("2d"); g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h); return [g, w, h]; }
   const loud = i => { const a = noise(i * .16, 2), b = noise(i * .55, 7), q = noise(i * .045, 11); return Math.max(.1, Math.min(1, (a * .65 + b * .5) * (q < .3 ? .35 : 1.05))); };
-  const seed = id => { let s = 0; for (const c of String(id)) s = (s * 31 + c.charCodeAt(0)) % 997; return s; };   // у каждой записи свой рисунок (условный, не по её звуку)
   const leaf = (g, x, mid, a, k = 8.5) => { g.moveTo(x, mid - a); g.quadraticCurveTo(x + k, mid, x, mid + a); g.quadraticCurveTo(x - k, mid, x, mid - a); };
   const half = (g, x, mid, a) => { g.moveTo(x - 4.2, mid); g.quadraticCurveTo(x - 2.4, mid - a * .55, x, mid - a); g.quadraticCurveTo(x + 2.4, mid - a * .55, x + 4.2, mid); };
   const line = (g, x, h, thick = 1) => { g.fillStyle = dark() ? "rgb(255 255 255/.75)" : "rgb(11 26 55/.6)"; g.beginPath(); g.roundRect(x - thick / 2, 2, thick, h - 4, thick / 2); g.fill(); };
@@ -154,19 +153,21 @@ const glass = (() => {
     g.restore(); line(g, Math.max(1, Math.min(w - 1, head)), h, 2);   // черта, а не кружок: ход распознавания не перетащить
   }
 
-  // лента в плеере: пройденное ярче. talk – кто когда говорит [с, по, номер цвета] по порядку; без него – одним цветом
+  // лента в плеере: пройденное ярче. talk – кто когда говорит [с, по, номер цвета] по порядку; без него – одним цветом.
+  // text – громкость записи, пока её нет – ровная; grown – насколько листья выросли, 0–1
   const film = document.createElement("canvas"); let filmKey = "";
-  function lane(c, sec, all, talk, id) {
-    const d = devicePixelRatio, w = c.clientWidth, h = c.clientHeight, head = Math.round(w * Math.min(1, all ? sec / all : 0) * d) / d, pic = [w, h, d, dark(), all, id, talk && talk.sig].join(), key = pic + "|" + head; if (!w || c._k === key) return;
+  function lane(c, sec, all, talk, text, grown) {
+    const up = 1 - (1 - Math.min(1, grown)) ** 3, d = devicePixelRatio, w = c.clientWidth, h = c.clientHeight, head = Math.round(w * Math.min(1, all ? sec / all : 0) * d) / d, pic = [w, h, d, dark(), all, text, up, talk && talk.sig].join(), key = pic + "|" + head; if (!w || c._k === key) return;
     c._k = key; const mid = h / 2;
     if (filmKey !== pic) {   // две полосы одна под другой: будущее и пройденное
-      filmKey = pic; const [g] = fit(film, w, h * 2), step = 6, n = Math.ceil(w / step), from = seed(id), by = new Map(); let k = 0;
+      filmKey = pic; const [g] = fit(film, w, h * 2), step = 6, n = Math.ceil(w / step), high = text ? shape(text, n) : null, by = new Map(); let k = 0;
       for (let i = 0; i <= n; i++) {
         const s = i * step / w * all; if (talk) while (k < talk.length - 1 && talk[k][1] < s) k++;
         const said = talk && talk[k] && s >= talk[k][0] && s <= talk[k][1], col = !talk ? "--text2" : said ? "--v" + talk[k][2] % 8 : "--text4";
-        if (!by.has(col)) by.set(col, new Path2D()); leaf(by.get(col), i * step, mid, talk && !said ? 2.5 : 3 + loud(i * 1.3 + from) * (mid - 6), 5.5);
+        if (!by.has(col)) by.set(col, new Path2D()); leaf(by.get(col), i * step, mid, (high ? mix(LOW, high[i], up) : LOW) * (mid - 3), 5.5);
       }
-      for (const [col, p] of by) { g.fillStyle = css(col); g.globalAlpha = .38; g.fill(p); g.save(); g.translate(0, h); g.globalAlpha = 1; g.fill(p); g.restore(); }
+      for (const [col, p] of by) { g.fillStyle = css(col); g.globalAlpha = col.startsWith("--v") ? .62 : .38;   // бледнее – и цвет человека на синем станет серым
+        g.fill(p); g.save(); g.translate(0, h); g.globalAlpha = 1; g.fill(p); g.restore(); }
     }
     const [g] = fit(c), cut = Math.round(head * d);
     if (cut < film.width) g.drawImage(film, cut, 0, film.width - cut, h * d, head, 0, w - head, h);

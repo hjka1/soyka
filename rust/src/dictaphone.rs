@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
 use crate::queue::{Emit, Queue, Worker};
@@ -63,7 +63,51 @@ impl Dictaphone {
     // ---------------------------------------------------------------- запись
 
     pub fn info(&self) -> Value {
-        with(with(self.rec.state(), "available", recorder::available()), "live", json!(self.state().on))
+        let mut v = with(self.rec.state(), "live", json!(self.state().on));
+        for (src, name) in recorder::SOURCES { // available: "" или почему записать нельзя
+            let found = self.tools.devices(src);
+            v["available"][name] = json!(found.as_ref().map_or_else(|e| format!("{e:#}"), |_| String::new()));
+            let d = found.unwrap_or_default();
+            v["devices"][name] = json!({"list": d.list.iter().map(|x| json!({"id": x.id, "name": x.name})).collect::<Vec<_>>(), "usual": d.usual,
+                                        "chosen": places::device(name).map(|(id, name)| json!({"id": id, "name": name}))});
+        }
+        v
+    }
+
+    /// Писать с другого устройства, можно и посреди записи; пусто – как в Windows. Не открылось – остаётся прежнее.
+    pub fn device(&self, source: &str, id: &str) -> Value {
+        let set = || -> Result<()> {
+            let Some(&(src, name)) = recorder::SOURCES.iter().find(|s| s.1 == source) else { anyhow::bail!("нет источника {source}") };
+            let found = if id.is_empty() { None } else {
+                Some(self.tools.devices(src)?.list.into_iter().find(|d| d.id == id).context("Устройство не подключено")?)
+            };
+            let was = places::device(name);
+            places::set_device(name, found.as_ref().map(|d| (&*d.id, &*d.name)))?; // не сохранилось – и запись не трогать
+            if let Err(e) = self.rec.switch(src, found, true) {
+                places::set_device(name, was.as_ref().map(|(id, name)| (&**id, &**name))).ok();
+                return Err(e);
+            }
+            Ok(())
+        };
+        match set() {
+            Ok(()) => self.info(),
+            Err(e) => json!({"error": format!("{e:#}")}),
+        }
+    }
+
+    /// Источника в начале записи не было, а теперь подключили: писать и его.
+    pub fn join(self: &Arc<Self>, source: &str) -> Value {
+        if let Some(&(src, name)) = recorder::SOURCES.iter().find(|s| s.1 == source) {
+            match self.rec.switch(src, recorder::picked(name), false) {
+                Ok(true) if self.state().live.is_some() => { // теперь микрофон – пользователь: сеанс заново, написанное остаётся
+                    let me = self.clone();
+                    places::spawn(move || me.live_stop());
+                }
+                Ok(_) => {}
+                Err(e) => crate::journal::write(&format!("ОШИБКА, {name} не подключился к записи: {e:#}")),
+            }
+        }
+        self.info()
     }
 
     pub fn now(&self) -> Value {
@@ -262,7 +306,7 @@ impl Dictaphone {
         let name = places::me();
         let live = engine.start(Setup {
             emit, recording: s.recording.clone(), me: if name.is_empty() { places::word("Я", "Me").into() } else { name },
-            call: self.rec.state()["missing"].as_object().is_some_and(|m| m.is_empty()), // открылись оба источника
+            call: self.rec.both(),
             prior: s.prior.clone(),
             voices: s.by_voice.then(|| self.voices(&mut s)),
         });

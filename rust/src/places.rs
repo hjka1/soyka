@@ -248,6 +248,16 @@ pub fn me() -> String {
     text("me").unwrap_or_default()
 }
 
+/// Устройство, выбранное для источника диктофона («mic», «sys»): (id, имя); None – как в Windows.
+pub fn device(source: &str) -> Option<(String, String)> {
+    let v = settings().ok()?.get(&format!("rec_{source}"))?.clone();
+    Some((v["id"].as_str()?.into(), v["name"].as_str()?.into()))
+}
+
+pub fn set_device(source: &str, chosen: Option<(&str, &str)>) -> Result<()> {
+    save_settings(json!({format!("rec_{source}"): chosen.map(|(id, name)| json!({"id": id, "name": name}))}))
+}
+
 pub fn voices() -> PathBuf {
     home().join("voices")
 }

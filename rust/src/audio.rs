@@ -69,12 +69,42 @@ fn why(o: &Output) -> String {
 
 const QUIET: [&str; 6] = ["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-i"];
 
+type Samples = hound::WavIntoSamples<std::io::BufReader<std::fs::File>, i16>;
+
 /// Звук записи: 16 кГц, моно. track – номер дорожки записи диктофона.
 pub fn read(src: &Path, track: Option<usize>, cancel: &dyn Fn() -> bool) -> Result<Vec<f32>> {
+    decode(src, track, cancel, |sound| {
+        let mut all = Vec::with_capacity(sound.len()); // часы звука: без запаса памяти, который остаётся от роста
+        for s in sound {
+            all.push(s? as f32 / 32768.0);
+        }
+        Ok(all)
+    })
+}
+
+/// Рисунок громкости (shape) прямо из файла: звук целиком в памяти не держится.
+pub fn wave(src: &Path, track: Option<usize>, cancel: &dyn Fn() -> bool) -> Result<String> {
+    decode(src, track, cancel, |sound| {
+        let (mut db, mut part) = (Vec::with_capacity(sound.len() / FRAME + 1), Vec::with_capacity(FRAME));
+        for s in sound {
+            part.push(s? as f32 / 32768.0);
+            if part.len() == FRAME {
+                db.push(loudness(&part));
+                part.clear();
+            }
+        }
+        if !part.is_empty() {
+            db.push(loudness(&part));
+        }
+        Ok(bars(&db))
+    })
+}
+
+fn decode<T>(src: &Path, track: Option<usize>, cancel: &dyn Fn() -> bool, take: impl FnOnce(Samples) -> Result<T>) -> Result<T> {
     static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let wav = std::env::temp_dir().join(format!("soyka-{}-{n}.wav", std::process::id()));
-    let read = || -> Result<Vec<f32>> {
+    let read = || -> Result<T> {
         let o = run("ffmpeg", |c| {
             c.args(QUIET).arg(src);
             if let Some(t) = track {
@@ -85,12 +115,7 @@ pub fn read(src: &Path, track: Option<usize>, cancel: &dyn Fn() -> bool) -> Resu
         if !o.status.success() {
             bail!("ffmpeg не смог прочитать звук из {}: {}", results::name(src), why(&o));
         }
-        let r = hound::WavReader::open(&wav)?;
-        let mut all = Vec::with_capacity(r.len() as usize); // часы звука: без запаса памяти, который остаётся от роста
-        for s in r.into_samples::<i16>() {
-            all.push(s? as f32 / 32768.0);
-        }
-        Ok(all)
+        take(hound::WavReader::open(&wav)?.into_samples())
     };
     let got = read();
     std::fs::remove_file(&wav).ok();
@@ -151,16 +176,24 @@ pub fn duration(src: &Path) -> Option<f64> {
     probe(src, &["-show_entries", "format=duration"], &|| false).ok()??.trim().parse().ok()
 }
 
-/// Рисунок громкости для полосы хода: до 400 столбиков на всю запись, высота каждого – знак 0–z. Столбик – средняя
+const FRAME: usize = SR as usize / 40;
+
+fn loudness(part: &[f32]) -> f32 {
+    10.0 * (part.iter().map(|x| x * x).sum::<f32>() / part.len() as f32 + 1e-10).log10()
+}
+
+/// Рисунок громкости для полосы хода и плеера: до 400 столбиков на всю запись, высота каждого – знак 0–z. Столбик – средняя
 /// громкость своих кусочков по 25 мс, где пауза – ноль: у длинной записи он ниже там, где говорили тише или меньше.
 /// Тихо и громко – по этой записи, но не ближе 25 дБ друг к другу (ровный шум не станет речью) и не дальше 45.
 pub fn shape(samples: &[f32]) -> String {
-    const FRAME: usize = SR as usize / 40;
-    let db: Vec<f32> = samples.chunks(FRAME).map(|c| 10.0 * (c.iter().map(|x| x * x).sum::<f32>() / c.len() as f32 + 1e-10).log10()).collect();
+    bars(&samples.chunks(FRAME).map(loudness).collect::<Vec<_>>())
+}
+
+fn bars(db: &[f32]) -> String {
     if db.is_empty() {
         return String::new();
     }
-    let mut order = db.clone();
+    let mut order = db.to_vec();
     order.sort_by(f32::total_cmp);
     let at = |part: f32| order[(part * (order.len() - 1) as f32) as usize];
     let loud = at(0.95).max(-50.0); // тише – не речь, а тишина в микрофоне

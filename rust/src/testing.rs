@@ -12,6 +12,7 @@ use serde_json::{json, Value};
 use crate::api::{Api, Dialogs};
 use crate::chunks::Span;
 use crate::pipeline::{Options, Report, Stop};
+use crate::recorder::{Device, Devices};
 use crate::queue::{Emit, Item, Queue, Worker};
 use crate::results::{self, Res};
 use crate::session::{Draft, Feed, Listen, Live, Setup};
@@ -67,6 +68,8 @@ pub struct Fake {
     pub setup: Mutex<Vec<u8>>, // её установщик
     pub installed: AtomicBool, // программа поставлена установщиком
     pub loud: Mutex<[f32; 2]>, // как громко звучат микрофон и звук компьютера
+    pub unplugged: Mutex<Vec<&'static str>>, // какие устройства не подключены
+    pub usual: Mutex<&'static str>, // что стало по умолчанию в Windows
     log: Mutex<Vec<String>>,
     hooks: Mutex<HashMap<&'static str, Hook>>,
 }
@@ -76,11 +79,11 @@ const TEXTS: [&str; 3] = ["Раз.", "Два.", "Три."];
 
 impl Fake {
     pub fn new() -> Arc<Self> {
-        Arc::new(Self { sec: Mutex::new(60.0), card: true.into(), pair: false.into(), by_voice: true.into(), print: Mutex::new(vec![1.0, 0.0]), talk: Default::default(), loud: Mutex::new([0.1; 2]), feed: Default::default(), setup: Default::default(), installed: true.into(),
+        Arc::new(Self { sec: Mutex::new(60.0), card: true.into(), pair: false.into(), by_voice: true.into(), print: Mutex::new(vec![1.0, 0.0]), talk: Default::default(), loud: Mutex::new([0.1; 2]), feed: Default::default(), setup: Default::default(), installed: true.into(), unplugged: Default::default(), usual: Default::default(),
                         log: Default::default(), hooks: Default::default() })
     }
 
-    /// Что сделать на шаге: load, sound, speech, start, text (номер куска), pair, roles, prints, mix, open, sample, listen, hear, close, fetch, page, save.
+    /// Что сделать на шаге: load, sound, speech, start, text (номер куска), wave, pair, roles, prints, mix, open, device (что открылось), sample, listen, hear, close, fetch, page, save.
     pub fn on(&self, step: &'static str, hook: impl Fn(&str) -> Result<()> + Send + Sync + 'static) {
         self.hooks.lock().unwrap().insert(step, Arc::new(hook));
     }
@@ -178,12 +181,20 @@ impl Tools for Tool {
         }
         Ok(vec![0.0; (*self.0.sec.lock().unwrap() * SR as f64) as usize])
     }
+    fn wave(&self, rec: &Path, cancel: &dyn Fn() -> bool) -> Result<String> {
+        self.0.at("wave", &results::stem(rec))?;
+        if cancel() {
+            return Err(crate::audio::Cancelled.into());
+        }
+        Ok("0z".into())
+    }
     fn pair(&self, _: &Path, _: &dyn Fn() -> bool) -> Result<Option<Pair>> {
         self.0.at("pair", "")?;
         Ok(self.0.pair.load(Ordering::Relaxed).then(|| (vec![0.1; SR], vec![0.2; SR])))
     }
     fn mix(&self, parts: &[PathBuf], out: &Path, both: bool) -> Result<()> {
         self.0.at("mix", &format!("{} {both}", parts.len()))?;
+        assert!(!both || results::name(&parts[0]).contains(".mic.")); // первая из двух – микрофон
         results::write(out, &format!("звук {}", out.display()))
     }
     fn speech(&self, _: &[f32], _: &Path, tick: &mut dyn FnMut(f64) -> bool) -> Result<Option<Vec<Span>>> {
@@ -217,11 +228,27 @@ impl Tools for Tool {
         self.0.at("load", "на ходу")?;
         Ok(Arc::new(FakeListen(self.0.clone())))
     }
-    fn capture(&self, src: Src, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
+    /// По два устройства: mic-1 «Микрофон 1» – по умолчанию, mic-2; так же sys. Отключённое по умолчанию уступает второму.
+    /// Третье, sys-3, есть, только когда оно по умолчанию.
+    fn devices(&self, src: Src) -> Result<Devices> {
+        let gone = self.0.unplugged.lock().unwrap();
+        let all = if src == Src::Mic { [("mic-1", "Микрофон 1"), ("mic-2", "Микрофон 2")] } else { [("sys-1", "Динамики 1"), ("sys-2", "Динамики 2")] };
+        let set = *self.0.usual.lock().unwrap();
+        let third = (src == Src::Sys && set == "sys-3").then_some(("sys-3", "Динамики 3"));
+        let list: Vec<Device> = all.into_iter().chain(third).filter(|d| !gone.contains(&d.0)).map(|d| Device { id: d.0.into(), name: d.1.into() }).collect();
+        let Some(usual) = list.iter().find(|d| d.id == set).or(list.first()).map(|d| d.id.clone()) else { bail!("микрофон не найден") };
+        Ok(Devices { list, usual })
+    }
+    fn capture(&self, src: Src, id: &str, stop: &AtomicBool, opened: &mut dyn FnMut(), put: &mut dyn FnMut(&[f32]) -> Result<()>) -> Result<()> {
         let name = if src == Src::Mic { "mic" } else { "sys" };
         self.0.at("open", name)?;
+        let id = if id.is_empty() { self.devices(src)?.usual } else { id.into() };
+        self.0.at("device", &id)?;
         opened();
         while !stop.load(Ordering::Relaxed) {
+            if self.0.unplugged.lock().unwrap().iter().any(|d| *d == id) {
+                bail!("устройство отключили");
+            }
             put(&[self.0.loud.lock().unwrap()[(src == Src::Sys) as usize]; 480])?;
             self.0.at("sample", name)?;
             std::thread::sleep(Duration::from_millis(10));
