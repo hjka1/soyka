@@ -36,3 +36,4 @@ const i18n = (() => {
   return {T, tr, page};
 })();
 const {T, tr} = i18n;
+const clock = d => d.toLocaleTimeString(LOCALE, {hour: "numeric", minute: "2-digit"});   // 20:43, по-английски – 8:43 PM

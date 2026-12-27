@@ -498,7 +498,6 @@ function draftOp(id, body) {   // запись и удаление чернов�
   return op;   // -> записалось ли
 }
 const rvDirty = x => !!x.ed && (x.ed.dirty || x.ed.typed);
-const rvTime = () => new Date().toLocaleTimeString(LOCALE, {hour: "2-digit", minute: "2-digit"});
 async function openReview(it, tag) {
   const open = [...rvs.values()].find(x => x.rec === it.id && x.tag === tag);
   if (open) return showReview(open.id);
@@ -588,7 +587,7 @@ function flushDraft(x) {
   const n = x.ed.edits;
   return draftOp(x.id, body).then(ok => {   // видно, что правки не пропадут, хоть их ещё не применили
     // только поверх счётчика правок: сообщение о применении не затирать
-    if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && x.status.startsWith(T`правок: ${""}`)) rvStatus(x, T`правок: ${n}, черновик сохранён ${rvTime()}`);
+    if (ok && body && rvs.get(x.id) === x && x.ed && x.ed.edits === n && !x.applyMsg && x.status.startsWith(T`правок: ${""}`)) rvStatus(x, T`правок: ${n}, черновик сохранён ${clock(new Date())}`);
   });
 }
 async function leaving() {   // окно закрывается и ждёт: правки, набранные только что, – в черновики
@@ -621,6 +620,7 @@ async function saveReview(x = rv) {
 }
 async function reviewEvent(e) {
   const x = rvs.get(e.id);
+  if (e.text) e.text = e.text.replace(/^(Сохранено и применено )\d\d:\d\d/, (_, s) => s + clock(new Date()));   // время – как принято в языке окна
   if (e.askNamesakes) askNamesakes(e.askNamesakes, e.id);
   if (!x) {   // правки этой записи уже закрыты: итог – всплывающим сообщением
     if (!e.askNamesakes && e.done != null) toast(e.text, !!e.failed);

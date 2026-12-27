@@ -8,6 +8,7 @@
 - The progress line and the waves move smoothly during recognition
 - The recorder: you can choose the microphone and the speakers, also in the middle of a recording. If the chosen device is unplugged, recording goes on from the Windows one and returns when you plug it back in
 - The wave in the player shows the real loudness of the recording, so pauses and loud places are easy to find
+- Dates in the list of transcripts are no longer cut off
 - The program takes about 58 MB less on disk
 
 **Updating:** version 0.2.0 offers the update itself when it starts. To install from scratch, download `Soyka_0.3.0_x64-setup.exe` below and run it. The file is not signed yet, so Windows may show a warning: press "More info", then "Run anyway".
@@ -20,6 +21,7 @@
 - Полоса хода и волны во время распознавания движутся плавно
 - В диктофоне можно выбрать микрофон и динамики, в том числе посреди записи. Если выбранное устройство отключили, запись идёт дальше с устройства Windows, а когда его подключат снова – возвращается
 - Волна в плеере показывает настоящую громкость записи: видно паузы и громкие места
+- Даты в списке расшифровок больше не обрезаются
 - Программа занимает на диске примерно на 58 МБ меньше
 
 **Обновление:** версия 0.2.0 сама предложит его при запуске. Чтобы поставить с нуля, скачайте `Soyka_0.3.0_x64-setup.exe` ниже и запустите. Файл пока не подписан, поэтому Windows может показать предупреждение: нажмите «Подробнее», затем «Выполнить в любом случае».

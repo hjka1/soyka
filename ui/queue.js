@@ -12,16 +12,17 @@ const itemOf = id => snap && snap.items.find(x => x.id === id);
 // большая карточка – у записи в работе; очередь остановлена – у первой, что на паузе
 const bigId = () => { const x = snap && (itemOf(snap.running) || snap.items.find(x => x.state === "paused")); return x ? x.id : ""; };
 const doneOf = it => it.state === "running" ? share(it) : it.total ? it.pos / it.total : 0;
-const modelTitle = t => ((info && info.models.find(m => m.key === t)) || modelRows.find(r => r.key === t) || {}).title || t;
+// расшифровки моделей, которых в программе уже нет
+const OLD = {"gigaam-v4-rnnt": "GigaAM v4 RNN-T", "gigaam-v4-ctc": "GigaAM v4 CTC"};
+const modelTitle = t => ((info && info.models.find(m => m.key === t)) || modelRows.find(r => r.key === t) || {}).title || OLD[t] || t;
 
 // ---------------------------------------------------------------- слова
 const long = n => { n = Math.round(n); const h = n / 3600 | 0, m = Math.round(n % 3600 / 60); return n < 60 ? T`${n} с` : m === 60 ? T`${h + 1} ч 0 мин` : (h ? T`${h} ч ` : "") + T`${m} мин`; };
 function whenText(sec) {   // «сегодня, 12:40», «вчера, 18:20», «12 декабря, 9:15»
   const d = new Date(sec * 1000), now = new Date(), was = new Date(); was.setDate(now.getDate() - 1);
-  const time = d.toLocaleTimeString(LOCALE, {hour: "numeric", minute: "2-digit"});
   const day = iso(d) === iso(now) ? T("сегодня") : iso(d) === iso(was) ? T("вчера")
     : d.toLocaleDateString(LOCALE, {day: "numeric", month: "long", ...(d.getFullYear() === now.getFullYear() ? {} : {year: "numeric"})}).replace(/\sг\.$/, "");
-  return `${day}, ${time}`;
+  return `${day}, ${clock(d)}`;
 }
 // сколько записи в работе уже сделано, 0–1: этапы – по тому, сколько обычно занимают; назад не идёт
 const WEIGHT = {"Подготовка аудио": 3, "Распознавание": 60, "Разметка голосов": 25, "Уточнение голосов": 12};   // названия этапов – от программы
