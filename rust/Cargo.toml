@@ -4,7 +4,7 @@ members = ["window"]
 
 # версия программы – только здесь: её берут окно, установщик и сборка релиза
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 
 [package]
 name = "soyka-probe"

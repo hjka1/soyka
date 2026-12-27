@@ -1,22 +1,28 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-27)
 
 - Whisper runs on our own engine. The text is as accurate as before, and words are placed in time more precisely: 3–7% of them are off by half a second or more, it used to be 16–26%
 - Whisper is as fast as before or faster, up to 19% less time, depending on the model and the device
+- Whisper no longer makes up subtitle phrases in pauses
 - The progress line and the waves move smoothly during recognition
 - The recorder: you can choose the microphone and the speakers, also in the middle of a recording. If the chosen device is unplugged, recording goes on from the Windows one and returns when you plug it back in
 - The wave in the player shows the real loudness of the recording, so pauses and loud places are easy to find
 - The program takes about 58 MB less on disk
 
+**Updating:** version 0.2.0 offers the update itself when it starts. To install from scratch, download `Soyka_0.3.0_x64-setup.exe` below and run it. The file is not signed yet, so Windows may show a warning: press "More info", then "Run anyway".
+
 ---
 
 - Whisper работает на собственном движке. Текст такой же точный, как раньше, а время слов точнее: на полсекунды и больше ошибаются 3–7 % слов, раньше было 16–26 %
 - Whisper не медленнее прежнего, а местами тратит на 19 % меньше времени: зависит от модели и устройства
+- Whisper больше не выдумывает в паузах фразы из субтитров
 - Полоса хода и волны во время распознавания движутся плавно
 - В диктофоне можно выбрать микрофон и динамики, в том числе посреди записи. Если выбранное устройство отключили, запись идёт дальше с устройства Windows, а когда его подключат снова – возвращается
 - Волна в плеере показывает настоящую громкость записи: видно паузы и громкие места
 - Программа занимает на диске примерно на 58 МБ меньше
+
+**Обновление:** версия 0.2.0 сама предложит его при запуске. Чтобы поставить с нуля, скачайте `Soyka_0.3.0_x64-setup.exe` ниже и запустите. Файл пока не подписан, поэтому Windows может показать предупреждение: нажмите «Подробнее», затем «Выполнить в любом случае».
 
 ## 0.2.0 (2026-12-26)
 
