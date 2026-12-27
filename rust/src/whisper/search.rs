@@ -254,13 +254,11 @@ impl Search<'_> {
                     break;
                 }
             }
-            if let Some(i) = next.iter().position(|l| loops(&l.tokens)) {
-                stuck = Some(next.swap_remove(i));
-                if temperature == 0.0 {
-                    next.clear(); // остальные варианты – тот же круг с одним отличием
-                }
-            }
-            live = next;
+            // зациклился лучший – остальные варианты обычно тот же круг с одним отличием; зациклился другой – выбывает он один
+            let over = temperature == 0.0 && next.first().is_some_and(|l| loops(&l.tokens));
+            let (round, rest): (Vec<Line>, Vec<Line>) = next.into_iter().partition(|l| loops(&l.tokens));
+            stuck = round.into_iter().next().or(stuck);
+            live = if over { vec![] } else { rest };
         }
         let mut end = End::Done;
         if done.len() < self.width {
@@ -357,6 +355,22 @@ mod tests {
         let found = Search { rules: &Rules::new(&vocab, 3000), width: 5, longest: 200, stop: &|| false }.run(&mut d, &PROMPT, 0.0).unwrap().unwrap();
         assert!(found.end == End::Loop && found.tokens.len() < 60, "{}", found.tokens.len());
         assert!(loops(&[1, 2, 3].repeat(20)) && !loops(&[1, 2, 3].repeat(10)) && !loops(&(0..60).collect::<Vec<_>>()));
+    }
+
+    #[test]
+    fn a_circle_beside_the_best_answer_does_not_stop_it() {
+        // после A – круг, после B – длинный ответ, и он вероятнее
+        let next = |said: &[u32]| match said {
+            [] => vec![(time(0.0), 0.99)],
+            [_] => vec![(A, 0.4), (B, 0.6)],
+            [_, A, ..] => vec![(A, 0.99)],
+            _ if said.len() < 70 => vec![(400 + said.len() as u32, 0.99)],
+            _ => vec![(END, 0.99)],
+        };
+        let vocab = Vocab::new(vec![], SIZE);
+        let mut d = Script { next, cells: vec![], out: vec![] };
+        let found = Search { rules: &Rules::new(&vocab, 3000), width: 5, longest: 200, stop: &|| false }.run(&mut d, &PROMPT, 0.0).unwrap().unwrap();
+        assert_eq!((found.end, found.tokens.len(), found.tokens[1]), (End::Done, 70, B));
     }
 
     #[test]

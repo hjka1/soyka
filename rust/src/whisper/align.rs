@@ -67,20 +67,25 @@ fn split(vocab: &Vocab, tokens: &[u32], spaceless: bool) -> Vec<(usize, String)>
     out.into_iter().map(|(n, b)| (n, String::from_utf8_lossy(&b).into_owned())).collect()
 }
 
-/// Оценки внимания голов [жетон][кадр] -> одна таблица: сгладить, превратить в доли, уравнять кадры и усреднить головы.
+/// Оценки внимания голов [жетон][кадр] -> одна таблица: превратить в доли, уравнять кадры, сгладить и сложить головы.
+/// Порядок – как в openai-whisper с 2025 года.
 fn blend(looks: Vec<Vec<f32>>, frames: usize) -> Vec<f32> {
     let mut sum = vec![0.0; looks.first().map_or(0, Vec::len)];
     for mut look in looks {
+        let rows = (look.len() / frames) as f64;
         for row in look.chunks_exact_mut(frames) {
-            smooth(row);
             let max = row.iter().copied().fold(f32::MIN, f32::max);
             let all: f32 = row.iter_mut().map(|x| { *x = (*x - max).exp(); *x }).sum();
             row.iter_mut().for_each(|x| *x /= all);
         }
         for t in 0..frames {
-            let norm = look[t..].iter().step_by(frames).map(|x| x * x).sum::<f32>().sqrt().max(1e-9);
-            look[t..].iter_mut().step_by(frames).for_each(|x| *x /= norm);
+            let column = || look[t..].iter().step_by(frames).map(|&x| f64::from(x)); // доли бывают такие, что квадрат в f32 – ноль
+            let mean = column().sum::<f64>() / rows;
+            let spread = (column().map(|x| (x - mean).powi(2)).sum::<f64>() / rows).sqrt();
+            let spread = spread.max(mean * 1e-3).max(f64::MIN_POSITIVE); // на кадр все смотрят одинаково – делить не на что
+            look[t..].iter_mut().step_by(frames).for_each(|x| *x = ((f64::from(*x) - mean) / spread) as f32);
         }
+        look.chunks_exact_mut(frames).for_each(smooth);
         sum.iter_mut().zip(&look).for_each(|(s, x)| *s += x);
     }
     sum
@@ -249,6 +254,18 @@ mod tests {
         row[0..4].fill(1.0);
         smooth(&mut row);
         assert_eq!((row[10], row[0]), (0.0, 1.0));
+    }
+
+    #[test]
+    fn a_frame_everyone_looks_at_says_nothing() {
+        // первый кадр ярче всех у каждого жетона, а второй и третий кадры – у каждого свои
+        let looks = [[9.0, 5.0, 1.0], [9.0, 1.0, 5.0]].concat();
+        let table = blend(vec![looks], 3);
+        assert!(table[0].abs() < 1e-3 && table[3].abs() < 1e-3, "{table:?}");
+        assert!(table[1] > 0.9 && table[2] < -0.9 && table[4] < -0.9 && table[5] > 0.9, "{table:?}");
+        // кадр, на который почти не смотрят, не перевешивает остальные
+        let table = blend(vec![[[60.0, 0.0], [60.0, 5.0], [60.0, 1.0]].concat()], 2);
+        assert!(table.iter().all(|x| x.abs() < 2.0), "{table:?}");
     }
 
     #[test]

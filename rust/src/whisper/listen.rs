@@ -85,7 +85,9 @@ impl Whisper {
             }
             before = now;
             let at = (from * HOP) as f64 / SR as f64;
-            let words = align::words(&mut self.net, &self.vocab, &prompt, &text, width / 2, Vocab::spaceless(lang))?;
+            // дальше слушать с отметки – значит, слова этого окна кончаются до неё, иначе перекроются со следующими
+            let heard = said.filter(|&s| s >= SHORTEST && (left > FRAMES || left > s + REST)).unwrap_or(width).min(width);
+            let words = align::words(&mut self.net, &self.vocab, &prompt, &text, heard / 2, Vocab::spaceless(lang))?;
             // нет отметки в конце – дослушано до конца последнего слова
             let said = said.or_else(|| words.last().map(|w| (w.end * 100.0) as usize)).unwrap_or(width).min(width);
             all.extend(words.into_iter().map(|w| Word { start: w.start + at, end: w.end + at, ..w }));
@@ -128,8 +130,10 @@ fn phrases(vocab: &Vocab, tokens: &[u32], cut: bool) -> (Vec<u32>, Option<usize>
     let closed = tokens.len() == last + 1;
     let end = if cut && !closed && last > 0 { last } else { tokens.len() };
     let text = tokens[..end].iter().copied().filter(|&t| vocab.is_text(t)).collect();
-    // отметки – через 0,02 с, кадры – через 0,01
-    (text, (last > 0 && (closed || cut)).then(|| (tokens[last] - vocab.zero()) as usize * 2))
+    let frame = |i: usize| (tokens[i] - vocab.zero()) as usize * 2; // отметки – через 0,02 с, кадры – через 0,01
+    // отметки стоят парой: конец фразы и начало следующей – дальше слушают с конца, между ними может быть тихая речь
+    let pair = last > 1 && vocab.is_time(tokens[last - 1]) && frame(last - 1) >= SHORTEST;
+    (text, (last > 0 && (closed || cut)).then(|| frame(last - usize::from(pair))))
 }
 
 /// Во сколько раз текст сжимается: зацикленный – сильно.
@@ -173,6 +177,10 @@ mod tests {
         // оборвано: фраза без конца достаётся следующему окну
         assert_eq!(of(&[t(0.0), 1, t(5.0), t(5.0), 2], true), (vec![1], Some(500)));
         assert_eq!(of(&[t(0.0), 1, 2], true), (vec![1, 2], None));
+        // между фразами пауза: её тоже слушают
+        assert_eq!(of(&[t(0.0), 1, t(5.0), t(7.0), 2], true), (vec![1], Some(500)));
+        assert_eq!(of(&[t(0.0), 1, t(5.0), t(7.0)], false), (vec![1], Some(500)));
+        assert_eq!(of(&[t(0.0), 1, t(0.08), t(0.5)], false), (vec![1], Some(50))); // с самого начала – то же окно ещё раз
         assert_eq!(of(&[], false), (vec![], None));
     }
 
