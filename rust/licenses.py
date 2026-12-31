@@ -29,7 +29,7 @@ NATIVE = [
     ("JSON for Modern C++", "https://github.com/nlohmann/json", "MIT", [HERE / "licenses/nlohmann-json.txt"]),
     ("ONNX Runtime and what is inside it", "https://github.com/microsoft/onnxruntime", "MIT",
      [SITE / "onnxruntime/LICENSE", SITE / "onnxruntime/ThirdPartyNotices.txt"]),
-    ("Window: coss ui, Lucide, Motion, the Manrope font", "https://github.com/hjka1/soyka", "MIT, ISC, OFL-1.1", [HERE.parent / "ui/licenses"]),
+    ("Window: coss ui, Lucide, Motion, Glisse, the Manrope font", "https://github.com/hjka1/soyka", "MIT, ISC, OFL-1.1", [HERE.parent / "ui/licenses"]),
     ("Soyka; based on voice-roles", "https://github.com/criocore/voice-roles", "MIT", [HERE.parent / "LICENSE"]),
 ]
 MODELS = """Models are not in the installer, the program downloads them on request: GigaAM (MIT, Sber; builds by handy-computer),

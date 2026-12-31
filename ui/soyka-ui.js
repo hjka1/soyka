@@ -296,11 +296,36 @@ const soykaUI = (() => {
   // ---- вкладки и сегменты: метка едет к выбранному
   const leftIn = (g, e) => { let x = 0; for (; e && e !== g; e = e.offsetParent) x += e.offsetLeft; return x; };   // вкладка с крестиком лежит в обёртке
   const marks = new WeakMap();
+  // плашка тянется, как капля: не от скорости, а от разгона и остановки – трогается – вытягивается, встала – отдаёт назад, пока скользит – ровная.
+  // Числа сняты покадрово с панели вкладок iOS 26 (Glisse, MIT): жёсткость, затухание, запаздывание, растяжение на точку в секунду, предел, сплющивание
+  function jelly(m, x) {
+    const K = 109, C = 8.24, LAG = .356, GAIN = 9e-5, MOST = .189, F1 = 1.37, F2 = 2.43, STEP = 1 / 240;
+    let speed = 0, trail = 0, stretch = 0, before = 0, last = 0, frame = 0;
+    const step = now => {
+      const dt = Math.min(.05, (now - last) / 1000), v = x.getVelocity(), n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n, soft = 1 - Math.exp(-h / LAG); let rate = 0; last = now;
+      for (let i = 1; i <= n; i++) { speed += ((before + (v - before) * i / n) * GAIN - speed) * soft; rate = K * (speed - trail) - C * stretch; stretch += rate * h; trail += stretch * h; }
+      before = v;
+      if (Math.abs(v) < 1 && Math.abs(stretch) < 5e-4 && Math.abs(rate) < .01) { speed = trail = stretch = before = frame = 0; m.style.scale = ""; return; }
+      const s = MOST * Math.tanh(stretch / MOST), a = Math.abs(s); m.style.scale = `${1 + a} ${1 - F1 * a + F2 * a * a}`;
+      frame = requestAnimationFrame(step);
+    };
+    return () => { if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); } };
+  }
+  // стекло отвечает на нажатие: подрастает на несколько точек и светится под указателем
+  const pressed = new WeakMap();
+  document.addEventListener("pointerdown", ev => {
+    const e = ev.button === 0 && ev.target.closest && ev.target.closest(".s-btn.lens,.s-tabs.lens"); if (!e || !springy()) return;
+    let s = pressed.get(e); if (!s) { s = Motion.motionValue(1); s.on("change", v => { e.style.scale = v === 1 ? "" : v; }); pressed.set(e, s); }
+    const r = e.getBoundingClientRect(), at = p => { e.style.setProperty("--px", p.clientX - r.left + "px"); e.style.setProperty("--py", p.clientY - r.top + "px"); };
+    e.dataset.press = e.dataset.pressed = ""; at(ev); Motion.animate(s, 1 + 6 / Math.max(r.width, r.height), { type: "spring", stiffness: 418, damping: 29 });
+    const up = () => { delete e.dataset.pressed; removeEventListener("pointermove", at); removeEventListener("pointerup", up); removeEventListener("pointercancel", up); removeEventListener("blur", up); Motion.animate(s, 1, { type: "spring", stiffness: 230, damping: 23.7 }); };
+    addEventListener("pointermove", at); addEventListener("pointerup", up); addEventListener("pointercancel", up); addEventListener("blur", up);
+  });
   function mark(m, x, y, w, still) {   // плашка выбранного: x, y – куда, w – ширина (0 – не трогать)
     const to = { x, y, w }; let s = marks.get(m);
     if (springy()) {
       const put = () => { m.style.translate = `${s.x.get()}px ${s.y.get()}px`; if (s.w.get()) m.style.width = s.w.get() + "px"; };
-      if (!s) { s = { x: Motion.motionValue(x), y: Motion.motionValue(y), w: Motion.motionValue(w) }; marks.set(m, s); for (const k of "xyw") s[k].on("change", put); still = true; }
+      if (!s) { s = { x: Motion.motionValue(x), y: Motion.motionValue(y), w: Motion.motionValue(w) }; marks.set(m, s); for (const k of "xyw") s[k].on("change", put); if (m.closest(".s-tabs,.s-seg")) s.x.on("change", jelly(m, s.x)); still = true; }
       m.style.transition = "none";
       if (still) { for (const k of "xyw") { s[k].stop(); s[k].jump(to[k]); } put(); } else for (const k of "xyw") Motion.animate(s[k], to[k], spring(.32, .12));
       return;

@@ -25,7 +25,7 @@
   color-scheme:light;
   --background:#dfe8f6;
   --pane:rgb(255 255 255/.56);--surface1:rgb(255 255 255/.58);--row-hover:rgb(255 255 255/.82);--surface2:rgb(255 255 255/.6);--popover:rgb(247 250 255/.9);--sheet:rgb(243 247 254/.86);
-  --border:rgb(16 40 88/.11);--rim:rgb(255 255 255/.95);--gleam:.95;
+  --border:rgb(16 40 88/.11);--rim:rgb(255 255 255/.95);
   --text1:#0b1a37;--text2:#34486d;--text3:#4b5e82;--text4:#7487aa;
   --accent:#62d6ac;--accent-hover:#7fe3bf;--accent-ink:#04261a;
   --live:#d2305f;--calm-blue:#2f62c0;
@@ -37,7 +37,7 @@
   color-scheme:dark;
   --background:#060b18;
   --pane:rgb(11 21 44/.62);--surface1:rgb(16 29 58/.55);--row-hover:rgb(28 46 86/.62);--surface2:rgb(4 9 22/.42);--popover:rgb(18 31 60/.86);--sheet:rgb(12 22 46/.74);
-  --border:rgb(190 214 255/.13);--rim:rgb(226 238 255/.42);--gleam:.2;
+  --border:rgb(190 214 255/.13);--rim:rgb(226 238 255/.42);
   --text1:#eef4ff;--text2:#b7c6e2;--text3:#93a5c6;--text4:#6b7ea3;
   --accent:#7fe0bb;--accent-hover:#9aebcc;--accent-ink:#04261a;
   --live:#ff6f91;--calm-blue:#8fb8ff;
@@ -74,8 +74,17 @@ i[data-ic]{display:inline-block;width:16px;height:16px;flex:none}
 /* кромка: свет падает сверху слева и выходит снизу справа */
 .glass::after,.lens::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1px;background:linear-gradient(135deg,var(--rim),transparent 32%,transparent 66%,color-mix(in srgb,var(--rim) 60%,transparent));mask:linear-gradient(#000 0 0) content-box exclude,linear-gradient(#000 0 0);pointer-events:none}
 .lens{position:relative;background:color-mix(in srgb,var(--pane) 62%,transparent);backdrop-filter:blur(8px) saturate(1.4);box-shadow:var(--shade),inset 0 1px 1px rgb(255 255 255/.12),inset 0 -8px 18px -10px rgb(255 255 255/.14)}
-.lens::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(60px 22px at 24px calc(100% - 5px),rgb(255 255 255/var(--gleam)),transparent),radial-gradient(70px 20px at calc(100% - 28px) 5px,rgb(255 255 255/var(--gleam)),transparent)}
-.lens::after{background:linear-gradient(120deg,var(--rim),rgb(130 190 255/.5) 14%,transparent 34%,transparent 62%,rgb(255 150 110/.55) 82%,rgb(150 240 215/.5) 92%,var(--rim))}
+/* под верхней губой – мягкий свет, под плашкой – короткая тень (значения macOS – из Glisse, MIT) */
+.lens{box-shadow:var(--shade),0 1px 3px rgb(0 0 0/.12),inset 0 4px 10px rgb(255 255 255/.06),inset 0 -6px 14px -8px rgb(255 255 255/.14)}
+/* свет под пальцем: вспыхивает сразу, гаснет плавно; место ставит soykaUI.press */
+.lens::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(circle 150px at var(--px,50%) var(--py,50%),rgb(255 255 255/var(--lit-press)),transparent);opacity:0;transition:opacity 260ms ease-in-out}
+.lens[data-pressed]::before{opacity:1;transition-duration:0s}
+:root,[data-theme="light"]{--lit-press:.55;--lip:.9}
+[data-theme="dark"]{--lit-press:.2;--lip:.42}
+.s-btn[data-press]{transition:background-color var(--t-fast),color var(--t-fast)}
+.s-btn[data-press]:active{scale:1}   /* размер ведёт пружина */
+/* поверх цветной кромки – свет вдоль верха и низа, как у стекла macOS */
+.lens::after{background:linear-gradient(180deg,rgb(255 255 255/var(--lip)),transparent 30%,transparent 74%,rgb(255 255 255/calc(var(--lip)*.55))),linear-gradient(120deg,var(--rim),rgb(130 190 255/.5) 14%,transparent 34%,transparent 62%,rgb(255 150 110/.55) 82%,rgb(150 240 215/.5) 92%,var(--rim))}
 .lens>*{z-index:1}
 
 /* ---------- смена темы кругом от места нажатия: soykaUI.theme() */
