@@ -67,7 +67,7 @@ Recognition runs on the processor or on a graphics card with Vulkan support: Int
 
 ### Speed and accuracy
 
-**Russian speech, 3 speakers, a 30-minute recording.** Time to transcribe it and the share of words recognized correctly. Measured on one work meeting, each cell is minutes:seconds and accuracy. Empty cells are not measured yet.
+**Russian speech, 3 speakers, a 30-minute recording.** Time to transcribe it and the share of words recognized correctly. Measured on one work meeting; each cell shows time and accuracy. Empty cells are not measured yet.
 
 | Model | Core i5-13500H | Core i5-13450HX | Ryzen 7 7800X3D | Iris Xe | RTX 5050 | RTX 4070 |
 |---|---|---|---|---|---|---|
