@@ -22,6 +22,9 @@ try {
   const knob = `getComputedStyle(document.querySelector("#calm"), "::after")`;
   const look = async () => { await run(`() => { goPart("look", true); }`); await sleep(300); };
   await cdp("Runtime.enable"); await cdp("Page.enable");
+  // на GitHub анимация в Windows выключена, а экран меньше: здесь важна программа, а не компьютер
+  await cdp("Emulation.setEmulatedMedia", {features: [{name: "prefers-reduced-motion", value: process.env.SOYKA_TEST_MOTION ?? "no-preference"}]});
+  await cdp("Emulation.setDeviceMetricsOverride", {width: 1300, height: 860, deviceScaleFactor: 1, mobile: false});
   await cdp("Page.navigate", {url: `${page}?theme=dark&calm=${calm}&glass=1&lang=ru`}); await sleep(1500);
   await run(`() => { document.querySelectorAll("dialog[open]").forEach(d => d.close()); document.querySelector("#openSet").click(); }`); await sleep(700); await look();
   // столбик: нажатие, потом три раздела подряд с разворотом на ходу
