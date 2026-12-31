@@ -1,4 +1,4 @@
-//! Кто говорит: разметка голосов, слова -> реплики, имена, файлы «– спикеры.txt» и .auto.json.
+//! Кто говорит: разметка голосов, слова -> реплики, имена, файлы «– speakers.txt» и .auto.json.
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
@@ -59,7 +59,7 @@ pub struct Ask<'a> {
 }
 
 pub struct Roles {
-    pub text: String, // «– спикеры.txt»
+    pub text: String, // «– speakers.txt»
     pub data: Value,  // .auto.json
     pub people: usize,
     pub named: BTreeMap<usize, String>, // узнаны по голосу или названы на ходу
@@ -440,7 +440,7 @@ fn ts(s: f64) -> String {
     format!("{:02}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
 }
 
-/// Текст «– спикеры.txt»: кто сколько говорил, потом реплики.
+/// Текст «– speakers.txt»: кто сколько говорил, потом реплики.
 pub fn render(turns: &[Turn], names: &[String], title: &str) -> String {
     let mut total = BTreeMap::<usize, f64>::new();
     for t in turns {

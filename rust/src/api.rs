@@ -115,7 +115,7 @@ fn added_message(r: &Added) -> String {
     if parts.is_empty() && added.is_empty() { "Записей не найдено".into() } else { parts.join(". ") }
 }
 
-/// Текст ошибки; занятый файл (Word держит «– спикеры.txt») – понятными словами.
+/// Текст ошибки; занятый файл (Word держит «– speakers.txt») – понятными словами.
 fn why(e: &anyhow::Error) -> String {
     let busy = e.chain().filter_map(|c| c.downcast_ref::<std::io::Error>()).any(results::is_busy);
     if busy { format!("{e}. Закройте его и нажмите «Применить» ещё раз") } else { format!("{e:#}") }
@@ -416,7 +416,7 @@ impl Api {
         let (applying, t) = (std::mem::take(&mut *self.applying.lock().unwrap()), Instant::now());
         while applying.iter().any(|a| !a.1.is_finished()) {
             if t.elapsed() > APPLY_WAIT {
-                journal::write("Закрыта, не дождавшись, пока применятся правки: «– спикеры.txt» и голоса могли остаться прежними");
+                journal::write("Закрыта, не дождавшись, пока применятся правки: «– speakers.txt» и голоса могли остаться прежними");
                 break;
             }
             std::thread::sleep(Duration::from_millis(20));
@@ -615,11 +615,11 @@ impl Api {
         self.worker.result_of(id, tag).map(|r| r.path(kind)).filter(|p| p.exists())
     }
 
-    /// Что читать: «– спикеры.txt», а если запись потом распознали заново без спикеров – новый «– текст.txt».
+    /// Что читать: «– speakers.txt», а если запись потом распознали заново без спикеров – новый «– text.txt».
     fn readable(&self, id: &str, tag: &str) -> Option<PathBuf> {
         let when = |p: &PathBuf| p.metadata().and_then(|m| m.modified()).map_or(0.0, results::seconds);
         match (self.result(id, SPEAKERS, tag), self.result(id, TEXT, tag)) {
-            (Some(s), Some(t)) => Some(if when(&t) > when(&s) + 2.0 { t } else { s }), // со спикерами «– спикеры.txt» пишется последним; 2 с – файлы могли скопировать
+            (Some(s), Some(t)) => Some(if when(&t) > when(&s) + 2.0 { t } else { s }), // со спикерами «– speakers.txt» пишется последним; 2 с – файлы могли скопировать
             (s, t) => s.or(t),
         }
     }
@@ -658,7 +658,7 @@ impl Api {
         }
     }
 
-    /// Готовый текст: [{start, who, text}] из «– спикеры.txt» или «– текст.txt».
+    /// Готовый текст: [{start, who, text}] из «– speakers.txt» или «– text.txt».
     fn result_lines(&self, id: &str) -> Value {
         let Some(p) = self.readable(id, "") else { return json!({"lines": []}) };
         let spk = self.result(id, SPEAKERS, "").filter(|s| *s == p);

@@ -80,16 +80,18 @@ Recognition runs on the processor or on a graphics card with Vulkan support: Int
 
 ## Where the files are
 
-Each recording gets a folder of its own, with a folder per model inside. File names are in Russian:
+Each recording gets a folder of its own, with a folder per model inside:
 
 ```
-Documents\Записи Soyka\Meeting\
+Documents\Soyka Recordings\Meeting\
   Meeting.m4a
   gigaam-v4-rnnt-cpp\
-    Meeting – спикеры.txt     the text with speakers
-    Meeting – текст.txt       the text with timestamps
-    Meeting – субтитры.srt    subtitles
+    Meeting – speakers.txt    the text with speakers
+    Meeting – text.txt        the text with timestamps
+    Meeting – subtitles.srt   subtitles
 ```
+
+In versions before 0.4.0 the folder was called `Записи Soyka` and the files had Russian names; what you already have keeps working as it is. The folder can be changed in the settings.
 
 A file added from another place is copied into a folder next to it; the original is not touched.
 

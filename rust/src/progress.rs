@@ -1,4 +1,4 @@
-//! Ход распознавания по этапам – файл служебные\<запись>.progress.txt.
+//! Ход распознавания по этапам – файл data\<запись>.progress.txt.
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 

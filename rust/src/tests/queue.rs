@@ -244,7 +244,7 @@ fn a_new_name_waits_for_the_end_of_recognition() {
     d.run();
     let new = d.dir.join("Планёрка").join("Планёрка.m4a");
     assert_eq!((d.item(0).path, d.state(0)), (new, "done".into()));
-    assert!(d.dir.join("Планёрка").join(asr::TAG).join("Планёрка – текст.txt").exists() && !d.dir.join("a").exists());
+    assert!(d.dir.join("Планёрка").join(asr::TAG).join("Планёрка – text.txt").exists() && !d.dir.join("a").exists());
     assert_eq!(d.events.of(&["renamed"]).len(), 1);
     let now = d.worker.rename(&d.id(0), "Итог").unwrap(); // очередь стоит – сразу
     assert_eq!(now, json!({"path": d.dir.join("Итог").join("Итог.m4a").to_string_lossy()}));
@@ -528,11 +528,11 @@ fn only_finished_texts_of_this_recording_count() {
     let d = plain("q-versions", &["встреча.m4a"]);
     let dir = d.dir.join("встреча");
     let put = |p: &str, text: &str| results::write(&dir.join(p), text).unwrap();
-    put("gigaam-v4-rnnt/встреча – текст.txt", "текст\n");
-    put("whisper-medium/встреча – текст.txt", "текст\n[остановлено на 00:00:10: дальше запись пока не распознана]\n");
-    put("whisper-small/встреча – спикеры.txt", "роли\n"); // роли без текста – не в счёт
-    put("gigaam-v4-ctc/встреча 2 – текст.txt", "другая запись\n");
-    put("заметки/встреча – текст.txt", "не модель\n");
+    put("gigaam-v4-rnnt/встреча – text.txt", "текст\n");
+    put("whisper-medium/встреча – text.txt", "текст\n[остановлено на 00:00:10: дальше запись пока не распознана]\n");
+    put("whisper-small/встреча – speakers.txt", "роли\n"); // роли без текста – не в счёт
+    put("gigaam-v4-ctc/встреча 2 – text.txt", "другая запись\n");
+    put("заметки/встреча – text.txt", "не модель\n");
     assert_eq!(d.row(0)["recognized"], json!(["gigaam-v4-rnnt"]));
 }
 

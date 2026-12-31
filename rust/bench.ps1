@@ -2,7 +2,7 @@
 
     powershell -ExecutionPolicy Bypass -File rust\bench.ps1 "<запись>" -People 3
 
-Результаты – рядом с папкой записи: «<имя> – замер\<устройство>\<имя>\<модель>\», время – «<имя> – замер\время.csv».
+Результаты – рядом с папкой записи: «<имя> – benchmark\<cpu или gpu>\<имя>\<модель>\», время – «<имя> – benchmark\time.csv».
 -Idle 15 – начать, когда за компьютером 15 минут никто не работает и он ничем не занят.
 Прерванный замер продолжается той же командой: готовое не повторяется. Точность потом считается по выправленной расшифровке. #>
 param([Parameter(Mandatory)][string]$Recording, [int]$People = -1, [string]$Lang = "ru",
@@ -11,16 +11,16 @@ param([Parameter(Mandatory)][string]$Recording, [int]$People = -1, [string]$Lang
 $ErrorActionPreference = "Stop"
 $Models = $Models -split ","; $Devices = $Devices -split "," # из командной строки список приходит одной строкой
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
-$names = @{ cpu = "процессор"; vulkan = "видеокарта" }
+$names = @{ cpu = "cpu"; vulkan = "gpu" }
 $exe = Join-Path $PSScriptRoot "target\release\soyka-probe.exe"
 $rec = Get-Item -LiteralPath $Recording
 $near = if ($rec.Directory.Name -eq $rec.BaseName) { $rec.Directory.Parent.FullName } else { $rec.DirectoryName }
-$out = Join-Path $near "$($rec.BaseName) – замер"
-$csv = Join-Path $out "время.csv"
+$out = Join-Path $near "$($rec.BaseName) – benchmark"
+$csv = Join-Path $out "time.csv"
 New-Item -ItemType Directory -Force $out | Out-Null
 
 # своя папка данных: журнал и голоса программы замер не трогает
-$env:SOYKA_HOME = Join-Path $out "данные"
+$env:SOYKA_HOME = Join-Path $out "data"
 New-Item -ItemType Directory -Force $env:SOYKA_HOME | Out-Null
 $dir = (Join-Path (Split-Path $PSScriptRoot) "models").Replace("\", "/")
 [IO.File]::WriteAllText((Join-Path $env:SOYKA_HOME "settings.json"), "{`"models_dir`": `"$dir`"}")
@@ -65,7 +65,7 @@ foreach ($m in $Models) { foreach ($d in $Devices) {
         $row = [pscustomobject]([ordered]@{ model = $m; device = $d; text_sec = $Matches[1]; speakers_sec = $Matches[2]; date = Get-Date -Format s } + $same)
         try { $row | Export-Csv -LiteralPath $csv -Append -NoTypeInformation -Encoding UTF8 }
         catch { # файл открыт в Excel: замер из-за этого не останавливается
-            $spare = Join-Path $out "время, $m, $d.csv"
+            $spare = Join-Path $out "time, $m, $d.csv"
             $row | Export-Csv -LiteralPath $spare -NoTypeInformation -Encoding UTF8
             Write-Host "  $csv занят, время – в $spare" -ForegroundColor Yellow
         }

@@ -217,7 +217,14 @@ pub fn models() -> Result<PathBuf> {
 }
 
 pub fn recordings() -> Result<PathBuf> {
-    folder("recordings_dir", documents().join("Записи Soyka"))
+    folder("recordings_dir", recordings_in(&documents()))
+}
+
+/// Папка записей по умолчанию. До 0.4.0 она называлась по-русски: у кого такая уже есть, остаётся с ней, записи не
+/// переезжают и не делятся на две папки.
+fn recordings_in(documents: &Path) -> PathBuf {
+    let old = documents.join("Записи Soyka");
+    if old.is_dir() { old } else { documents.join("Soyka Recordings") }
 }
 
 /// «Документы» человека: их могли перенести в OneDrive или на другой диск.

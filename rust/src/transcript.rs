@@ -86,7 +86,7 @@ pub fn rename_speakers(p: &Path, names: &[(&str, &str)]) -> Result<()> {
     Ok(std::fs::OpenOptions::new().write(true).open(p)?.set_modified(modified)?)
 }
 
-/// «– спикеры.txt» по расшифровке. -> сколько реплик.
+/// «– speakers.txt» по расшифровке. -> сколько реплик.
 pub fn write_speakers(res: &Res, data: &Value) -> Result<usize> {
     let (turns, names) = speakers::import(data).context("расшифровка испорчена")?;
     results::write(&res.path(SPEAKERS), &speakers::render(&turns, &names, data["title"].as_str().unwrap_or("")))?;
@@ -102,7 +102,7 @@ pub fn with_person(name: &str, recordings: &[PathBuf], home: Option<PathBuf>) ->
     }
     for d in recordings.iter().filter(|d| home.as_ref().is_none_or(|h| !d.starts_with(h))) {
         for model in std::fs::read_dir(d).into_iter().flatten().flatten() {
-            files.extend(std::fs::read_dir(model.path().join(results::SERVICE_DIR)).into_iter().flatten().flatten().map(|e| e.path()));
+            files.extend(results::SERVICE_DIRS.iter().flat_map(|s| std::fs::read_dir(model.path().join(s))).flatten().flatten().map(|e| e.path()));
         }
     }
     let speaks = |p: &Path| read(p).is_some_and(|d| d["speakers"].as_array().into_iter().flatten().any(|s| s["name"].as_str().is_some_and(|n| n.trim() == name)));
@@ -127,7 +127,7 @@ fn walk(d: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-/// Человек old -> new во всех версиях расшифровки, «– спикеры.txt» пересобирается.
+/// Человек old -> new во всех версиях расшифровки, «– speakers.txt» пересобирается.
 pub fn rename_person(res: &Res, old: &str, new: &str) -> Result<()> {
     for p in [AUTO, REVIEW, DRAFT].iter().map(|k| res.path(k)).filter(|p| p.exists()) {
         rename_speakers(&p, &[(old, new)])?;

@@ -1,5 +1,6 @@
 //! Где лежат запись и её результаты:
-//! <запись>\<метка модели>\<запись> – текст.txt …, служебные – в подпапке «служебные».
+//! <запись>\<метка модели>\<запись> – text.txt …, служебные – в подпапке data.
+//! До 0.4.0 имена были русскими («– текст.txt», «служебные»): такие файлы читаются и дополняются на месте, сами не переименовываются.
 use std::path::{Path, PathBuf};
 
 use anyhow::{bail, Result};
@@ -16,10 +17,13 @@ pub const AUTO: &str = ".auto.json";
 pub const PARTIAL: &str = ".partial.json";
 pub const DRAFT: &str = ".draft.json";
 pub const KINDS: [&str; 9] = [SPEAKERS, PROSODY, PAGE, REVIEW, AUTO, PARTIAL, DRAFT, TEXT, SRT];
-const NAMES: [(&str, &str); 5] = [(TEXT, " – текст.txt"), (SRT, " – субтитры.srt"), (SPEAKERS, " – спикеры.txt"),
-                                  (PROSODY, " – интонация.md"), (PAGE, " – правки.html")];
+/// Вид, имя и имя до 0.4.0; двух последних новых не бывает.
+const NAMES: [(&str, &str, &str); 5] = [(TEXT, " – text.txt", " – текст.txt"), (SRT, " – subtitles.srt", " – субтитры.srt"),
+                                        (SPEAKERS, " – speakers.txt", " – спикеры.txt"),
+                                        (PROSODY, " – интонация.md", " – интонация.md"), (PAGE, " – правки.html", " – правки.html")];
 const SERVICE: [&str; 4] = [REVIEW, AUTO, PARTIAL, DRAFT];
-pub const SERVICE_DIR: &str = "служебные";
+/// Папка служебных файлов и она же до 0.4.0.
+pub const SERVICE_DIRS: [&str; 2] = ["data", "служебные"];
 pub const PROGRESS: &str = ".progress.txt";
 pub const LIVE_TEXT: &str = ".live.txt";
 pub const LIVE_DATA: &str = ".live.json";
@@ -102,15 +106,34 @@ impl Res {
 
     pub fn path(&self, kind: &str) -> PathBuf {
         match NAMES.iter().find(|n| n.0 == kind) {
-            Some((_, tail)) => self.dir().join(format!("{}{tail}", self.stem)),
-            None => self.dir().join(SERVICE_DIR).join(format!("{}{kind}", self.stem)),
+            Some(_) => {
+                let [new, old] = self.both(kind);
+                if !new.exists() && old.exists() { old } else { new }
+            }
+            None => service_file(&self.dir(), &format!("{}{kind}", self.stem)),
+        }
+    }
+
+    /// Файл под нынешним именем и под именем до 0.4.0.
+    fn both(&self, kind: &str) -> [PathBuf; 2] {
+        let (dir, stem) = (self.dir(), &self.stem);
+        match NAMES.iter().find(|n| n.0 == kind) {
+            Some((_, new, old)) => [new, old].map(|tail| dir.join(format!("{stem}{tail}"))),
+            None => SERVICE_DIRS.map(|d| dir.join(d).join(format!("{stem}{kind}"))),
         }
     }
 }
 
+/// Служебный файл: где лежит, а нового – в data; есть только прежняя папка – в ней, чтобы не делить файлы на две.
+fn service_file(dir: &Path, file: &str) -> PathBuf {
+    let [new, old] = SERVICE_DIRS.map(|d| dir.join(d));
+    let in_old = !new.join(file).exists() && (old.join(file).exists() || (old.is_dir() && !new.is_dir()));
+    if in_old { old } else { new }.join(file)
+}
+
 /// Файл самой записи (ход распознавания, текст на ходу).
 pub fn recording_file(recording: &Path, kind: &str) -> PathBuf {
-    recording.parent().unwrap_or(Path::new("")).join(SERVICE_DIR).join(format!("{}{kind}", stem(recording)))
+    service_file(recording.parent().unwrap_or(Path::new("")), &format!("{}{kind}", stem(recording)))
 }
 
 /// Файл результата -> (результат, вид файла); None – лежит не по правилу.
@@ -118,13 +141,13 @@ pub fn parse(p: &Path) -> Option<(Res, &'static str)> {
     let (dir, file) = (p.parent()?, name(p));
     let cut = |tail: &str| file.strip_suffix(tail).filter(|s| !s.is_empty()).map(String::from);
     let made = |d: &Path, stem| Some(Res { folder: d.parent()?.into(), stem, tag: name(d) });
-    if name(dir) == SERVICE_DIR && is_tag(&name(dir.parent()?)) {
+    if SERVICE_DIRS.contains(&name(dir).as_str()) && is_tag(&name(dir.parent()?)) {
         return SERVICE.iter().find_map(|k| Some((made(dir.parent()?, cut(k)?)?, *k)));
     }
     if !is_tag(&name(dir)) {
         return None;
     }
-    NAMES.iter().find_map(|(k, tail)| Some((made(dir, cut(tail)?)?, *k)))
+    NAMES.iter().find_map(|(k, new, old)| Some((made(dir, cut(new).or_else(|| cut(old))?)?, *k)))
 }
 
 /// Результаты всех моделей записи, у которых есть файл вида kind.
@@ -220,7 +243,7 @@ pub fn place(recording: &Path) -> Result<PathBuf> {
 /// Удалить расшифровку. Всё или ничего: занят один файл – остаются все.
 pub fn delete(res: &Res) -> std::io::Result<()> {
     let mut moved: Vec<(PathBuf, PathBuf)> = vec![];
-    for p in KINDS.iter().map(|k| res.path(k)).filter(|p| p.exists()) {
+    for p in KINDS.iter().flat_map(|k| res.both(k)).filter(|p| p.exists()) {
         let gone = crate::places::with_suffix(&p, ".del");
         if let Err(e) = std::fs::rename(&p, &gone) {
             for (p, gone) in &moved {
@@ -233,7 +256,9 @@ pub fn delete(res: &Res) -> std::io::Result<()> {
     for (_, gone) in moved {
         std::fs::remove_file(gone)?;
     }
-    std::fs::remove_dir(res.dir().join(SERVICE_DIR)).ok(); // не пустая – в ней чужое
+    for d in SERVICE_DIRS {
+        std::fs::remove_dir(res.dir().join(d)).ok(); // не пустая – в ней чужое
+    }
     std::fs::remove_dir(res.dir()).ok();
     Ok(())
 }
@@ -266,7 +291,7 @@ pub fn ts(seconds: f64, srt: bool) -> String {
     if srt { format!("{h:02}:{m:02}:{s:02},{:03}", ms % 1000) } else { format!("{h:02}:{m:02}:{s:02}") }
 }
 
-/// (текст.txt, субтитры.srt); mark – пометка «остановлено на…» последней строкой, pos – где.
+/// (text.txt, subtitles.srt); mark – пометка «остановлено на…» последней строкой, pos – где.
 pub fn text_files(segments: &[Segment], mark: Option<(&str, f64)>) -> (String, String) {
     let mut txt: Vec<String> = segments.iter().map(|s| format!("[{}] {}", ts(s.start, false), s.text)).collect();
     let block = |i: usize, a: f64, b: f64, t: &str| format!("{i}\n{} --> {}\n{t}\n", ts(a, true), ts(b, true));
@@ -297,8 +322,10 @@ mod tests {
         for kind in KINDS {
             assert_eq!(parse(&r.path(kind)), Some((r.clone(), kind)));
         }
-        assert_eq!(parse(Path::new("a/Встреча/другое/Встреча – текст.txt")), None);
-        assert!(is_tag("whisper-large-v3") && !is_tag("whisper-") && !is_tag("служебные"));
+        assert_eq!(parse(Path::new("a/Встреча/другое/Встреча – text.txt")), None);
+        assert_eq!(name(&r.path(SPEAKERS)), "Встреча – speakers.txt");
+        assert!(r.path(AUTO).ends_with("whisper-medium/data/Встреча.auto.json"));
+        assert!(is_tag("whisper-large-v3") && !is_tag("whisper-") && !is_tag("data"));
     }
 
     #[test]
@@ -314,6 +341,26 @@ mod tests {
         std::fs::rename(d.join("Встреча"), d.join("План")).unwrap();
         std::fs::rename(d.join("План/Встреча.m4a"), d.join("План/План.m4a")).unwrap();
         assert!(reserved("com1.txt") && reserved("NUL") && !reserved("Команда") && bad_chars("а:б"));
+    }
+
+    /// Расшифровки до 0.4.0 читаются, дополняются и удаляются под прежними именами.
+    #[test]
+    fn results_with_russian_names_still_work() {
+        let rec = crate::testing::folder("old-names").join("В").join("В.m4a");
+        let r = Res::of(&rec, asr::TAG);
+        let old = |kind: &str| r.both(kind)[1].clone();
+        for kind in [TEXT, SPEAKERS, AUTO] {
+            write(&old(kind), "а\n").unwrap();
+            assert_eq!((r.path(kind), parse(&old(kind))), (old(kind), Some((r.clone(), kind))));
+        }
+        assert!(old(TEXT).ends_with("В – текст.txt") && old(AUTO).ends_with("служебные/В.auto.json"));
+        assert_eq!(find(rec.parent().unwrap(), "В", SPEAKERS), [r.clone()]);
+        assert_eq!(r.path(REVIEW), old(REVIEW)); // правки – рядом с расшифровкой, а не во второй папке
+        assert_eq!(recording_file(&rec, WAVE), rec.with_file_name("data").join("В.wave.txt"));
+        write(&r.both(AUTO)[0], "б\n").unwrap(); // есть оба – действует новый
+        assert_eq!((r.path(AUTO), r.path(REVIEW)), (r.both(AUTO)[0].clone(), r.both(REVIEW)[0].clone()));
+        delete(&r).unwrap();
+        assert!(!r.dir().exists());
     }
 
     #[test]

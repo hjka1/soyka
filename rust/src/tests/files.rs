@@ -20,7 +20,6 @@ fn folders_come_from_settings() {
     let d = home("f-places");
     let data = places::home();
     assert_eq!((places::models().unwrap(), places::voices(), places::queue()), (data.join("models"), data.join("voices"), data.join("queue.json")));
-    assert_eq!(places::recordings().unwrap().file_name().unwrap(), "Записи Soyka");
     let set = |v: Value| { places::save_settings(json!({"models_dir": v})).unwrap(); places::models().unwrap() };
     assert_eq!(set(json!(d.join("большой диск"))), d.join("большой диск"));
     assert_eq!(set(json!("общие/модели")), data.join("общие/модели")); // без диска – от папки данных
@@ -29,6 +28,21 @@ fn folders_come_from_settings() {
         assert_eq!(set(json!("C:/программа/../модели")).to_str(), Some(r"C:\модели")); // иначе Проводник откроет «Документы»
     }
     assert_eq!((set(Value::Null), places::settings().unwrap().len()), (data.join("models"), 0));
+}
+
+/// Имя папки английское, но записи, сделанные до 0.4.0, остаются на месте.
+#[test]
+fn recordings_folder_is_english_unless_the_old_one_is_there() {
+    home("f-recordings");
+    let documents = places::home().join("user").join("Documents");
+    let now = || places::recordings().unwrap();
+    assert_eq!(now(), documents.join("Soyka Recordings"));
+    std::fs::create_dir_all(documents.join("Записи Soyka")).unwrap();
+    assert_eq!(now(), documents.join("Записи Soyka"));
+    std::fs::create_dir_all(documents.join("Soyka Recordings")).unwrap();
+    assert_eq!(now(), documents.join("Записи Soyka")); // есть обе – с прежней, где записи уже лежат
+    places::save_settings(json!({"recordings_dir": documents.join("мои")})).unwrap();
+    assert_eq!(now(), documents.join("мои"));
 }
 
 /// Раньше: settings.json с меткой Блокнота не читался, а сохранение поверх испорченного стирало всё остальное.
@@ -272,7 +286,7 @@ fn a_recording_outside_its_folder_takes_only_its_own() {
     results::write(&rec, "x").unwrap();
     results::write(&Res::of(&rec, asr::TAG).path(TEXT), "текст").unwrap();
     let new = rename(&rec, "Планёрка").unwrap();
-    assert_eq!(files(&d).keys().collect::<Vec<_>>(), [&format!("{}/Планёрка – текст.txt", asr::TAG), "Планёрка.m4a"]);
+    assert_eq!(files(&d).keys().collect::<Vec<_>>(), [&format!("{}/Планёрка – text.txt", asr::TAG), "Планёрка.m4a"]);
     results::write(&d.join("Планёрка.wav"), "x").unwrap(); // рядом запись с тем же именем: результаты остаются на месте
     rename(&new, "Итог").unwrap();
     assert!(d.join("Итог.m4a").exists() && Res::of(&new, asr::TAG).path(TEXT).exists());
