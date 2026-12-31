@@ -297,20 +297,48 @@ const soykaUI = (() => {
   const leftIn = (g, e) => { let x = 0; for (; e && e !== g; e = e.offsetParent) x += e.offsetLeft; return x; };   // вкладка с крестиком лежит в обёртке
   const marks = new WeakMap();
   // плашка тянется, как капля: не от скорости, а от разгона и остановки – трогается – вытягивается, встала – отдаёт назад, пока скользит – ровная.
-  // Числа сняты покадрово с панели вкладок iOS 26 (Glisse, MIT): жёсткость, затухание, запаздывание, растяжение на точку в секунду, предел, сплющивание
+  // Сила – 0,7 от снятой: в полную заметнее, чем надо. Числа сняты покадрово с панели вкладок iOS 26 (Glisse, MIT): жёсткость, затухание, запаздывание, растяжение на точку в секунду, предел, сплющивание
   function jelly(m, x) {
-    const K = 109, C = 8.24, LAG = .356, GAIN = 9e-5, MOST = .189, F1 = 1.37, F2 = 2.43, STEP = 1 / 240;
+    const K = 109, C = 8.24, LAG = .356, GAIN = 9e-5, MOST = .189, F1 = 1.37, F2 = 2.43, STEP = 1 / 240, FORCE = .7;
     let speed = 0, trail = 0, stretch = 0, before = 0, last = 0, frame = 0;
     const step = now => {
       const dt = Math.min(.05, (now - last) / 1000), v = x.getVelocity(), n = Math.max(1, Math.ceil(dt / STEP)), h = dt / n, soft = 1 - Math.exp(-h / LAG); let rate = 0; last = now;
       for (let i = 1; i <= n; i++) { speed += ((before + (v - before) * i / n) * GAIN - speed) * soft; rate = K * (speed - trail) - C * stretch; stretch += rate * h; trail += stretch * h; }
       before = v;
       if (Math.abs(v) < 1 && Math.abs(stretch) < 5e-4 && Math.abs(rate) < .01) { speed = trail = stretch = before = frame = 0; m.style.scale = ""; return; }
-      const s = MOST * Math.tanh(stretch / MOST), a = Math.abs(s); m.style.scale = `${1 + a} ${1 - F1 * a + F2 * a * a}`;
+      const s = MOST * Math.tanh(stretch / MOST), a = Math.abs(s) * FORCE; m.style.scale = `${1 + a} ${1 - F1 * a + F2 * a * a}`;
       frame = requestAnimationFrame(step);
     };
     return () => { if (!frame) { last = performance.now(); frame = requestAnimationFrame(step); } };
   }
+  // деталь дотягивается до нового места и собирается: передний край едет быстрее заднего. put(начало, насколько длиннее обычного), most – предел в точках,
+  // fast – за сколько секунд доходит передний край: на коротком пути он должен убежать быстрее
+  function reach(at, most, fast, put) {
+    const FORCE = .7, lead = Motion.motionValue(at), tail = Motion.motionValue(at); let way = 1, turn = 0;
+    const longer = () => most * Math.tanh(Math.max(0, way * (lead.get() - tail.get())) * FORCE / most), draw = () => { const l = longer(); put(way > 0 ? lead.get() - l : lead.get(), l); };
+    lead.on("change", draw); tail.on("change", draw);
+    const jump = (a, b) => { lead.stop(); tail.stop(); lead.jump(a); tail.jump(b); };
+    return {
+      jump: x => { turn++; jump(x, x); draw(); },
+      to(x, done) {
+        const d = Math.sign(x - lead.get()) || way, my = ++turn, v = lead.getVelocity();
+        if (d !== way) {   // развернули на ходу: передним становится другой край, а на экране ничего не прыгает
+          const l = Math.min(longer(), most * .999), start = way > 0 ? lead.get() - l : lead.get(), head = d > 0 ? start + l : start;
+          way = d; jump(head, head - d * Math.atanh(l / most) * most / FORCE);
+        }
+        draw();
+        Promise.all([Motion.animate(lead, x, { ...spring(fast), velocity: v }), Motion.animate(tail, x, spring(.44, .1))]).then(() => { if (my === turn && done) done(); });
+      },
+    };
+  }
+  // переключатель: в покое место кружка задаёт CSS, --x и --w живут, пока он едет
+  const knobs = new WeakMap(), KNOB = 20, PATH = 18;
+  document.addEventListener("change", ev => {
+    const e = ev.target; if (!e.matches || !e.matches(".s-switch") || !springy()) return;
+    let k = knobs.get(e); if (!k) knobs.set(e, k = reach(0, 24, .14, (x, l) => { e.style.setProperty("--x", x + "px"); e.style.setProperty("--w", KNOB + l + "px"); e.style.setProperty("--ky", 1 - l * .009); }));
+    if (!("moving" in e.dataset)) { e.dataset.moving = ""; k.jump(e.checked ? 0 : PATH); }
+    k.to(e.checked ? PATH : 0, () => { delete e.dataset.moving; for (const n of ["--x", "--w", "--ky"]) e.style.removeProperty(n); });
+  });
   // стекло отвечает на нажатие: подрастает на несколько точек и светится под указателем
   const pressed = new WeakMap();
   document.addEventListener("pointerdown", ev => {
@@ -323,6 +351,12 @@ const soykaUI = (() => {
   });
   function mark(m, x, y, w, still) {   // плашка выбранного: x, y – куда, w – ширина (0 – не трогать)
     const to = { x, y, w }; let s = marks.get(m);
+    if (springy() && m.closest("[aria-orientation=vertical]")) {   // столбик: плашка дотягивается до раздела
+      if (!s) { const h = m.offsetHeight, wide = m.offsetWidth || 1; s = reach(y, 40, .2, (at, l) => { m.style.translate = `0px ${at}px`; m.style.height = l ? h + l + "px" : ""; m.style.scale = l ? `${1 - l * .09 / wide} 1` : ""; }); marks.set(m, s); still = true; }
+      m.style.transition = "none"; if (still) s.jump(y); else s.to(y);
+      return;
+    }
+    if (s && s.to) { s.jump(y); marks.delete(m); s = null; }
     if (springy()) {
       const put = () => { m.style.translate = `${s.x.get()}px ${s.y.get()}px`; if (s.w.get()) m.style.width = s.w.get() + "px"; };
       if (!s) { s = { x: Motion.motionValue(x), y: Motion.motionValue(y), w: Motion.motionValue(w) }; marks.set(m, s); for (const k of "xyw") s[k].on("change", put); if (m.closest(".s-tabs,.s-seg")) s.x.on("change", jelly(m, s.x)); still = true; }

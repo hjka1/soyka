@@ -3,14 +3,14 @@
 ## 0.4.0 (2027-01-01)
 
 - Transcripts have English file names: "– text.txt", "– speakers.txt", "– subtitles.srt". On a new computer recordings go to `Documents\Soyka Recordings`. The files and the folder you already have stay as they are and keep working
-- Glass buttons light up under the pointer when pressed, and the highlight of the tabs stretches as it moves
+- Glass buttons light up under the pointer when pressed, and the highlights of the tabs and of the settings sections and the switches stretch a little as they move
 
 **Updating:** the program offers the update itself when it starts. To install from scratch, download `Soyka_0.4.0_x64-setup.exe` below and run it. The file is not signed yet, so Windows may show a warning: press "More info", then "Run anyway".
 
 ---
 
 - Файлы расшифровок называются по-английски: «– text.txt», «– speakers.txt», «– subtitles.srt». На новом компьютере записи складываются в `Документы\Soyka Recordings`. Уже имеющиеся файлы и папка остаются как есть и продолжают работать
-- Стеклянные кнопки при нажатии подсвечиваются под указателем, а выделение вкладок тянется при движении
+- Стеклянные кнопки при нажатии подсвечиваются под указателем, а выделение вкладок и разделов настроек и переключатели слегка тянутся при движении
 
 **Обновление:** программа сама предложит его при запуске. Чтобы поставить с нуля, скачайте `Soyka_0.4.0_x64-setup.exe` ниже и запустите. Файл пока не подписан, поэтому Windows может показать предупреждение: нажмите «Подробнее», затем «Выполнить в любом случае».
 
