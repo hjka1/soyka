@@ -223,7 +223,7 @@ const soykaUI = (() => {
     const box = el("div", "s-pop s-app s-scroll"); paint(box, anchor); box.setAttribute("role", role);
     for (const it of items) {
       if (it === "-") { box.append(el("div", "s-sep")); continue; }
-      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (it.note || it.noteIcon ? `<small>${it.noteIcon ? icon(it.noteIcon) : ""}${esc(it.note || "")}</small>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
+      const b = el("button", "s-opt" + (it.danger ? " danger" : ""), (it.icon ? icon(it.icon) : it.dot !== undefined ? `<i class="s-dot" style="--v:var(--v${it.dot})"></i>` : "") + `<span data-full>${esc(it.text)}</span>` + (it.key ? `<kbd class="s-kbd">${it.key}</kbd>` : "") + (it.note || it.noteIcon ? `<small>${it.noteIcon ? icon(it.noteIcon) : ""}${esc(it.note || "")}</small>` : "") + (role === "listbox" ? icon("check", "s-tick") : ""));
       b.type = "button"; b.setAttribute("role", role === "listbox" ? "option" : "menuitem");
       if (it.key) b.dataset.key = it.key;
       if (role === "listbox") b.setAttribute("aria-selected", String(it.text === value));
@@ -388,18 +388,24 @@ const soykaUI = (() => {
     tipT = setTimeout(() => {
       if (!a.isConnected) return;
       if (!tip) { tip = el("div", "s-tip"); paint(tip, a); tip.setAttribute("role", "tooltip"); raise(tip, a.closest("dialog[open]")); }
-      tip.textContent = a.dataset.tip || a.textContent;
-      const r = a.getBoundingClientRect(), up = r.top > 40;
-      tip.style.left = Math.max(8, Math.min(r.left + r.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8)) + "px";
-      tip.style.top = (up ? r.top - tip.offsetHeight - 6 : r.bottom + 6) + "px";
+      tip.textContent = a.dataset.tip || a.textContent; tip.style.width = tip.style.paddingInline = "";
+      const r = a.getBoundingClientRect(), up = r.top > 40, side = a.matches(".s-hint"); tip.classList.toggle("s-beside", side);
+      const line = document.createRange(); line.selectNodeContents(tip);   // плашка – по самой длинной строке, иначе справа пусто; делим на масштаб: подсказка ещё растёт
+      const dot = v => Math.round(v / 4) * 4 + "px";   // шаг 4 – целые пиксели экрана и на 125, 150, 175 %: иначе край плашки рвётся
+      const text = line.getBoundingClientRect().width * parseFloat(getComputedStyle(tip).width) / tip.getBoundingClientRect().width, wide = Math.ceil((text + 2 * parseFloat(getComputedStyle(tip).paddingLeft)) / 4) * 4; tip.style.width = wide + "px"; tip.style.paddingInline = (wide - text) / 2 - .25 + "px";
+      tip.style.left = dot(Math.max(8, Math.min(r.left + r.width / 2 - tip.offsetWidth / 2, innerWidth - tip.offsetWidth - 8)));
+      tip.style.top = dot(up ? r.top - tip.offsetHeight - 6 : r.bottom + 6);
       tip.style.transformOrigin = up ? "50% 100%" : "50% 0";
-    }, tip ? 0 : 500);
+      if (side) { tip.style.left = dot(r.right + 8); tip.style.top = dot(r.top + r.height / 2 - tip.offsetHeight / 2); tip.style.transformOrigin = "0 50%"; }   // над вопросиком – заголовок, справа пусто
+    }, tip ? 0 : a.matches(".s-hint") ? 60 : 500);
   }
-  const tipAt = e => { const a = e.target.closest("[data-tip],[data-full]"); return a && (a.dataset.tip || a.scrollWidth > a.clientWidth) ? a : null; };   // data-full: подсказка, только если текст не поместился
+  const tipAt = e => { const a = e.target.closest("[data-tip],[data-full]"); return a && (a.dataset.tip || a.scrollWidth > a.clientWidth) ? a : a && a.parentElement.closest("[data-tip]"); };   // data-full: подсказка, только если текст не поместился; иначе – та, что у строки
+  const onRow = e => e && e.matches(".s-opt:hover");   // в меню фокус идёт за указателем: подсказку строки это не гасит
   document.addEventListener("mouseover", e => { const a = tipAt(e); if (!a || a.contains(e.relatedTarget)) return; tipOn(a); });
   document.addEventListener("mouseout", e => { const a = tipAt(e); if (a && !a.contains(e.relatedTarget)) { clearTimeout(tipT); tipGone = setTimeout(tipEnd, 120); } });
-  document.addEventListener("focusin", e => { const a = e.target.closest("[data-tip]"); tipOff(); if (a && a.matches(":focus-visible")) tipOn(a); });
-  document.addEventListener("focusout", tipOff); document.addEventListener("mousedown", tipOff);
+  document.addEventListener("focusin", e => { if (onRow(e.target)) return; const a = e.target.closest("[data-tip]"); tipOff(); if (a && a.matches(":focus-visible")) tipOn(a); });
+  document.addEventListener("focusout", e => { if (!onRow(e.relatedTarget)) tipOff(); });
+  document.addEventListener("mousedown", e => { if (!e.target.closest(".s-hint")) tipOff(); }); document.addEventListener("click", e => { const a = e.target.closest(".s-hint"); if (a) tipOn(a); });
 
   // ---- сообщение: с «Вернуть» живёт 6 секунд, ошибка – пока не закроют; под указателем не гаснет
   let stack = null;

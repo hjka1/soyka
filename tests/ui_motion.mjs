@@ -39,9 +39,24 @@ try {
   for (let i = 0; i < 3; i++) { await press("#calm"); await sleep(60); }
   await sleep(1500); o.off = await run(`() => [document.querySelector("#calm").checked, ${at}]`); o.left = await run(`() => document.querySelector("#calm").getAttribute("style") || ""`);
   o.moving = await run(`() => "moving" in document.querySelector("#calm").dataset`);
+  // вопросик: подсказка по нажатию, справа от него, ползунок не закрывает
+  await run(`() => { goPart("more", true); }`); await sleep(300); await press(".s-hint"); await sleep(900);
+  o.hint = await run(`() => { const box = e => e.getBoundingClientRect(), t = document.querySelector(".s-tip"), q = document.querySelector(".s-hint"); return t ? [t.textContent === q.dataset.tip, box(t).left >= box(q).right, box(t).right < box(document.querySelector("#threshold")).left, (() => { const l = document.createRange(); l.selectNodeContents(t); const a = box(l), b = box(t); return Math.abs(a.left - b.left - (b.right - a.right)) <= 2.5 && a.left - b.left >= parseFloat(getComputedStyle(t).borderTopLeftRadius) - .5; })()] : "нет подсказки"; }`);
+  // короткая подсказка: одна строка, поля как у вопросика
+  o.edge = await run(`async () => { const q = document.querySelector(".s-hint"), b = document.createElement("button"), wait = ms => new Promise(r => setTimeout(r, ms)), pads = t => { const l = document.createRange(); l.selectNodeContents(t); const a = l.getBoundingClientRect(), r = t.getBoundingClientRect(); return [a.top - r.top, Math.round(a.height / 17), (a.left - r.left) - (r.right - a.right)]; };
+    const hint = pads(document.querySelector(".s-tip")); b.dataset.tip = "Скопировать текст"; b.style.cssText = "position:fixed;right:30px;top:200px;width:30px;height:30px"; q.closest("dialog").append(b);
+    const over = e => e.dispatchEvent(new MouseEvent("mouseover", {bubbles: true})); over(b); await wait(900); over(b); await wait(900); const t = pads(document.querySelector(".s-tip")); b.remove();
+    return [t[1], Math.abs(t[0] - hint[0]) < .5, Math.abs(t[2]) <= 2.5]; }`);
   // вкладки: плашка вытягивается и встаёт на место
   await run(`() => document.querySelectorAll("dialog[open]").forEach(d => d.close())`); await sleep(500);
   await press('[data-tab="t-rec"]'); o.tabs = await run(`() => (${watch})(() => document.querySelector("#tabs .s-mark").getBoundingClientRect().height)`);
   o.tabsOff = await run(`() => Math.round(document.querySelector("#tabs .s-mark").getBoundingClientRect().left - document.querySelector('[data-tab="t-rec"]').getBoundingClientRect().left)`);
+  // длинное имя в меню: многоточие, а под указателем – подсказка с полным именем
+  await run(`() => { const b = document.body.appendChild(Object.assign(document.createElement("button"), {id: "menuHere"})); b.style.cssText = "position:fixed;left:300px;top:200px;width:30px;height:30px"; soykaUI.pop(b, [{text: "Ю"}, {text: "Константин Константинович Константинопольский-Заречный, отдел закупок"}], {role: "listbox", value: "Ю"}); }`); await sleep(500);
+  const row = await run(`() => { const r = document.querySelectorAll(".s-pop .s-opt")[1].getBoundingClientRect(); return {x: r.x + 60, y: r.y + r.height / 2}; }`);
+  for (const dx of [0, 3]) await cdp("Input.dispatchMouseEvent", {type: "mouseMoved", x: row.x + dx, y: row.y}); await sleep(900);
+  o.full = await run(`() => { const s = document.querySelectorAll(".s-pop .s-opt>span")[1]; return [s.scrollWidth > s.clientWidth, getComputedStyle(s).textOverflow, document.querySelector(".s-tip")?.textContent === s.textContent]; }`);
+  // участники в узкой строке: вместо обрывка имени – «+2»; когда место есть – имя
+  o.few = await run(`() => [70, 190].map(w => { const a = document.body.appendChild(document.createElement("div")); a.className = "about"; a.style.cssText = "display:flex;gap:8px;overflow:hidden;width:" + w + "px"; a.innerHTML = ["Александра Вишневская", "Пётр"].map(n => '<span class="s-person"><i></i><span>' + n + "</span></span>").join(""); fitPeople(a); const got = [...a.children].filter(e => !e.hidden).map(e => e.textContent); a.remove(); return got; })`);
   ws.close(); process.stdout.write(JSON.stringify(o));
 } finally { child.kill(); }

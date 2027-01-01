@@ -106,11 +106,11 @@ fn settings_change_only_while_the_queue_is_idle() {
     assert_eq!(w.ask("set_options", json!([{"threads": 3, "evil": 1}])), "");
     let held = w.hold_run();
     for (name, args) in [("set_options", json!([{"threads": 5}])), ("choose_model", json!(["whisper-small"]))] {
-        assert!(w.ask(name, args).as_str().unwrap().contains("стоит"), "{name}");
+        assert!(w.ask(name, args).as_str().unwrap().contains("остановите очередь"), "{name}");
     }
-    assert!(w.ask("choose_dir", json!(["models"]))["error"].as_str().unwrap().contains("стоит"));
-    assert!(w.ask("delete_model", json!([models::ROLES]))["error"].as_str().unwrap().contains("стоит"));
-    assert!(w.ask("download_model", json!(["whisper-small"])).as_str().unwrap().contains("стоит"));
+    assert!(w.ask("choose_dir", json!(["models"]))["error"].as_str().unwrap().contains("остановите очередь"));
+    assert!(w.ask("delete_model", json!([models::ROLES]))["error"].as_str().unwrap().contains("остановите очередь"));
+    assert!(w.ask("download_model", json!(["whisper-small"])).as_str().unwrap().contains("остановите очередь"));
     held.store(false, Ordering::Relaxed);
     wait_for("конец", || !w.busy());
     let s = w.ask("snapshot", json!([]));
@@ -213,9 +213,9 @@ fn the_user_names_themselves() {
     w.ask("delete_voice", json!(["Анна"]));
     assert_eq!(w.items()[0]["people"], json!(["Миша"])); // удалённого человека в записи не ждут
     let held = w.hold_run();
-    assert!(set(json!(["Михаил"]))["error"].as_str().unwrap().contains("стоит"));
+    assert!(set(json!(["Михаил"]))["error"].as_str().unwrap().contains("остановите очередь"));
     voice("Анна", &[[1.0, 0.0]]);
-    assert!(w.ask("delete_voice", json!(["Анна"]))["error"].as_str().unwrap().contains("стоит") && samples("Анна") == 1); // запись в работе вернула бы голос
+    assert!(w.ask("delete_voice", json!(["Анна"]))["error"].as_str().unwrap().contains("остановите очередь") && samples("Анна") == 1); // запись в работе вернула бы голос
     held.store(false, Ordering::Relaxed);
     wait_for("конец", || !w.busy());
     assert_eq!(places::me(), "Миша");
@@ -316,7 +316,7 @@ fn one_transcript_is_deleted_and_the_others_stay() {
     let kinds = [SPEAKERS, REVIEW, AUTO, TEXT, SRT];
     kinds.iter().filter(|k| !one.path(k).exists()).for_each(|k| results::write(&one.path(k), "{}\n").unwrap());
     let busy = locked(&one.path(SRT)); // один файл занят – расшифровка остаётся целой
-    assert!(delete(asr::TAG).contains("Не удалилась") && kinds.iter().all(|k| one.path(k).exists()));
+    assert!(delete(asr::TAG).contains("Не удалось удалить") && kinds.iter().all(|k| one.path(k).exists()));
     drop(busy);
     assert_eq!(delete(asr::TAG), "");
     assert!(!one.dir().exists() && two.path(TEXT).exists());

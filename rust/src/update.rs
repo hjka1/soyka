@@ -11,7 +11,7 @@ use serde_json::{json, Value};
 
 use crate::queue::Emit;
 use crate::tools::Tools;
-use crate::{journal, places};
+use crate::{journal, net, places};
 
 const NOW: &str = env!("CARGO_PKG_VERSION");
 const RELEASES: &str = "https://github.com/hjka1/soyka/releases";
@@ -99,8 +99,7 @@ fn base64(text: &str) -> Result<Vec<u8>> {
 fn why(e: &anyhow::Error) -> String {
     match e.downcast_ref() {
         Some(ureq::Error::Status(code, _)) => format!("GitHub ответил ошибкой {code}"),
-        Some(ureq::Error::Transport(_)) => "нет связи с GitHub".into(),
-        None => format!("{e}"),
+        _ => net::why(e),
     }
 }
 
@@ -241,7 +240,7 @@ impl Updates {
                     Ok(None) => s.kind = "found",
                     Err(e) => {
                         journal::write(&format!("ОШИБКА, обновление не скачалось: {e:#}"));
-                        (s.kind, s.error) = ("found", format!("Обновление не скачалось: {e:#}"));
+                        (s.kind, s.error) = ("found", format!("Не удалось скачать обновление: {e:#}"));
                     }
                 });
             });

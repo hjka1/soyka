@@ -267,7 +267,7 @@ window.SoykaReview = (() => {
       if (bulk._key !== key) {
         bulk._key = key;
         bulk.innerHTML = `<b>${T`Выделено:`} <span></span></b>${data.speakers.slice(0, 9).map((s, k) => `<button class="s-btn ghost sm" data-to="${k}" style="--v:var(--v${k % 8})"><i class="dot"></i><span>${h(s.name)}</span><kbd class="s-kbd">${k + 1}</kbd></button>`).join("")}`
-          + `<button class="s-btn ghost icon sm" data-to="more" data-tip="${T`Ещё`}" aria-label="${T`Ещё`}">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">${T`Снять`}</button>`;
+          + `<button class="s-btn ghost icon sm" data-to="more" aria-label="${T`Ещё`}">${I("ellipsis")}</button><button class="s-btn ghost sm off" data-to="off">${T`Снять выделение`}</button>`;
         const more = bulk.querySelector("[data-to=more]"), l = [...bulk.querySelectorAll("[style]")], over = () => bulk.scrollWidth > bulk.clientWidth;
         more.style.display = "none";   // кто не поместился – под «…»
         if (data.speakers.length > 9 || over()) { more.style.display = ""; while (l.length && over()) l.pop().remove(); }

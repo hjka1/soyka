@@ -268,7 +268,7 @@ impl Queue {
             return "Участников не меньше одного".into();
         }
         if n != -1 && n < item.people.len() as i64 {
-            return format!("На записи уже {} человек – уберите лишних", item.people.len());
+            return "Необходимо убрать лишних участников".into();
         }
         self.edit(id, |i| i.clusters = n);
         String::new()

@@ -61,7 +61,7 @@ pub fn run(samples: &[f32], job: &Job, stop: &Stop, mut tick: impl FnMut(i32, i3
     unsafe {
         let sd = sys::SherpaOnnxCreateOfflineSpeakerDiarization(&cfg);
         if sd.is_null() {
-            bail!("разметка голосов: модели не загрузились");
+            bail!("определение спикеров: модели не загрузились");
         }
         let mut call = Call { stop, tick: &mut tick };
         let arg = &raw mut call as *mut c_void;

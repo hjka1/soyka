@@ -18,7 +18,7 @@ const tip = (e, text) => { if (!e) return; if (text) e.dataset.tip = text; else 
 const curModel = () => info.models.find(m => m.key === snap.model_key) || info.models[0];
 
 function drawOptions() {
-  const o = snap.options, off = snap.busy ? T("Меняется, когда очередь стоит") : "";
+  const o = snap.options, off = snap.busy ? T("Чтобы изменить, остановите очередь") : "";
   $("qRoles").checked = o.speakers; $("qRoles").disabled = snap.busy; tip($("qRoles").closest(".opt"), off);
   if (info) {
     const m = curModel();

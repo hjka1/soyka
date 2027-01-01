@@ -236,7 +236,6 @@ function renderRec() {
   b.setAttribute("aria-label", recBusy ? (on ? T("Сохраняется") : T("Запускается")) : on ? T("Остановить") : T("Запись"));
   const text = none ? (on ? T("Оба источника выключены") : T("Включите микрофон или звук компьютера"))
     : on ? T("Идёт запись") : recSaved ? T("Сохранено") : T("Готов к записи");
-  b.dataset.tip = on ? T("Остановить") : none ? text : T("Записать");   // недоступна – подсказка говорит почему
   b.setAttribute("aria-busy", String(recBusy));
   b.setAttribute("aria-disabled", String(none && !on));
   if (say.textContent !== text) say.textContent = text;
@@ -686,7 +685,7 @@ const copyWays = () => [{icon: "copy", text: T("Скопировать текс�
 function copyHtml(tag = "") {
   const w = copyWays().find(w => w.mode === copying.mode), at = `data-tag="${esc(tag)}"`;
   return `<button class="s-btn ghost icon" data-do="copy" ${at} data-tip="${w.text}" aria-label="${w.text}">${I(w.icon)}</button>`
-    + `<button class="s-btn ghost icon" data-do="copies" ${at} data-tip="${T`Что копировать`}" aria-label="${T`Что копировать`}" aria-haspopup="menu" aria-expanded="false">${I("chevron-down")}</button>`;
+    + `<button class="s-btn ghost icon" data-do="copies" ${at} aria-label="${T`Что копировать`}" aria-haspopup="menu" aria-expanded="false">${I("chevron-down")}</button>`;
 }
 function drawCopy() { $("rvCopy").hidden = !canCopy(); $("rvCopy").innerHTML = copyHtml(); }
 async function saveCopy(changes) {
@@ -701,7 +700,7 @@ async function copyResult(id, tag) {
   const mode = copying.mode, r = await api.result_text(id, tag);
   if (r.error) return toast(r.error, true);
   try { await navigator.clipboard.writeText(mode === "prompt" ? `${copying.prompt || ownPrompt()}\n\n${r.text}` : r.text); }
-  catch { return toast(T("Не скопировалось: буфер обмена занят, повторите"), true); }
+  catch { return toast(T("Не удалось скопировать: буфер обмена занят, повторите"), true); }
   toast(mode === "prompt" ? T("Текст с промптом скопирован") : T("Текст скопирован"));
 }
 const COPY_DO = {
@@ -734,10 +733,11 @@ function editPrompt() {   // щелчок мимо окна не закрыва�
   };
   d.showModal(); f.setSelectionRange(0, 0); f.focus(); f.scrollTop = 0;
 }
-$("help").addEventListener("beforetoggle", e => {   // справка – под «?», правым краем к ней
+$("help").addEventListener("beforetoggle", e => {   // справка – под «?», правым краем к ней; в узком окне – к краю текста, чтобы не закрыть время и имена
   if (e.newState !== "open") return;
-  const r = $("rvHelp").getBoundingClientRect();
-  e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = Math.max(16, r.right - 460) + "px";
+  const r = $("rvHelp").getBoundingClientRect(), text = [...document.querySelectorAll("#rvEditors .s-say")].find(x => x.offsetWidth), page = $("rvEditors").getBoundingClientRect();
+  const left = Math.max(16, text && r.right - 460 < text.getBoundingClientRect().left - 12 ? page.right - 460 : r.right - 460);
+  e.target.style.top = r.bottom + 6 + "px"; e.target.style.left = left + "px"; e.target.style.transformOrigin = `${r.left + r.width / 2 - left}px 0`;
 });
 soykaUI.suggest($("voiceAdd"), () => rv && rv.ed ? voices.map(p => p.name).filter(n => !rv.ed.people.includes(n)) : [],   // сохранённые голоса, которых здесь ещё нет
   name => { $("voiceAdd").value = ""; if (rv && rv.ed) rv.ed.addVoice(name); });

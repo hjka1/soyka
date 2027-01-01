@@ -372,7 +372,7 @@ fn a_recording_goes_first_with_its_own_speakers_and_is_recognized() {
     models::paths(models::ROLES, &places::models().unwrap()).iter().for_each(|p| std::fs::remove_file(p).unwrap());
     w.ask("rec_start", json!([]));
     let r = w.ask("rec_stop", json!([true])); // «Спикеры» своей записи требуют моделей разметки
-    assert!(r["message"].as_str().unwrap().contains("разметки голоса") && w.items()[0]["state"] == "queued" && !w.busy(), "{r}");
+    assert!(r["message"].as_str().unwrap().contains("определения спикеров") && w.items()[0]["state"] == "queued" && !w.busy(), "{r}");
     assert!(w.ask("rec_stop", json!([true]))["error"].as_str().unwrap().contains("не идёт"));
 }
 

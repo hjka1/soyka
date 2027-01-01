@@ -72,7 +72,7 @@ fn people_never_exceed_participants() {
     assert!(q.set_clusters(&id, 1).is_empty() && q.add_person(&id, "Анна").is_empty());
     assert!(q.add_person(&id, "Борис").contains("увеличьте") && q.add_person(&id, "Анна").contains("уже"));
     assert!(q.set_clusters(&id, -1).is_empty() && q.add_person(&id, "Борис").is_empty()); // «определить» – сколько угодно
-    assert!(q.set_clusters(&id, 1).contains("уберите") && q.set_clusters(&id, 0).contains("не меньше"));
+    assert!(q.set_clusters(&id, 1).contains("убрать лишних") && q.set_clusters(&id, 0).contains("не меньше"));
     assert!(q.set_clusters("нет", 1).contains("больше нет") && q.add_person("нет", "Анна").contains("больше нет"));
     q.rename_person("Анна", None); // голос удалили
     assert_eq!(d.item(0).people, ["Борис"]);

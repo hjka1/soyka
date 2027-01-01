@@ -34,7 +34,7 @@ fn missing_models_block_the_start_and_are_listed() {
     let w = bare("m-missing");
     let need = || w.ask("snapshot", json!([]))["missing"].as_array().unwrap().iter().map(|x| (x["key"].as_str().unwrap().to_string(), x["field"].as_str().unwrap().to_string())).collect::<Vec<_>>();
     assert_eq!(need(), [(asr::TAG.to_string(), "model".to_string()), (models::ROLES.into(), "speakers".into())]);
-    assert_eq!(w.ask("start", json!([])), "Скачайте модель GigaAM v4, модели разметки голоса: Настройки → Модели");
+    assert_eq!(w.ask("start", json!([])), "Скачайте модель GigaAM v4, модели определения спикеров: Настройки → Модели");
     w.ask("set_options", json!([{"speakers": false}]));
     assert!(need().len() == 1 && !w.busy());
 }
@@ -98,10 +98,10 @@ fn start_waits_for_a_cancelled_download_to_let_go() {
 #[test]
 fn a_failed_download_is_told_about_and_starts_nothing() {
     let w = bare("m-failed");
-    w.fake.on("fetch", |_| broken("нет связи"));
+    w.fake.on("fetch", |_| broken("нет подключения к интернету"));
     w.ask("start", json!([true]));
     settled(&w);
-    assert!(w.events.of(&["models"]).iter().any(|e| e["text"] == "Не скачалось: нет связи") && !w.busy());
+    assert!(w.events.of(&["models"]).iter().any(|e| e["text"] == "Не удалось скачать: нет подключения к интернету") && !w.busy());
     assert_eq!(w.ask("download_model", json!(["нет такой"])), "Нет такой модели");
 }
 

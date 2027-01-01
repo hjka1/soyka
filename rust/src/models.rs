@@ -144,7 +144,7 @@ pub fn missing(key: &str, speakers: bool, models: &Path) -> Vec<Value> {
         out.push(json!({"key": key, "field": "model", "what": "модель", "title": format!("модель {}", m.title), "mb": m.mb}));
     }
     if speakers && !downloaded(ROLES, models) {
-        out.push(json!({"key": ROLES, "field": "speakers", "what": "модели разметки голоса", "title": "модели разметки голоса", "mb": full_mb(ROLES)}));
+        out.push(json!({"key": ROLES, "field": "speakers", "what": "модели определения спикеров", "title": "модели определения спикеров", "mb": full_mb(ROLES)}));
     }
     out
 }
@@ -166,7 +166,7 @@ pub fn download(url: &str, dst: &Path, check: &dyn Fn(&Path) -> Result<bool>, ti
             Err(e) => {
                 failed += 1;
                 if failed >= 8 || matches!(e.downcast_ref(), Some(ureq::Error::Status(401 | 403 | 404, _))) {
-                    return Err(anyhow!("{e}. Запустите ещё раз, скачанное не пропадёт"));
+                    return Err(anyhow!("{}. Запустите ещё раз, скачанное не пропадёт", net::why(&e)));
                 }
                 for _ in 0..(2 * failed).min(10) * 5 { // отмену слышно и без связи
                     if !go_on(tick) {
@@ -367,7 +367,7 @@ impl Store {
         };
         let mut out = self.downloads();
         let texts = MODELS.iter().map(|m| row(m.key, m.title, "asr"));
-        out["rows"] = texts.chain([row(ROLES, "pyannote segmentation 3.0 и TitaNet-small", "roles")]).collect();
+        out["rows"] = texts.chain([row(ROLES, "Определение спикеров", "roles")]).collect();
         out["downloading"] = json!(out["jobs"][0].as_str().unwrap_or(""));
         out
     }
@@ -422,7 +422,7 @@ impl Store {
             Err(e) => return e.to_string(),
         };
         if self.worker.busy() {
-            return "Модели скачиваются, когда очередь стоит".into();
+            return "Чтобы скачать модель, остановите очередь".into();
         }
         {
             let mut s = self.state.lock().unwrap();
@@ -494,7 +494,7 @@ impl Store {
                     Err(e) => {
                         s.jobs.retain(|j| *j != key);
                         s.auto = false;
-                        text = format!("Не скачалось: {e:#}");
+                        text = format!("Не удалось скачать: {e:#}");
                     }
                 }
             }
@@ -515,7 +515,7 @@ impl Store {
             return json!({"error": "Идёт скачивание модели"});
         }
         if !self.worker.reset() { // загруженная модель держит свои файлы
-            return json!({"error": "Модели удаляются, когда очередь стоит"});
+            return json!({"error": "Чтобы удалить модель, остановите очередь"});
         }
         let gone = || -> Result<()> {
             let d = places::models()?;
@@ -532,7 +532,7 @@ impl Store {
                 r["message"] = json!("");
                 r
             }
-            Err(e) => json!({"error": format!("Не удалилась: {e:#}")}),
+            Err(e) => json!({"error": format!("Не удалось удалить: {e:#}")}),
         }
     }
 

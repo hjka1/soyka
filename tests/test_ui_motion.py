@@ -1,4 +1,4 @@
-"""Движение в настоящем окне: переключатель, столбик настроек и вкладки (ui_motion.mjs). Нужны node и Chrome или Edge."""
+"""Движение в настоящем окне: переключатель, столбик настроек, вкладки и вопросик (ui_motion.mjs). Нужны node и Chrome или Edge."""
 import json
 import os
 import shutil
@@ -42,3 +42,15 @@ def test_parts_stretch_a_little_and_not_at_all_with_less_motion(seen):
     usual, calm = seen
     assert 50 < usual["pill"][1] <= 82 and 22 < usual["knob"][1] <= 30 and 33 < usual["tabs"][0] < 37.9
     assert [calm["pill"], calm["knob"], calm["tabs"]] == [pytest.approx([n] * 3, abs=.01) for n in (42, 20, 38)]
+
+
+def test_a_hint_opens_beside_its_button(seen):
+    for s in seen:
+        assert s["hint"] == [True, True, True, True]  # текст; правее значка; левее ползунка; отступы слева и справа равны и не меньше скругления
+        assert s["edge"] == [1, True, True]  # короткая: одна строка; поле сверху как у вопросика; слева и справа поровну
+
+
+def test_a_long_name_is_never_lost(seen):
+    for s in seen:
+        assert s["full"] == [True, "ellipsis", True]  # не поместилось; многоточие; подсказка – полное имя
+        assert s["few"] == [["+2"], ["Александра Вишневская", "+1"]]

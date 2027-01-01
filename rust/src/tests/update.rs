@@ -95,11 +95,11 @@ fn it_waits_for_the_work() {
     download(&w);
     w.add("а.m4a");
     let held = w.hold_run();
-    assert!(install(&w).contains("очередь стоит"));
+    assert!(install(&w).contains("остановите очередь"));
     held.store(false, Ordering::Relaxed);
     wait_for("конец очереди", || !w.busy());
     w.ask("rec_start", json!([]));
-    assert!(install(&w).contains("запись не идёт"));
+    assert!(install(&w).contains("остановите очередь, запись"));
     w.ask("rec_stop", json!([false]));
     wait_for("запись распознается", || !w.busy());
     assert!(w.api.update_to_run().is_none());
@@ -121,7 +121,7 @@ fn a_failure_is_said_only_when_asked_and_a_download_is_cancelled() {
     assert_eq!((kind(&w), state(&w)["error"].clone()), ("found".into(), json!("")));
     w.fake.on("save", |_| broken("связь прервалась"));
     download(&w);
-    assert_eq!((kind(&w), state(&w)["error"].clone()), ("found".into(), json!("Обновление не скачалось: связь прервалась")));
+    assert_eq!((kind(&w), state(&w)["error"].clone()), ("found".into(), json!("Не удалось скачать обновление: связь прервалась")));
     *w.fake.feed.lock().unwrap() = "<html>".into();
     w.ask("update_check", json!([]));
     assert!(kind(&w) == "found" && state(&w)["error"].as_str().unwrap().contains("не прочитался"));

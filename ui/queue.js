@@ -50,7 +50,7 @@ function stateHtml(it) {
 }
 // цвет – по номеру k в записи, как в её расшифровке; кого в ней нет – серая точка
 function chip(name, k, more = "") {
-  return `<span class="s-person" style="--v:var(${k < 0 ? "--text4" : "--v" + k % 8})"><i></i><span>${esc(name)}${more}</span></span>`;
+  return `<span class="s-person" style="--v:var(${k < 0 ? "--text4" : "--v" + k % 8})"><i></i><span data-full>${esc(name)}${more}</span></span>`;
 }
 // готовая – кто говорит в расшифровке; ждущая – сколько участников (меняется здесь же) и кого отметили в диктофоне
 function crowd(it) {
@@ -63,7 +63,7 @@ function crowd(it) {
 }
 const openBtn = (it, v, ghost) => v.review ? `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="open" data-tag="${esc(v.tag)}">${T`Открыть`}</button>`
   : `<button class="s-btn${ghost ? " sm ghost" : ""}" data-do="folder" data-tag="${esc(v.tag)}" data-tip="${T`Распознана без спикеров: править нечего, текст – в папке`}">${T`Папка`}</button>`;
-const menuBtn = `<button class="s-btn ghost icon" data-do="menu" data-tip="${T`Ещё`}" aria-label="${T`Ещё`}">${I("ellipsis")}</button>`;
+const menuBtn = `<button class="s-btn ghost icon" data-do="menu" aria-label="${T`Ещё`}">${I("ellipsis")}</button>`;
 const titleHtml = it => `<div class="title"><div class="s-name" data-name="${esc(it.name)}"><span>${esc(it.name)}</span><span></span></div>${it.state === "missing" ? "" : `<button class="pen" data-do="pen" data-tip="${T`Переименовать`}" aria-label="${T`Переименовать ${esc(it.name)}`}">${I("pencil")}</button>`}</div>`;
 const timeHtml = it => it.duration ? `<span class="s-meta">${long(it.duration)}</span>` : "";
 const WAITS = ["queued", "paused", "error"];   // ещё распознавать: только у них порядок что-то значит. Запись в работе не двигают
@@ -77,8 +77,8 @@ function rowHtml(it) {
   const s = it.state, all = it.versions || [], work = s === "running" || s === "paused", done = s === "done";
   const top = done ? all.find(v => v.tag === it.result) || all[0] : null, rest = work ? [] : all.filter(v => v !== top);   // top – какую расшифровку открывает «Открыть»
   const by = top && (all.length > 1 || top.tag !== snap.model_key) ? `<div class="by" data-full>${esc(modelTitle(top.tag))}</div>` : "";
-  const fan = rest.length ? `<button class="s-btn ghost icon fan" data-do="fan" aria-expanded="false" data-tip="${T`Есть и в ${esc(rest.map(v => modelTitle(v.tag)).join(", "))}`}" aria-label="${T`Другие расшифровки`}">${I("chevron-down")}</button>` : "";
-  const vers = rest.length ? `<ul class="vers">${all.map((v, k) => `<li style="--i:${k}"><b>${esc(modelTitle(v.tag))}${v.tag === snap.model_key ? `<span class="s-tag">${T`выбрана`}</span>` : ""}</b><span class="s-meta">${whenText(v.when)}</span><span class="s-row-end">${openBtn(it, v, true)}<button class="s-btn ghost icon sm" data-do="ver" data-tag="${esc(v.tag)}" data-tip="${T`Ещё`}" aria-label="${T`Ещё, ${esc(modelTitle(v.tag))}`}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
+  const fan = rest.length ? `<button class="s-btn ghost icon fan" data-do="fan" aria-expanded="false" aria-label="${T`Другие расшифровки`}">${I("chevron-down")}</button>` : "";
+  const vers = rest.length ? `<ul class="vers">${all.map((v, k) => `<li style="--i:${k}"><b>${esc(modelTitle(v.tag))}${v.tag === snap.model_key ? `<span class="s-tag">${T`выбрана`}</span>` : ""}</b><span class="s-meta">${whenText(v.when)}</span><span class="s-row-end">${openBtn(it, v, true)}<button class="s-btn ghost icon sm" data-do="ver" data-tag="${esc(v.tag)}" aria-label="${T`Ещё, ${esc(modelTitle(v.tag))}`}">${I("ellipsis")}</button></span></li>`).join("")}</ul>` : "";
   const inside = work ? `<div class="s-bar warn"><i data-bar></i></div>` : vers;
   return `<div class="s-row-main">${gripHtml(it)}`
     + `<button class="s-play" data-do="play"${s === "missing" ? " disabled" : ""} aria-label="${T`Слушать ${esc(it.name)}`}">${I("play", "solid")}</button>`
@@ -198,7 +198,9 @@ function drawBig(t = calmNow() ? 0 : performance.now()) {   // большая к
   const it = itemOf(bigNow), e = it && rows.get(it.id), c = e && e.querySelector(".wave");
   if (!c) return;
   const s = glide(it, doneOf(it), t), put = (q, v) => { const x = e.querySelector(q); if (x && x.textContent !== v) x.textContent = v; };
-  put("[data-done]", String(Math.min(99, Math.floor(s * 100)))); put("[data-at]", it.duration ? hm(s * it.duration) : "");
+  const pct = String(Math.min(99, Math.floor(s * 100))), wider = pct.length !== e.querySelector("[data-done]").textContent.length;
+  put("[data-done]", pct); if (wider && !turning && editing !== it.id) fitRow(e);   // цифр стало больше – имени и участникам меньше места
+  put("[data-at]", it.duration ? hm(s * it.duration) : "");
   if (tabNow === "t-queue") glass.wave(c, s, it.id, ride.moves ? ride.t : 0, it.wave);
 }
 function tick() { drawBig(); drawFootText(); drawTotal(); }   // ход записи в работе: события идут часто, поэтому меняются только числа
@@ -252,8 +254,12 @@ function fitPeople(a) {   // плашки в один ряд; кто не пом
   if (!over()) return;
   const m = document.createElement("span"), gone = [];
   m.className = "s-person rest"; m.tabIndex = 0;
-  while (all.length > 1 && over()) { const c = all.pop(); c.hidden = true; gone.unshift(c.textContent); m.textContent = "+" + gone.length; m.dataset.tip = gone.join(", "); c.before(m); }
-  if (all[0]) all[0].style.flexShrink = 1;
+  const hide = () => { const c = all.pop(); c.hidden = true; gone.unshift(c.textContent); m.textContent = "+" + gone.length; m.dataset.tip = gone.join(", "); c.before(m); };
+  while (all.length > 1 && over()) hide();
+  if (!all[0]) return;
+  all[0].style.flexShrink = 1;
+  const name = all[0].querySelector("span");
+  if (gone.length && name.clientWidth < 60 && name.scrollWidth > name.clientWidth) hide();   // от имени осталась бы буква
 }
 new ResizeObserver(() => { fitRows(); drawBig(); if (!$("none").hidden) drawHush(0); }).observe($("list"));
 document.fonts.ready.then(fitRows);

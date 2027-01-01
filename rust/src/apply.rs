@@ -20,7 +20,7 @@ pub struct Applied {
 /// same – имена, про которые человек подтвердил: тот же.
 pub fn apply(js: &Path, dir: &Path, threads: usize, same: &[String], tools: &dyn Tools, log: &dyn Fn(&str)) -> Result<Applied> {
     let data: Value = serde_json::from_str(&std::fs::read_to_string(js)?)?;
-    let (res, _) = results::parse(js).with_context(|| format!("{} лежит не у своего результата", js.display()))?;
+    let (res, _) = results::parse(js).with_context(|| format!("{} находится не в своей папке", js.display()))?;
     let turns = transcript::write_speakers(&res, &data)?;
     log(&format!("Пересобраны спикеры, реплик {turns}"));
 
@@ -43,7 +43,7 @@ pub fn apply(js: &Path, dir: &Path, threads: usize, same: &[String], tools: &dyn
 
 fn learn(todo: Vec<(&str, Vec<(f64, f64)>)>, media: &Path, dir: &Path, threads: usize, same: &[String], tools: &dyn Tools, log: &dyn Fn(&str)) -> Result<Applied> {
     if !models::downloaded(models::ROLES, dir) {
-        bail!("не скачаны модели разметки голоса (Настройки → Модели)");
+        bail!("не скачаны модели определения спикеров (Настройки → Модели)");
     }
     let samples = tools.sound(media, &|| false)?;
     let (names, spans): (Vec<&str>, Vec<_>) = todo.into_iter().unzip();

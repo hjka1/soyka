@@ -108,11 +108,10 @@ function markPlay(b, me, still) {   // кнопка у записи: still – �
   const on = me && playing(), name = on ? "pause" : "play";
   b.classList.toggle("on", me);
   if (still) b.innerHTML = I(name, "solid"); else soykaUI.swap(b, name, "solid");
-  b.dataset.tip = on ? T("Пауза") : T("Слушать");
 }
 function playButtons() {
   const on = playing(), b = $("plPlay");
-  soykaUI.swap(b, on ? "pause" : "play", "solid"); b.dataset.tip = on ? T("Пауза, пробел") : T("Слушать, пробел"); b.setAttribute("aria-label", on ? T("Пауза") : T("Слушать"));
+  soykaUI.swap(b, on ? "pause" : "play", "solid"); b.setAttribute("aria-label", on ? T("Пауза") : T("Слушать"));
   for (const [id, e] of rows) { const p = e.querySelector("[data-do=play]"); if (p) markPlay(p, id === pl.id); }
 }
 function syncPlayer() {   // запись убрали или файла не стало – плеер закрывается; переименовали – новое имя

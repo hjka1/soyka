@@ -81,7 +81,7 @@ showGlass();
 const LANGS = {ru: "Русский", en: "English"};
 const drawLang = () => choice("progLang", Object.entries(LANGS).map(([id, text]) => ({id, text})), LANG, {pick: setLang});
 async function setLang(lang) {
-  if (!snap || snap.busy || rec.recording || recBusy) return toast(T("Язык меняется, когда очередь стоит и запись не идёт"));
+  if (!snap || snap.busy || rec.recording || recBusy) return toast(T("Чтобы изменить язык, остановите очередь и запись"));
   if (!await saveLook({lang})) { look.lang = LANG; return keepLook(); }
   for (const x of rvs.values()) if (x.ed) { x.ed.finish(); flushDraft(x); }   // набранное только что – в черновики
   await rvDraftChain;
@@ -98,10 +98,10 @@ async function comeBack() {   // после смены языка: те же в�
 }
 drawLang();
 // «Меньше движения»: выключены эффекты в самой Windows – движения уже нет, и включить его отсюда нельзя
-const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("calm"), calmText = $("calmSay").textContent;
+const still = matchMedia("(prefers-reduced-motion: reduce)"), calm = $("calm");
 function showCalm() {
   calm.checked = still.matches || look.calm; calm.disabled = still.matches;
-  $("calmSay").textContent = still.matches ? T("Анимация отключена в настройках Windows") : calmText;
+  $("calmSay").textContent = still.matches ? T("Анимация отключена в настройках Windows") : "";
   soykaUI.less(look.calm);
 }
 calm.onchange = () => { saveLook({calm: calm.checked}); showCalm(); };
@@ -138,7 +138,7 @@ function drawDefault() {
     drawDefault(); refresh();
   }});
   const r = modelRows.find(x => x.key === defaultKey), need = r && !r.downloaded && !dl.jobs.includes(r.key);
-  $("defNote").textContent = need ? T("Не скачана: скачайте её в списке ниже") : T("Подставляется при запуске программы");
+  $("defNote").textContent = need ? T("Модель необходимо скачать") : "";
   $("defNote").classList.toggle("warn", !!need);
 }
 
@@ -152,22 +152,12 @@ async function loadModels() {
 }
 const sizeText = mb => T`${mb.toLocaleString(LOCALE)} МБ`;   // везде МБ: 1 530 МБ
 const FAMILIES = [
-  {title: "GigaAM", sub: T("в основном для русской речи, быстрее Whisper"), has: r => r.key.startsWith("gigaam")},
-  {title: "Whisper", sub: T("около 100 языков, лучше пишет английские названия, но медленнее GigaAM"), has: r => r.key.startsWith("whisper")},
+  {title: "GigaAM", sub: "", has: r => r.key.startsWith("gigaam")},
+  {title: "Whisper", sub: T("около 100 языков"), has: r => r.key.startsWith("whisper")},
   {title: T("Ускорение на видеокарте"), sub: "", has: r => r.tool || r.cache},
-  {title: T("Разметка голоса"), sub: T("для «Спикеров»"), has: r => r.group === "roles"},
+  {title: "", sub: "", has: r => r.group === "roles"},
 ];
-const ABOUT = {
-  "gigaam-v4-rnnt": T("Русский и английский. Самая\u00a0быстрая"), "gigaam-v4-rnnt-cpp": T("RNN-T, но и на видеокарте. На проверке"), "gigaam-v4-ctc": T("Немного медленнее RNN-T"), "gigaam-ml-v2": T("21 язык. Медленнее v4 в 2–\u20603 раза"),
-  "whisper-small": T("Самая быстрая из Whisper"), "whisper-medium": T("Точнее small, но медленнее"),
-  "whisper-large-v3-turbo": T("Точнее medium"), "whisper-large-v3": T("Самая точная и самая медленная"),
-  openvino: T("Вдвое ускоряет GigaAM на встроенной видеокарте Intel. Ошибок может стать больше"),
-  cublas: T("Нужна Whisper на видеокарте NVIDIA: с ней он работает намного быстрее, чем на процессоре"),
-  "openvino-cache": T("Модели, подготовленные для видеокарты Intel. Удалённые соберутся заново"),
-  roles: T("Определяет, кто говорит"),
-};
-// в программе на Rust прежней GigaAM v4 нет: описание, отличающее от неё, не нужно
-const aboutModel = r => ABOUT[r.key === "gigaam-v4-rnnt-cpp" && !modelRows.some(x => x.key === "gigaam-v4-rnnt") ? "gigaam-v4-rnnt" : r.key] || "";
+const KNOWS = {"gigaam-v4-rnnt-cpp": T("русский и английский"), "gigaam-ml-v2": T("21 язык")};   // языки: без них не понять, какую модель брать
 let modelsSig = "";
 function modelKind(r) {
   const n = dl.jobs.indexOf(r.key);
@@ -179,8 +169,8 @@ function renderModels() {
     modelsSig = sig;
     box.innerHTML = FAMILIES.map(f => {
       const rows = modelRows.filter(f.has);
-      return rows.length ? `<div class="card"><h3>${esc(f.title)}${f.sub ? `<span>${esc(f.sub)}</span>` : ""}</h3><ul>${rows.map(r =>
-        `<li><div class="mod" data-mod="${esc(r.key)}"><div><b>${esc(tr(r.title))}</b><div class="s-help">${esc(aboutModel(r))}</div><div class="s-help warn" data-why></div></div><div data-st></div><span class="size"></span><div class="act"></div></div></li>`).join("")}</ul></div>` : "";
+      return rows.length ? `<div class="card">${f.title ? `<h3>${esc(f.title)}${f.sub ? `<span>${esc(f.sub)}</span>` : ""}</h3>` : ""}<ul>${rows.map(r =>
+        `<li><div class="mod" data-mod="${esc(r.key)}"><div><b>${esc(tr(r.title))}</b>${KNOWS[r.key] ? `<span class="knows">${esc(KNOWS[r.key])}</span>` : ""}<div class="s-help warn" data-why></div></div><div data-st></div><span class="size"></span><div class="act"></div></div></li>`).join("")}</ul></div>` : "";
     }).join("");
   }
   for (const r of modelRows) {
@@ -193,10 +183,10 @@ function renderModels() {
     if (m.dataset.k === key) continue;
     const was = m.dataset.k || "", held = m.contains(document.activeElement), st = m.querySelector("[data-st]"), act = m.querySelector(".act");
     m.dataset.k = key;
-    const [yes, part] = r.tool ? [T("Скачан"), T("Скачан не полностью")] : [T("Скачана"), T("Скачана не полностью")];
+    const [yes, part] = r.tool ? [T("Скачан"), T("Скачан частично")] : [T("Скачана"), T("Скачана частично")];
     const del = `<button class="s-btn sm remove" data-del="${esc(r.key)}">${I("trash-2")}${T`Удалить`}</button>`;
     st.innerHTML = k === "pending" ? `<span class="s-help">${T`Удалится при следующем запуске`}</span>` : k === "load" || k === "wait" ? loadHtml(r.key)
-      : k === "have" ? (r.cache ? "" : `<span class="s-state">${I("check")}${yes}</span>`) : k === "part" ? `<span class="s-help">${part}</span><button class="s-btn ghost icon sm" data-del="${esc(r.key)}" data-tip="${T`Удалить скачанное`}" aria-label="${T`Удалить скачанное`}">${I("trash-2")}</button>` : "";
+      : k === "have" ? (r.cache ? "" : `<span class="s-state">${I("check")}${yes}</span>`) : k === "part" ? `<span class="s-state">${I("circle-dashed")}${part}</span><button class="s-btn ghost icon sm" data-del="${esc(r.key)}" data-tip="${T`Удалить скачанное`}" aria-label="${T`Удалить скачанное`}">${I("trash-2")}</button>` : "";
     act.innerHTML = k === "have" ? (r.present ? del : "")
       : k === "get" || k === "part" ? `<button class="s-btn sm" data-get="${esc(r.key)}">${I("download")}${T`Скачать`}</button>` : "";
     if (k === "have" && was.startsWith("load|") && got === r.key && m.offsetParent && st.firstChild) soykaUI.done(st.firstChild, yes);
@@ -208,7 +198,7 @@ $("modList").addEventListener("click", async e => {
   const b = e.target.closest("[data-del]");
   if (!b) return;
   const r = modelRows.find(x => x.key === b.dataset.del);
-  if (!r || !await ask(T`Удалить ${tr(r.title)}?`, T("Удалить"))) return;
+  if (!r || !await ask(r.group === "roles" ? T("Удалить модели определения спикеров?") : T`Удалить ${tr(r.title)}?`, T("Удалить"))) return;
   const s = await api.delete_model(r.key);
   if (s.error) return toast(s.error, true);
   modelRows = s.rows; renderModels(); drawNeeds(); refresh(); toast(s.message);
@@ -225,7 +215,7 @@ function renderVoices(force) {
     list.map(v => {
       const i = voices.indexOf(v), editing = ren && ren.old === v.name;
       const who = editing ? `<div class="s-input${ren.err ? " bad" : ""}"><input value="${esc(ren.name)}" aria-label="${T`Имя`}" maxlength="200" spellcheck="false" autocomplete="off"></div>`
-        : `<span>${esc(v.name)}</span>${v.me ? `<span class="s-tag">${T`вы`}</span>` : ""}<button class="s-btn ghost icon sm" data-ren="${esc(v.name)}" data-tip="${T`Переименовать`}" aria-label="${T`Переименовать ${esc(v.name)}`}">${I("pencil")}</button>`;
+        : `<span data-full>${esc(v.name)}</span>${v.me ? `<span class="s-tag">${T`вы`}</span>` : ""}<button class="s-btn ghost icon sm" data-ren="${esc(v.name)}" data-tip="${T`Переименовать`}" aria-label="${T`Переименовать ${esc(v.name)}`}">${I("pencil")}</button>`;
       // удалять нечего – на месте кнопки пустое место той же ширины: «образцов голоса» у всех строк столбиком
       const del = v.me && !v.n ? `<span class="s-btn sm" aria-hidden="true" style="visibility:hidden">${I("trash-2")}${T`Удалить`}</span>` : `<button class="s-btn sm remove" data-rm="${esc(v.name)}">${I("trash-2")}${T`Удалить`}</button>`;
       return `<li><div class="man"><i></i><div class="who">${who}</div><span class="s-meta">${T`образцов голоса: ${v.n}`}</span><div class="ctl">${del}</div></div>${editing ? `<div class="s-help err" role="alert">${esc(tr(ren.err || ""))}</div>` : ""}</li>`;
@@ -273,7 +263,7 @@ $("voices").onclick = async e => {
   else if ((b = e.target.closest("[data-rm]"))) {
     const v = voices.find(x => x.name === b.dataset.rm);
     if (!v || !await (v.me ? ask(T("Удалить образцы вашего голоса?"), T("Удалить"), T("Имя останется, голос запишется заново"))
-      : ask(T`Удалить голос «${v.name}»?`, T("Удалить"), T("Он уберётся и из записей в очереди")))) return;
+      : ask(T`Удалить голос «${v.name}»?`, T("Удалить"), T("Образцы голоса удалятся безвозвратно, имя исчезнет и из записей в очереди")))) return;
     const r = await api.delete_voice(v.name);
     if (r.error) return toast(r.error, true);
     setPeople(r); refresh();
@@ -296,7 +286,7 @@ function drawMore() {
   for (const v of [info.cpu_threads, cur]) if (v && !n.includes(v)) n.push(v);
   choice("threads", [{id: 0, text: T`Авто – ${info.cpu_threads}`}, ...n.sort((a, b) => a - b).map(v => ({id: v, text: String(v)}))], cur, {pick: threads => setOptions({threads})});
   const slow = info.cpu_hybrid && cur > info.cpu_threads;   // авто – потоки производительных ядер
-  $("threadsSay").textContent = slow ? T("С энергоэффективными ядрами распознавание может значительно замедлиться") : T("Обычно быстрее всего «Авто»");
+  $("threadsSay").textContent = slow ? T("С использованием энергоэффективных ядер распознавание может значительно замедлиться") : "";
   $("threadsSay").classList.toggle("warn", slow);
 }
 for (const [id, key] of [["threshold", "threshold"], ["voiceSim", "voice_sim"]]) {

@@ -487,7 +487,7 @@ impl Recorder {
         }
         if take.tracks.is_empty() {
             std::fs::remove_dir(path.parent().unwrap()).ok(); // пустая
-            bail!("Не открылся ни один источник: {}", take.missing.iter().map(|m| m.1.as_str()).collect::<Vec<_>>().join("; "));
+            bail!("Не удалось открыть ни один источник: {}", take.missing.iter().map(|m| m.1.as_str()).collect::<Vec<_>>().join("; "));
         }
         s.take = Some(take);
         Ok(path)

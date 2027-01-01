@@ -272,7 +272,7 @@ impl Runner {
             return Ok(Outcome { skipped: true, ..Default::default() });
         }
         let ready = if job.speakers && !models::downloaded(models::ROLES, &self.models_dir) { // узнать об этом после часа распознавания поздно
-            Err(anyhow!("Не скачаны модели разметки голоса: скачайте их (Настройки → Модели) или выключите «Спикеры»"))
+            Err(anyhow!("Не скачаны модели определения спикеров: скачайте их (Настройки → Модели) или выключите «Спикеры»"))
         } else {
             self.load()
         };

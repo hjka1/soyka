@@ -22,8 +22,8 @@ use crate::{apply, asr, cpu, estimate, journal, models, people, places, rename, 
 const CLOSE_WAIT: u64 = 20; // секунд ждать при закрытии, пока остановленная запись сохранит место
 const APPLY_WAIT: Duration = Duration::from_secs(30); // и пока применяются правки: сами они уже сохранены
 const PAGE_WAIT: Duration = Duration::from_secs(2); // пока страница дописывает правки; зависшую не ждать дольше
-const VOICES_BUSY: &str = "Имя меняется, когда очередь стоит и правки применены";
-const QUEUE_BUSY: &str = "Настройки меняются, когда очередь стоит";
+const VOICES_BUSY: &str = "Чтобы изменить имя, остановите очередь и примените правки";
+const QUEUE_BUSY: &str = "Чтобы изменить настройки, остановите очередь";
 
 /// Что умеет только само окно: выбор файлов и закрыться.
 pub trait Dialogs: Send + Sync {
@@ -131,7 +131,7 @@ fn explore(p: &Path, select: bool) -> String {
     if select {
         c.arg("/select,");
     }
-    c.arg(p).spawn().map_or_else(|e| format!("Не открылось: {e}"), |_| String::new())
+    c.arg(p).spawn().map_or_else(|e| format!("Не удалось открыть: {e}"), |_| String::new())
 }
 
 impl Api {
@@ -193,7 +193,7 @@ impl Api {
             "person_usage" => json!({"files": self.transcripts_with(a.str(0)).len()}),
             "rename_person" => self.rename_person(a.str(0), a.str(1).trim(), a.on(2), a.on(3))?,
             "delete_voice" => {
-                let Some(_free) = self.voices_free() else { return Ok(error("Голос удаляется, когда очередь стоит и правки применены")) };
+                let Some(_free) = self.voices_free() else { return Ok(error("Чтобы удалить голос, остановите очередь и примените правки")) };
                 let deleted = people::delete(id);
                 if !deleted && people::has(id) {
                     return Ok(error("Голос не удалился: файл занят другой программой"));
@@ -376,7 +376,7 @@ impl Api {
     /// Закрыть окно и поставить скачанное обновление; иначе – почему нельзя.
     fn install_update(&self) -> String {
         if self.worker.busy() || self.models.working() || self.dictaphone.now()["recording"] == true {
-            return "Обновление устанавливается, когда очередь стоит, запись не идёт и модели не скачиваются".into();
+            return "Чтобы обновить программу, остановите очередь, запись и загрузку моделей".into();
         }
         let refused = self.updates.arm();
         if refused.is_empty() {
@@ -508,7 +508,7 @@ impl Api {
             let Some(_free) = self.voices_free() else { return Ok(error(VOICES_BUSY)) };
             match people::rename(&old, name) {
                 Err(None) => return Ok(error(format!("Голос «{name}» уже сохранён: удалите его в «Людях» или выберите другое имя"))),
-                Err(Some(e)) => return Ok(error(format!("Не переименовалось: {e}"))),
+                Err(Some(e)) => return Ok(error(format!("Не удалось переименовать: {e}"))),
                 Ok(()) => self.queue.rename_person(&old, Some(name)),
             }
         }
@@ -567,7 +567,7 @@ impl Api {
             if !taken {
                 match people::rename(old, new) {
                     Err(None) => return Ok(error(format!("«{new}» уже есть в «Людях»: выберите другое имя"))),
-                    Err(Some(e)) => return Ok(error(format!("Не переименовалось: {e}"))),
+                    Err(Some(e)) => return Ok(error(format!("Не удалось переименовать: {e}"))),
                     Ok(()) => {}
                 }
             }
@@ -591,7 +591,7 @@ impl Api {
     // ---------------------------------------------------------------- настройки
 
     fn choose_dir(&self, which: &str) -> Result<Value> {
-        let busy = || Ok(error("Папка моделей меняется, когда очередь стоит и ничего не скачивается"));
+        let busy = || Ok(error("Чтобы изменить папку моделей, остановите очередь и загрузку"));
         let models = which == "models";
         if models && (self.worker.busy() || self.models.working()) {
             return busy();
@@ -680,9 +680,9 @@ impl Api {
         if self.reviews.lock().unwrap().contains_key(&format!("{id}:{tag}")) {
             return "Закройте правки этой расшифровки".into();
         }
-        let Some(_free) = self.voices_free() else { return "Расшифровки удаляются, когда очередь стоит и правки применены".into() };
-        let Some(item) = self.queue.get(id) else { return "Не удалилась: записи больше нет в очереди".into() };
-        results::delete(&Res::of(&item.path, tag)).map_or_else(|e| format!("Не удалилась: {e}"), |_| String::new())
+        let Some(_free) = self.voices_free() else { return "Чтобы удалить расшифровку, остановите очередь и примените правки".into() };
+        let Some(item) = self.queue.get(id) else { return "Не удалось удалить: записи больше нет в очереди".into() };
+        results::delete(&Res::of(&item.path, tag)).map_or_else(|e| format!("Не удалось удалить: {e}"), |_| String::new())
     }
 
     // ---------------------------------------------------------------- вкладка «Правки»
@@ -695,7 +695,7 @@ impl Api {
         // убрали из списка, пока правки ждали очереди: они всё равно применятся
         let gone = || self.removed.lock().unwrap().get(&r.id).map(|(item, _)| Res::of(&item.path, &r.tag).path(AUTO)).filter(|p| p.exists());
         let auto = self.result(&r.id, AUTO, &r.tag).or_else(gone).context("записи или её расшифровки со спикерами больше нет в очереди")?;
-        Ok(results::parse(&auto).context("расшифровка лежит не у своего результата")?.0)
+        Ok(results::parse(&auto).context("файл расшифровки находится не в своей папке")?.0)
     }
 
     fn review_open(&self, id: &str, tag: &str) -> Value {
@@ -850,7 +850,7 @@ fn done(_: ()) -> Value {
     Value::Null
 }
 
-/// Отказ, о котором окно говорит этими словами, без «Не сохранилось».
+/// Отказ, о котором окно говорит этими словами, без «Не удалось сохранить».
 #[derive(Debug)]
 struct Told(String);
 impl std::fmt::Display for Told {
@@ -864,7 +864,7 @@ fn applied(r: Result<()>) -> Value {
     match r {
         Ok(()) => json!({"ok": true, "text": "Применяются правки…"}),
         Err(e) if e.is::<Told>() => json!({"ok": false, "text": e.to_string()}),
-        Err(e) => json!({"ok": false, "text": format!("Не сохранилось: {}", why(&e))}),
+        Err(e) => json!({"ok": false, "text": format!("Не удалось сохранить: {}", why(&e))}),
     }
 }
 

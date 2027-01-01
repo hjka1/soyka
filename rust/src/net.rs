@@ -17,6 +17,15 @@ pub fn agent(url: &str) -> Result<ureq::Agent> {
     Ok(b.build())
 }
 
+/// Почему не скачалось – словами, без адресов. Остальные ошибки – как есть.
+pub fn why(e: &anyhow::Error) -> String {
+    match e.downcast_ref() {
+        Some(ureq::Error::Transport(t)) if t.kind() == ureq::ErrorKind::Dns => "нет подключения к интернету".into(),
+        Some(ureq::Error::Transport(_)) => "сервер не отвечает".into(),
+        _ => format!("{e}"),
+    }
+}
+
 /// Прокси для адреса: из переменных среды, а если их нет – из настроек Windows. None – напрямую.
 fn proxy(url: &str) -> Option<ureq::Proxy> {
     if ["://127.0.0.1", "://localhost"].iter().any(|h| url.contains(h)) {
@@ -94,6 +103,14 @@ fn of_windows(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failure_is_said_in_words() {
+        let said = |url: &str| why(&ureq::get(url).call().unwrap_err().into());
+        assert_eq!(said("http://soyka.invalid/"), "нет подключения к интернету");
+        assert_eq!(said("http://127.0.0.1:1/"), "сервер не отвечает");
+        assert_eq!(why(&anyhow::anyhow!("связь прервалась")), "связь прервалась");
+    }
 
     #[test]
     fn the_proxy_for_https_is_picked_from_windows_settings() {
