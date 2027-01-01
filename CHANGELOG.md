@@ -5,11 +5,7 @@
 - New transcripts have English file names: `– text.txt`, `– speakers.txt`, `– subtitles.srt`
 - On a new computer recordings are kept in `Documents\Soyka Recordings`
 - Transcripts made earlier open as before, and your recordings folder stays where it is: nothing has to be renamed or moved
-- Glass buttons light up under the pointer when pressed
-- Tabs, settings sections and switches move more smoothly: the highlight stretches a little on the way and settles in its place. "Reduce motion" in the settings turns this off
-- The settings are shorter: explanations are gone, and the two voice sliders have a hint behind a question mark
-- Messages are clearer: they say what to do, and a failed download says when there is no internet connection
-- A long name that doesn't fit is shown in full in a hint
+- UI/UX improvements: smoother motion, shorter settings, clearer messages and hints
 
 **Updating:** the program offers the update itself when it starts. To install from scratch, download `Soyka_0.4.0_x64-setup.exe` below and run it. The file is not signed yet, so Windows may show a warning: press "More info", then "Run anyway".
 
@@ -18,11 +14,7 @@
 - Новые расшифровки сохраняются с английскими именами: `– text.txt`, `– speakers.txt`, `– subtitles.srt`
 - На новом компьютере записи хранятся в папке `Документы\Soyka Recordings`
 - Прежние расшифровки открываются как раньше, а ваша папка записей остаётся на месте: ничего переименовывать и переносить не нужно
-- Стеклянные кнопки при нажатии подсвечиваются под указателем
-- Вкладки, разделы настроек и переключатели двигаются мягче: выделение слегка вытягивается в пути и встаёт на место. Отключается в настройках: «Меньше движения»
-- Настройки стали короче: лишние пояснения убраны, а у двух ползунков для голосов есть подсказка под вопросиком
-- Сообщения стали понятнее: в них сказано, что сделать, а если модель не скачалась без интернета, так и написано
-- Длинное имя, которое не помещается, видно целиком в подсказке
+- Улучшения UI/UX: движение плавнее, настройки короче, сообщения и подсказки понятнее
 
 **Обновление:** программа сама предложит его при запуске. Чтобы поставить с нуля, скачайте `Soyka_0.4.0_x64-setup.exe` ниже и запустите. Файл пока не подписан, поэтому Windows может показать предупреждение: нажмите «Подробнее», затем «Выполнить в любом случае».
 
